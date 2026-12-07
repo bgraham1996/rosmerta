@@ -1082,3 +1082,90 @@ def project_income(positions: pd.DataFrame, years: int = PROJECTION_YEARS,
             if reinvest and price > 0:
                 shares += income / price
     return pd.DataFrame(rows, columns=['year', 'symbol', 'shares', 'income', 'value'])
+
+
+# ============================================================
+# Total-return split
+# ============================================================
+TOTAL_RETURN_COLUMNS = [
+    'symbol', 'start_date', 'end_date', 'start_close', 'end_close', 'years',
+    'price_return', 'dividend_return', 'total_return', 'total_return_reinvested',
+    'annualised_total', 'dividend_share', 'dividends', 'late_start',
+]
+#: A first close more than this many days after the window start means the
+#: stock's price history starts inside the window (e.g. a later listing).
+_LATE_START_DAYS = 7
+
+
+def total_return_split(divs: pd.DataFrame, closes: pd.DataFrame, start, end) -> Optional[dict]:
+    """Split one stock's return over [start, end] into price and dividends.
+
+    Uses the first close on/after ``start`` and the last on/before ``end``.
+    Every dividend (regular and special: cash is cash) with an ex-date after
+    the start close and up to the end close counts.
+
+    - ``price_return`` = end ÷ start − 1
+    - ``dividend_return`` = sum of dividends ÷ start close (simple)
+    - ``total_return`` = price + dividend (simple)
+    - ``total_return_reinvested``: each dividend buys more shares at the
+      first close on/after its ex-date
+    - ``annualised_total``: of the reinvested total
+    - ``dividend_share``: dividend return ÷ (|price| + dividend return), the
+      part of the gross movement that came from dividends
+
+    ``None`` when there are fewer than two closes in the window.
+    """
+    s, e = _ts(start), _ts(end)
+    c = closes[(closes['date'] >= s) & (closes['date'] <= e)].sort_values('date')
+    if len(c) < 2:
+        return None
+    d0, p0 = c['date'].iloc[0], float(c['close'].iloc[0])
+    d1, p1 = c['date'].iloc[-1], float(c['close'].iloc[-1])
+    if not (p0 > 0 and p1 > 0):
+        return None
+    win = divs[(divs['ex_date'] > d0) & (divs['ex_date'] <= d1)].sort_values('ex_date')
+    price_ret = p1 / p0 - 1
+    div_ret = float(win['amount'].sum()) / p0
+    shares = 1.0
+    if not win.empty:
+        dates = c['date'].to_numpy(dtype='datetime64[ns]')
+        px = c['close'].to_numpy(dtype=float)
+        for ex, amount in zip(win['ex_date'], win['amount']):
+            i = min(int(np.searchsorted(dates, np.datetime64(ex, 'ns'), side='left')),
+                    len(px) - 1)
+            shares += shares * float(amount) / px[i]
+    total_re = shares * p1 / p0 - 1
+    years = (d1 - d0).days / 365.25
+    annual = (1 + total_re) ** (1 / years) - 1 if years > 0 and total_re > -1 else None
+    gross = abs(price_ret) + div_ret
+    return {
+        'symbol': c['symbol'].iloc[0] if 'symbol' in c else None,
+        'start_date': d0.date(), 'end_date': d1.date(),
+        'start_close': p0, 'end_close': p1, 'years': round(years, 2),
+        'price_return': price_ret, 'dividend_return': div_ret,
+        'total_return': price_ret + div_ret, 'total_return_reinvested': total_re,
+        'annualised_total': annual,
+        'dividend_share': div_ret / gross if gross > 0 else None,
+        'dividends': int(len(win)),
+        'late_start': (d0 - s).days > _LATE_START_DAYS,
+    }
+
+
+def watchlist_total_returns(data: DividendData, start, end,
+                            include_non_payers: bool = False) -> pd.DataFrame:
+    """``total_return_split`` for each watchlist member with prices in the
+    window (``TOTAL_RETURN_COLUMNS``), sorted by reinvested total return.
+    Members with no dividend rows at all are skipped unless
+    ``include_non_payers``."""
+    divs_by = dict(tuple(data.dividends.groupby('symbol')))
+    empty = data.dividends.iloc[0:0]
+    rows = []
+    for symbol, closes in data.closes.groupby('symbol'):
+        divs = divs_by.get(symbol, empty)
+        if divs.empty and not include_non_payers:
+            continue
+        r = total_return_split(divs, closes, start, end)
+        if r is not None:
+            rows.append(r)
+    out = pd.DataFrame(rows, columns=TOTAL_RETURN_COLUMNS)
+    return out.sort_values('total_return_reinvested', ascending=False).reset_index(drop=True)

@@ -232,6 +232,41 @@ def income_projection_figure(plain: pd.DataFrame, reinvested: pd.DataFrame) -> g
     return fig
 
 
+def total_return_figure(df: pd.DataFrame, highlight: str | None = None) -> go.Figure:
+    """Per ticker: price return and dividend return stacked (simple), with a
+    marker at the total with dividends reinvested. Sorted as given."""
+    if df.empty:
+        return empty_figure("No stocks with prices in this window.", height=460)
+    x = list(df["symbol"])
+    custom = df[["price_return", "dividend_return", "total_return", "total_return_reinvested",
+                 "annualised_total", "dividends", "years"]].astype(float).to_numpy()
+    hover = ("<b>%{x}</b><br>price %{customdata[0]:+.1%} · dividends %{customdata[1]:+.1%}"
+             "<br>total %{customdata[2]:+.1%} (reinvested %{customdata[3]:+.1%}, "
+             "%{customdata[4]:+.1%}/yr)<br>%{customdata[5]:.0f} dividends over "
+             "%{customdata[6]:.1f} yrs<extra></extra>")
+    price_colours = [NEGATIVE if v < 0 else ACCENT for v in df["price_return"]]
+    fig = go.Figure()
+    fig.add_trace(go.Bar(x=x, y=df["price_return"], name="Price", marker_color=price_colours,
+                         customdata=custom, hovertemplate=hover))
+    fig.add_trace(go.Bar(x=x, y=df["dividend_return"], name="Dividends",
+                         marker_color=POSITIVE, customdata=custom, hovertemplate=hover))
+    fig.add_trace(go.Scatter(x=x, y=df["total_return_reinvested"], mode="markers",
+                             name="Total, reinvested",
+                             marker={"symbol": "diamond", "size": 7, "color": WARN,
+                                     "line": {"color": BORDER, "width": 1}},
+                             customdata=custom, hovertemplate=hover))
+    if highlight and highlight in x:
+        fig.add_vrect(x0=x.index(highlight) - 0.5, x1=x.index(highlight) + 0.5,
+                      fillcolor=TEXT_MUTED, opacity=0.12, line_width=0, layer="below")
+    fig.update_layout(template=plotly_template(), barmode="relative", height=480,
+                      margin={"t": 40, "b": 90}, bargap=0.2,
+                      legend={"orientation": "h", "y": 1.1, "x": 0},
+                      xaxis={"tickangle": -60, "tickfont": {"size": 10}},
+                      yaxis={"tickformat": ".0%", "title": {"text": "return over the window"}})
+    fig.add_hline(y=0, line={"color": TEXT_DIM, "width": 1})
+    return fig
+
+
 def price_with_ex_dates_figure(closes: pd.DataFrame, divs: pd.DataFrame,
                                ticker: str) -> go.Figure:
     """Daily close with a marker on each ex-date (hover: the amount)."""

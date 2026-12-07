@@ -20,7 +20,9 @@ Panels live in tabs under one shared controls row:
   12-month payment calendar by estimated ex-date month, and an N-year
   projection with and without reinvesting.
 
-A total-return split tab is still to come.
+- **Total return**: over a chosen window (1/3/5 years, since 2020, custom),
+  each stock's return split into price and dividends, with the total when
+  dividends are reinvested; the Stock tab's ticker is highlighted.
 
 All maths lives in ``dividend_analysis``; this module only shapes rows and
 lays them out. Nothing touches the DB at import time, so the dashboard still
@@ -360,6 +362,82 @@ def merge_amounts(tickers: list[str], rows: Optional[list[dict]], default_amount
     return out
 
 
+#: Total-return window presets: label → years back from the as-of date
+#: (``None`` = from the first close in the data).
+TR_PRESETS = {"1y": 1, "3y": 3, "5y": 5, "since_2020": None}
+TR_PRESET_LABELS = {"1y": "1 year", "3y": "3 years", "5y": "5 years",
+                    "since_2020": "Since 2020", "custom": "Custom"}
+
+
+def window_dates(preset: str, as_of, earliest, custom_start=None, custom_end=None):
+    """(start, end) Timestamps for a total-return window. ``custom`` uses the
+    date pickers (falling back to the full range); the others end at
+    ``as_of``. Nothing starts before ``earliest`` (the first close)."""
+    import pandas as pd
+
+    as_of, earliest = pd.Timestamp(as_of), pd.Timestamp(earliest)
+    if preset == "custom":
+        start = pd.Timestamp(custom_start) if custom_start else earliest
+        end = pd.Timestamp(custom_end) if custom_end else as_of
+    else:
+        years = TR_PRESETS.get(preset, 1)
+        start = earliest if years is None else as_of - pd.DateOffset(years=years)
+        end = as_of
+    start = max(start, earliest)
+    end = min(end, as_of)
+    return start, end
+
+
+def total_return_view_data(data, start, end, include_non_payers: bool = False) -> dict:
+    """Everything the total-return tab renders (pure; no DB)."""
+    import dividend_analysis as da
+
+    df = da.watchlist_total_returns(data, start, end, include_non_payers=include_non_payers)
+    headline, status = [], "No stocks with prices in this window."
+    if not df.empty:
+        most = int((df["dividend_share"].fillna(0) >= 0.5).sum())
+        headline = [
+            ("Stocks", f"{len(df)}"),
+            ("Median price return", _pct(df["price_return"].median(), 1)),
+            ("Median dividend return", _pct(df["dividend_return"].median(), 1)),
+            ("Median total (reinvested)", _pct(df["total_return_reinvested"].median(), 1)),
+            ("Median per year", _pct(df["annualised_total"].median(), 1)),
+            ("Dividends ≥ half the move", f"{most} of {len(df)}"),
+        ]
+        late = int(df["late_start"].sum())
+        status = (f"{pd_fmt(start)} → {pd_fmt(end)} ({(end - start).days / 365.25:.1f} yrs). "
+                  "Bars: price + dividends (simple); diamond: total with dividends reinvested "
+                  "at the ex-date close."
+                  + (f" {late} stock{'s' if late != 1 else ''} start later than the window "
+                     "(shorter history; see the table)." if late else ""))
+    rows = [{k: _clean(v) for k, v in r.items()} for r in df.to_dict("records")]
+    return {"df": df, "headline": headline, "rows": rows, "status": status}
+
+
+def pd_fmt(ts) -> str:
+    return f"{ts:%Y-%m-%d}"
+
+
+def total_return_column_defs() -> list[dict]:
+    neg = _style_if("params.value !== null && params.value < 0", NEGATIVE)
+    pct0 = _PCT1.replace("toFixed(1)", "toFixed(0)")
+    return [
+        {"field": "symbol", "headerName": "Ticker", "pinned": "left", "width": 95,
+         "filter": True},
+        _num_col("price_return", "Price", _PCT1, width=100, cellStyle=neg),
+        _num_col("dividend_return", "Dividends", _PCT1, width=110),
+        _num_col("total_return", "Total (simple)", _PCT1, width=125, cellStyle=neg),
+        _num_col("total_return_reinvested", "Total (reinvested)", _PCT1, width=145,
+                 cellStyle=neg, sort="desc"),
+        _num_col("annualised_total", "Per year", _PCT1, width=100, cellStyle=neg),
+        _num_col("dividend_share", "Div share", pct0, width=105,
+                 headerTooltip="Dividend return ÷ (|price return| + dividend return)"),
+        {"field": "dividends", "headerName": "Payments", "width": 105, "type": "numericColumn"},
+        {"field": "start_date", "headerName": "From", "width": 115},
+        {"field": "end_date", "headerName": "To", "width": 115},
+    ]
+
+
 def pd_empty_calendar():
     import pandas as pd
     return pd.DataFrame(columns=["month", "symbol", "amount"])
@@ -653,7 +731,56 @@ class DividendReturnsView(View):
                         selected_style=_TAB_SELECTED, children=self._ex_date_layout()),
                 dcc.Tab(label="Income", value="income", style=_TAB_STYLE,
                         selected_style=_TAB_SELECTED, children=self._income_layout()),
+                dcc.Tab(label="Total return", value="total_return", style=_TAB_STYLE,
+                        selected_style=_TAB_SELECTED, children=self._total_return_layout()),
             ]),
+        ])
+
+    def _total_return_layout(self) -> html.Div:
+        return html.Div([
+            html.Div([
+                html.Div([
+                    html.Label("Window"),
+                    dcc.RadioItems(
+                        id=self.cid("tr-preset"),
+                        options=[{"label": v, "value": k} for k, v in TR_PRESET_LABELS.items()],
+                        value="3y", inline=True, labelStyle=_CHECK_LABEL,
+                        inputStyle={"marginRight": "0.35rem"},
+                    ),
+                ], className="control-group"),
+                html.Div([
+                    html.Label("Custom range"),
+                    dcc.DatePickerRange(id=self.cid("tr-range"), display_format="YYYY-MM-DD",
+                                        min_date_allowed="2020-01-01"),
+                ], className="control-group"),
+                html.Div([
+                    html.Label("Options"),
+                    dcc.Checklist(
+                        id=self.cid("tr-options"),
+                        options=[{"label": "Include non-payers", "value": "non_payers"}],
+                        value=[], inline=True, labelStyle=_CHECK_LABEL,
+                        inputStyle={"marginRight": "0.35rem"},
+                    ),
+                ], className="control-group"),
+            ], className="controls-row", style={"marginTop": "1rem", "flexWrap": "wrap"}),
+            html.Div(id=self.cid("tr-status"), style={"marginBottom": "0.75rem", "color": TEXT_MUTED}),
+            html.Div(id=self.cid("tr-headline"), style=_HEADLINE_ROW),
+            html.Div(dcc.Loading(dcc.Graph(id=self.cid("tr-chart"),
+                                           config={"displayModeBar": False}),
+                                 type="default", color=ACCENT),
+                     className="panel", style={"marginBottom": "1rem"}),
+            html.Div([
+                dag.AgGrid(
+                    id=self.cid("tr-grid"),
+                    columnDefs=total_return_column_defs(),
+                    rowData=[],
+                    defaultColDef={"resizable": True, "sortable": True},
+                    dashGridOptions={"rowHeight": 32, "headerHeight": 36, "animateRows": False,
+                                     "tooltipShowDelay": 300, "suppressCellFocus": True},
+                    style={"height": "50vh", "width": "100%"},
+                    className="ag-theme-alpine-dark",
+                ),
+            ], className="panel"),
         ])
 
     def _income_layout(self) -> html.Div:
@@ -986,6 +1113,46 @@ class DividendReturnsView(View):
             headline = [_stat(label, value) for label, value in view["headline"]]
             return (view["rows"], headline, figs.payment_calendar_figure(view["calendar"]),
                     figs.income_projection_figure(view["plain"], view["reinvested"]))
+
+        @app.callback(
+            Output(self.cid("tr-headline"), "children"),
+            Output(self.cid("tr-chart"), "figure"),
+            Output(self.cid("tr-grid"), "rowData"),
+            Output(self.cid("tr-status"), "children"),
+            Input(self.cid("watchlist"), "value"),
+            Input(self.cid("tr-preset"), "value"),
+            Input(self.cid("tr-range"), "start_date"),
+            Input(self.cid("tr-range"), "end_date"),
+            Input(self.cid("tr-options"), "value"),
+            Input(self.cid("ticker"), "value"),
+        )
+        def _total_return(list_name, preset, custom_start, custom_end, options, ticker):
+            import dividend_analysis as da
+            from dashboards.figures import dividends as figs
+
+            blank = figs.empty_figure(height=460)
+            if not list_name:
+                return [], blank, [], "No watchlist (is the database reachable?)."
+            try:
+                conn = _connect()
+                try:
+                    data = da.load_watchlist_data(conn, list_name)
+                finally:
+                    conn.close()
+                if data.closes.empty:
+                    return [], blank, [], "No prices for this watchlist."
+                start, end = window_dates(preset or "3y", da.default_as_of(data),
+                                          data.closes["date"].min(), custom_start, custom_end)
+                if end <= start:
+                    return [], blank, [], "Pick an end date after the start date."
+                view = total_return_view_data(data, start, end,
+                                              include_non_payers="non_payers" in (options or []))
+            except Exception as exc:
+                return [], blank, [], f"Error loading {list_name}: {exc}"
+            highlight = ticker.strip().upper() if ticker and ticker.strip() else None
+            headline = [_stat(label, value) for label, value in view["headline"]]
+            return (headline, figs.total_return_figure(view["df"], highlight),
+                    view["rows"], view["status"])
 
         @app.callback(
             Output(self.cid("ticker"), "value"),
