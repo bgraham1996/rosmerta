@@ -756,3 +756,181 @@ def compute_metrics(data: DividendData, as_of=None,
             fund_by.get(m.symbol, empty_fund), as_of, name=m.name,
         ))
     return pd.DataFrame(rows, columns=METRIC_COLUMNS)
+
+
+# ============================================================
+# Ex-date event study
+# ============================================================
+#: Trading days before / after the ex-date in each event window.
+EVENT_BEFORE = 5
+EVENT_AFTER = 10
+#: Buy this many trading days before the ex-date (at that day's close).
+BUY_BEFORE_DAYS = (1, 3, 5)
+#: An ex-date whose first close on/after it is further away than this is a
+#: gap in the price data, not an event.
+_EVENT_MAX_SNAP_DAYS = 4
+
+
+def market_index(closes: pd.DataFrame) -> pd.Series:
+    """Equal-weight index of a set of stocks: the mean daily return across
+    symbols (each stock's missing days skipped), compounded from 1.0."""
+    if closes.empty:
+        return pd.Series(dtype=float)
+    wide = closes.pivot_table(index='date', columns='symbol', values='close').sort_index()
+    rets = wide.pct_change(fill_method=None).mean(axis=1, skipna=True).fillna(0.0)
+    return (1 + rets).cumprod()
+
+
+def ex_date_events(divs: pd.DataFrame, closes: pd.DataFrame,
+                   market: Optional[pd.Series] = None,
+                   before: int = EVENT_BEFORE, after: int = EVENT_AFTER,
+                   hold: Optional[int] = None) -> pd.DataFrame:
+    """One row per regular ex-date with a full window of closes.
+
+    Day 0 is the first close on or after the ex-date; every price is
+    measured against the close the day before (``ref_close``, day −1).
+
+    Columns:
+
+    - ``p{k}`` for k in −before..after: return vs ``ref_close`` (market-
+      adjusted when ``market`` is given: the market's return over the same
+      span is subtracted).
+    - ``drop_ratio``: the day-0 fall as a multiple of the dividend
+      (1.0 = the price fell by exactly the dividend).
+    - ``recovery_days``: trading days until the close is back to
+      ``ref_close`` (0 = never fell); ``None`` if not within ``after`` days.
+    - ``buy_{k}d`` / ``buy_{k}d_ex_div``: return of buying at the close k
+      days before day 0 and selling at the close on day ``hold`` (default
+      ``after``), with and without the dividend.
+    """
+    hold = after if hold is None else min(hold, after)
+    cols = (['symbol', 'ex_date', 'amount', 'ref_close', 'yield', 'drop_ratio', 'recovery_days']
+            + [f'p{k}' for k in range(-before, after + 1)]
+            + [f'buy_{k}d' for k in BUY_BEFORE_DAYS]
+            + [f'buy_{k}d_ex_div' for k in BUY_BEFORE_DAYS])
+    reg = regular_dividends(divs)
+    c = closes.sort_values('date').reset_index(drop=True)
+    if reg.empty or c.empty:
+        return pd.DataFrame(columns=cols)
+    dates = c['date'].to_numpy(dtype='datetime64[ns]')
+    px = c['close'].to_numpy(dtype=float)
+    mkt = None
+    if market is not None and not market.empty:
+        mkt = market.reindex(c['date']).ffill().to_numpy(dtype=float)
+    symbol = c['symbol'].iloc[0] if 'symbol' in c else None
+    buy_back = max(BUY_BEFORE_DAYS)
+
+    def rel(i, j):
+        """Return from close i to close j, market-adjusted if available."""
+        r = px[j] / px[i] - 1
+        if mkt is not None and np.isfinite(mkt[i]) and np.isfinite(mkt[j]) and mkt[i] > 0:
+            r -= mkt[j] / mkt[i] - 1
+        return float(r)
+
+    rows = []
+    for ex, amount in zip(reg['ex_date'], reg['amount']):
+        t0 = int(np.searchsorted(dates, np.datetime64(ex, 'ns'), side='left'))
+        if t0 >= len(dates):
+            continue
+        if (pd.Timestamp(dates[t0]) - pd.Timestamp(ex)).days > _EVENT_MAX_SNAP_DAYS:
+            continue
+        if t0 - max(before, buy_back) < 0 or t0 + after >= len(dates):
+            continue
+        ref = px[t0 - 1]
+        if not (ref > 0 and amount > 0):
+            continue
+        path = {f'p{k}': (0.0 if k == -1 else rel(t0 - 1, t0 + k))
+                for k in range(-before, after + 1)}
+        recovery = next((k for k in range(0, after + 1) if path[f'p{k}'] >= 0), None)
+        row = {'symbol': symbol, 'ex_date': pd.Timestamp(ex), 'amount': float(amount),
+               'ref_close': float(ref), 'yield': float(amount) / ref,
+               'drop_ratio': -path['p0'] * ref / float(amount),
+               'recovery_days': recovery, **path}
+        for k in BUY_BEFORE_DAYS:
+            buy, sell = t0 - k, t0 + hold
+            price_ret = rel(buy, sell)
+            row[f'buy_{k}d_ex_div'] = price_ret
+            row[f'buy_{k}d'] = price_ret + float(amount) / px[buy]
+        rows.append(row)
+    return pd.DataFrame(rows, columns=cols)
+
+
+def watchlist_events(data: DividendData, adjust_market: bool = False,
+                     before: int = EVENT_BEFORE, after: int = EVENT_AFTER,
+                     hold: Optional[int] = None,
+                     market: Optional[pd.Series] = None) -> pd.DataFrame:
+    """``ex_date_events`` for every payer in ``data``, concatenated.
+
+    With ``adjust_market`` each stock's moves have the equal-weight index of
+    ``data``'s stocks subtracted (or ``market`` when given, e.g. a
+    watchlist's index applied to a single typed stock).
+    """
+    if adjust_market and market is None:
+        market = market_index(data.closes)
+    if not adjust_market:
+        market = None
+    closes_by = dict(tuple(data.closes.groupby('symbol')))
+    frames = []
+    for symbol, divs in data.dividends.groupby('symbol'):
+        if symbol not in closes_by:
+            continue
+        ev = ex_date_events(divs, closes_by[symbol], market, before, after, hold)
+        if not ev.empty:
+            frames.append(ev)
+    if not frames:
+        return ex_date_events(data.dividends.iloc[0:0], data.closes.iloc[0:0],
+                              before=before, after=after)
+    return pd.concat(frames, ignore_index=True)
+
+
+def _path_columns(events: pd.DataFrame) -> list[str]:
+    return [c for c in events.columns if c.startswith('p') and c[1:].lstrip('-').isdigit()]
+
+
+def event_path_summary(events: pd.DataFrame) -> pd.DataFrame:
+    """Per day offset: mean, median and inter-quartile range of the path.
+    Indexed by offset (int); empty when there are no events."""
+    pcols = _path_columns(events)
+    if events.empty or not pcols:
+        return pd.DataFrame(columns=['mean', 'median', 'q25', 'q75'])
+    p = events[pcols].astype(float)
+    out = pd.DataFrame({
+        'mean': p.mean(), 'median': p.median(),
+        'q25': p.quantile(0.25), 'q75': p.quantile(0.75),
+    })
+    out.index = [int(c[1:]) for c in pcols]
+    return out
+
+
+#: Columns of ``event_stock_summary``.
+EVENT_SUMMARY_COLUMNS = (
+    ['symbol', 'events', 'median_yield', 'median_drop_ratio',
+     'median_recovery_days', 'recovered_share']
+    + [c for k in BUY_BEFORE_DAYS for c in (f'buy_{k}d_hit_rate', f'buy_{k}d_median')]
+)
+
+
+def event_stock_summary(events: pd.DataFrame) -> pd.DataFrame:
+    """Per symbol: event count, median yield and drop ratio, median recovery
+    days (of the events that recovered), share recovered within the window,
+    and for each buy-before rule the hit rate (return incl. dividend > 0)
+    and median return."""
+    if events.empty:
+        return pd.DataFrame(columns=EVENT_SUMMARY_COLUMNS)
+    rows = []
+    for symbol, ev in events.groupby('symbol'):
+        rec = pd.to_numeric(ev['recovery_days'], errors='coerce')
+        row = {
+            'symbol': symbol,
+            'events': int(len(ev)),
+            'median_yield': float(ev['yield'].median()),
+            'median_drop_ratio': float(ev['drop_ratio'].median()),
+            'median_recovery_days': float(rec.median()) if rec.notna().any() else None,
+            'recovered_share': float(rec.notna().mean()),
+        }
+        for k in BUY_BEFORE_DAYS:
+            r = ev[f'buy_{k}d'].astype(float)
+            row[f'buy_{k}d_hit_rate'] = float((r > 0).mean())
+            row[f'buy_{k}d_median'] = float(r.median())
+        rows.append(row)
+    return pd.DataFrame(rows, columns=EVENT_SUMMARY_COLUMNS)
