@@ -1,7 +1,7 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: Planned
+Status: In Progress
 Priority: 🟡
 Bucket: dashboards
 Cycle: 
@@ -28,10 +28,10 @@ The view has five panels, each with its own child item:
 | 5 | Price vs dividend split of total return | [[Dividend total-return split]] |
 
 # Development Plan
-- [ ] `dashboards/views/dividend_returns.py`: `@register_view("dividend_returns")`, label "Dividend Returns". Add its import to `dashboards/views/__init__.py`.
-- [ ] Layout: a shared controls row (watchlist selector, default `dividends`; the `core` list also works) above `dcc.Tabs`, one tab per panel. Selecting a row in the screener sets the drill-down ticker (`dcc.Store` for the selected symbol).
-- [ ] **No DB query at import time.** `watchlist_overview.py` runs `_fetch_watchlist_names()` at module import, so the whole dashboard fails to start when Postgres is down. Load watchlist names in a callback, or lazily on first layout, instead.
-- [ ] Data-freshness line under the controls: the latest price-bar date and the latest ex-date, so stale yields are obvious. Prod prices stop at 2026-11-12 until the next refresh, and [[Scheduled data refresh]] is still in Cycle 4.
+- [x] `dashboards/views/dividend_returns.py`: `@register_view("dividend_returns")`, label "Dividend Returns". Add its import to `dashboards/views/__init__.py`.
+- [~] Layout: a shared controls row (watchlist selector, default `dividends`; the `core` list also works) above `dcc.Tabs`, one tab per panel. Selecting a row in the screener sets the drill-down ticker (`dcc.Store` for the selected symbol). *Shell, Screener tab and selected-symbol store built 2026-12-07; the other tabs come with their items.*
+- [x] **No DB query at import time.** `watchlist_overview.py` ran `_fetch_watchlist_names()` at module import, so the whole dashboard failed to start when Postgres was down. Fixed on the screener branch: it now loads in `layout()`, and the new view loads its watchlist names in a callback. The full suite passes with `DB_HOST` pointed at an unreachable address.
+- [x] Data-freshness line under the controls: the latest price-bar date and the latest ex-date, so stale yields are obvious. Prod prices stop at 2026-11-12 until the next refresh, and [[Scheduled data refresh]] is still in Cycle 4.
 - [ ] Shared styling: reuse `dashboards/theme.py` (`plotly_template`, colour tokens), dark AG Grid like `watchlist_overview`, and Plotly builders in a new `dashboards/figures/dividends.py`.
 - [ ] Every estimated value says so. With no pay, declaration or record dates in the data, next ex-dates and the payment calendar are projections.
 - [ ] Tests: the view module imports, registers under its key, and `layout()` builds without a DB. Callback logic stays in pure functions in the metrics layer so it can be tested there.

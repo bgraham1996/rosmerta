@@ -161,6 +161,13 @@ view. Views subclass `base.View`, self-register with `@register_view("key")` (re
 the package is what triggers registration). `theme.py`, `figures/` (Plotly figure builders), and
 `assets/style.css` support the views.
 
+Views: `asset_deep_dive`, `watchlist_overview`, `dividend_returns`, `placeholder`.
+`dividend_returns` is a tabbed view (currently the **Screener** tab) over `dividend_analysis`;
+its row-shaping/filter helpers are pure and tested in `tests/test_dividend_screener.py`, and the
+selected row goes to a `dividend_returns--selected-symbol` store for later tabs. **Never query the
+DB at import time** in a view module — load in `layout()` or a callback — so the dashboard and
+the test suite still start when Postgres is down.
+
 ### Database
 
 - `db/init.sql` is the canonical schema: `stocks`, `price_bars`, `dividends`, `fundamentals`,

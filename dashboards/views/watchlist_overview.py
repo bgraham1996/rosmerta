@@ -36,7 +36,17 @@ def _fetch_watchlist_names() -> list[str]:
         conn.close()
 
 
-_WATCHLIST_NAMES = _fetch_watchlist_names()
+def _watchlist_names_or_empty() -> list[str]:
+    """Watchlist names, or ``[]`` when the DB is unreachable.
+
+    Queried when the view is opened, not at import: an import-time query made
+    the whole dashboard (and any test importing ``dashboards.views``) fail
+    whenever Postgres was down.
+    """
+    try:
+        return _fetch_watchlist_names()
+    except Exception:
+        return []
 
 
 # ── Overview query ───────────────────────────────────────────────────────
@@ -261,8 +271,9 @@ class WatchlistOverviewView(View):
     label = "Watchlist Overview"
 
     def layout(self) -> html.Div:
-        options = [{"label": n, "value": n} for n in _WATCHLIST_NAMES]
-        default_value = _WATCHLIST_NAMES[0] if _WATCHLIST_NAMES else None
+        names = _watchlist_names_or_empty()
+        options = [{"label": n, "value": n} for n in names]
+        default_value = names[0] if names else None
 
         return html.Div([
             # ── Controls row ─────────────────────────────────────────
