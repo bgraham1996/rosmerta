@@ -125,6 +125,53 @@ def yield_history_figure(history: pd.Series, yrange: dict, ticker: str) -> go.Fi
     return fig
 
 
+def event_path_figure(watchlist: pd.DataFrame, stock: pd.DataFrame | None,
+                      stock_label: str | None, median_yield: float | None,
+                      adjusted: bool) -> go.Figure:
+    """Average price path around ex-dates (day 0), relative to the close the
+    day before. Watchlist median with its inter-quartile band and mean;
+    optional stock median overlay; a dotted line where a drop of exactly the
+    median dividend would land."""
+    if watchlist.empty:
+        return empty_figure("No ex-date events with a full price window.", height=420)
+    x = list(watchlist.index)
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(x=x, y=watchlist["q75"], mode="lines", line={"width": 0},
+                             hoverinfo="skip", showlegend=False))
+    fig.add_trace(go.Scatter(x=x, y=watchlist["q25"], mode="lines", line={"width": 0},
+                             fill="tonexty", fillcolor="rgba(122,162,247,0.12)",
+                             name="Watchlist IQR", hoverinfo="skip"))
+    fig.add_trace(go.Scatter(x=x, y=watchlist["median"], mode="lines+markers",
+                             name="Watchlist median", line={"color": ACCENT, "width": 2},
+                             marker={"size": 5},
+                             hovertemplate="day %{x}: %{y:.2%}<extra>median</extra>"))
+    fig.add_trace(go.Scatter(x=x, y=watchlist["mean"], mode="lines", name="Watchlist mean",
+                             line={"color": ACCENT, "width": 1, "dash": "dash"},
+                             hovertemplate="day %{x}: %{y:.2%}<extra>mean</extra>"))
+    if stock is not None and not stock.empty:
+        fig.add_trace(go.Scatter(x=list(stock.index), y=stock["median"], mode="lines+markers",
+                                 name=f"{stock_label} median", line={"color": WARN, "width": 2},
+                                 marker={"size": 5},
+                                 hovertemplate="day %{x}: %{y:.2%}<extra>" + str(stock_label)
+                                               + "</extra>"))
+    fig.add_vline(x=0, line={"color": TEXT_DIM, "dash": "dot", "width": 1})
+    fig.add_hline(y=0, line={"color": BORDER, "width": 1})
+    if median_yield:
+        fig.add_hline(y=-median_yield, line={"color": NEGATIVE, "dash": "dot", "width": 1},
+                      annotation_text=f"drop of one median dividend ({median_yield:.2%})",
+                      annotation_font={"color": TEXT_MUTED, "size": 11},
+                      annotation_position="bottom left")
+    what = "market-adjusted return" if adjusted else "return"
+    fig.update_layout(
+        template=plotly_template(), height=440, margin={"t": 40},
+        legend={"orientation": "h", "y": 1.1, "x": 0},
+        xaxis={"title": {"text": "trading days from ex-date (day 0 = first close on/after it)"},
+               "dtick": 1, "zeroline": False},
+        yaxis={"title": {"text": f"{what} vs close on day −1"}, "tickformat": ".1%"},
+    )
+    return fig
+
+
 def price_with_ex_dates_figure(closes: pd.DataFrame, divs: pd.DataFrame,
                                ticker: str) -> go.Figure:
     """Daily close with a marker on each ex-date (hover: the amount)."""

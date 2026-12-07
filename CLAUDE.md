@@ -165,8 +165,11 @@ Views: `asset_deep_dive`, `watchlist_overview`, `dividend_returns`, `placeholder
 `dividend_returns` is a tabbed view over `dividend_analysis`: **Screener** (AG Grid; row click
 opens the Stock tab via the `dividend_returns--selected-symbol` store) and **Stock** (drill-down:
 stat strip + payment history, yield-vs-5y-range and price-with-ex-dates figures from
-`dashboards/figures/dividends.py`). Its helpers are pure and tested in
-`tests/test_dividend_screener.py` / `test_dividend_drill_down.py`. `dashboards/symbols.py`
+`dashboards/figures/dividends.py`) and **Ex-date behaviour** (event study: average path around
+ex-dates with IQR band, optional market adjustment, the Stock tab's ticker overlaid, per-stock
+drop/recovery/buy-before table; maths in `dividend_analysis.ex_date_events` and friends). Its
+helpers are pure and tested in `tests/test_dividend_screener.py`, `test_dividend_drill_down.py`
+and `test_ex_dividend_behaviour.py`. `dashboards/symbols.py`
 holds the shared `resolve_symbol` (case-insensitive ticker lookup). **Never query the
 DB at import time** in a view module — load in `layout()` or a callback — so the dashboard and
 the test suite still start when Postgres is down.

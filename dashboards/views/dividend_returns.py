@@ -10,8 +10,12 @@ Panels live in tabs under one shared controls row:
   totals, trailing yield against its 5-year range, and price with ex-dates.
   A ticker can also be typed; it needn't be in the selected watchlist.
 
-Later tabs (ex-date behaviour, income projector, total-return split) plug
-into the same layout.
+- **Ex-date behaviour**: an event study of prices around ex-dates across the
+  watchlist (average path with IQR band, optional market adjustment, the
+  Stock tab's ticker overlaid) plus per-stock drop / recovery / buy-before
+  statistics.
+
+Later tabs (income projector, total-return split) plug into the same layout.
 
 All maths lives in ``dividend_analysis``; this module only shapes rows and
 lays them out. Nothing touches the DB at import time, so the dashboard still
@@ -198,6 +202,105 @@ def stock_view_data(data, symbol: str) -> dict:
                 "yield_history": history.iloc[0:0], "status": status}
     return {"metrics": metrics, "headline": headline_items(metrics), "totals": totals,
             "yield_history": history, "status": status}
+
+
+def event_headline(events) -> list[tuple[str, str]]:
+    """Stat strip for the ex-date tab, over all events in ``events``."""
+    import dividend_analysis as da
+
+    if events.empty:
+        return []
+    rec = events["recovery_days"].astype(float)
+    items = [
+        ("Events", f"{len(events):,} / {events['symbol'].nunique()} stocks"),
+        ("Median day-0 drop", f"{events['drop_ratio'].median():.2f}× dividend"),
+        ("Recovered in window", _pct(rec.notna().mean(), 0)),
+        ("Median days to recover", "—" if rec.dropna().empty else f"{rec.median():.0f}"),
+    ]
+    for k in da.BUY_BEFORE_DAYS:
+        r = events[f"buy_{k}d"].astype(float)
+        items.append((f"Buy {k}d before: hit / median",
+                      f"{_pct((r > 0).mean(), 0)} / {_pct(r.median())}"))
+    return items
+
+
+def event_rows(summary) -> list[dict]:
+    """``event_stock_summary`` → JSON-safe AG Grid rows."""
+    return [{k: _clean(v) for k, v in rec.items()} for rec in summary.to_dict("records")]
+
+
+def ex_date_view_data(data, adjust: bool, ticker: Optional[str] = None,
+                      stock_data=None) -> dict:
+    """Everything the ex-date tab renders (pure; no DB).
+
+    ``data`` is the watchlist; ``stock_data`` is a single stock's data when
+    the overlay ticker is not in the watchlist. With ``adjust`` the
+    watchlist's equal-weight index is subtracted from every move, including
+    the overlay stock's.
+    """
+    import dividend_analysis as da
+
+    market = da.market_index(data.closes) if adjust else None
+    events = da.watchlist_events(data, adjust_market=adjust, market=market)
+    stock_events = None
+    if ticker:
+        if stock_data is not None:
+            stock_events = da.watchlist_events(stock_data, adjust_market=adjust, market=market)
+        else:
+            stock_events = events[events["symbol"] == ticker]
+    summary = da.event_stock_summary(events)
+    n_stocks = events["symbol"].nunique() if not events.empty else 0
+    if events.empty:
+        status = "No ex-date events with a full price window in this watchlist."
+    else:
+        status = (f"{len(events):,} ex-dates across {n_stocks} stocks, "
+                  f"{events['ex_date'].min():%Y-%m-%d} → {events['ex_date'].max():%Y-%m-%d} "
+                  "(prices start 2020, so a quarterly payer has ~27 events: "
+                  "per-stock medians are noisy).")
+        if ticker:
+            n = 0 if stock_events is None else len(stock_events)
+            status += f" Overlay {ticker}: {n} events." if n else f" {ticker}: no events to overlay."
+    return {
+        "events": events,
+        "path": da.event_path_summary(events),
+        "stock_path": (da.event_path_summary(stock_events)
+                       if stock_events is not None and not stock_events.empty else None),
+        "median_yield": float(events["yield"].median()) if not events.empty else None,
+        "headline": event_headline(events),
+        "rows": event_rows(summary),
+        "status": status,
+    }
+
+
+def event_column_defs() -> list[dict]:
+    hit = _style_if("params.value !== null && params.value >= 0.6", "#9ece6a")
+    neg = _style_if("params.value !== null && params.value < 0", NEGATIVE)
+    cols = [
+        {"field": "symbol", "headerName": "Ticker", "pinned": "left", "width": 95,
+         "filter": True},
+        {"field": "events", "headerName": "Events", "width": 90, "type": "numericColumn"},
+        _num_col("median_yield", "Div / price", _PCT, width=105,
+                 headerTooltip="Median dividend as a share of the close the day before"),
+        _num_col("median_drop_ratio", "Day-0 drop", _RATIO, width=110,
+                 headerTooltip="Median day-0 fall as a multiple of the dividend "
+                               "(1.00× = fell by exactly the dividend)"),
+        _num_col("median_recovery_days", "Days to recover", _PRICE.replace("toFixed(2)",
+                 "toFixed(1)"), width=130,
+                 headerTooltip="Median trading days back to the day −1 close, over the "
+                               "events that recovered within 10 days"),
+        _num_col("recovered_share", "Recovered ≤10d", _PCT1.replace("toFixed(1)", "toFixed(0)"),
+                 width=130),
+    ]
+    import dividend_analysis as da
+    for k in da.BUY_BEFORE_DAYS:
+        cols.append(_num_col(f"buy_{k}d_hit_rate", f"Buy −{k}d hit",
+                             _PCT1.replace("toFixed(1)", "toFixed(0)"), width=110, cellStyle=hit,
+                             headerTooltip=f"Share of events where buying at the close {k} "
+                                           "trading days before the ex-date and selling on "
+                                           "day 10 made money, dividend included"))
+        cols.append(_num_col(f"buy_{k}d_median", f"Buy −{k}d median", _PCT, width=125,
+                             cellStyle=neg))
+    return cols
 
 
 def pd_timestamp_today():
@@ -405,7 +508,45 @@ class DividendReturnsView(View):
                         selected_style=_TAB_SELECTED, children=self._screener_layout()),
                 dcc.Tab(label="Stock", value="stock", style=_TAB_STYLE,
                         selected_style=_TAB_SELECTED, children=self._stock_layout()),
+                dcc.Tab(label="Ex-date behaviour", value="ex_date", style=_TAB_STYLE,
+                        selected_style=_TAB_SELECTED, children=self._ex_date_layout()),
             ]),
+        ])
+
+    def _ex_date_layout(self) -> html.Div:
+        return html.Div([
+            html.Div([
+                html.Div([
+                    html.Label("Options"),
+                    dcc.Checklist(
+                        id=self.cid("ex-adjust"),
+                        options=[{"label": "Adjust for the market (equal-weight watchlist)",
+                                  "value": "adjust"}],
+                        value=[], inline=True, labelStyle=_CHECK_LABEL,
+                        inputStyle={"marginRight": "0.35rem"},
+                    ),
+                ], className="control-group"),
+                html.Div(id=self.cid("ex-overlay-note"),
+                         style={"color": TEXT_DIM, "fontSize": "12px", "paddingBottom": "0.4rem"}),
+            ], className="controls-row", style={"marginTop": "1rem"}),
+            html.Div(id=self.cid("ex-status"), style={"marginBottom": "0.75rem", "color": TEXT_MUTED}),
+            html.Div(id=self.cid("ex-headline"), style=_HEADLINE_ROW),
+            html.Div(dcc.Loading(dcc.Graph(id=self.cid("ex-path-chart"),
+                                           config={"displayModeBar": False}),
+                                 type="default", color=ACCENT),
+                     className="panel", style={"marginBottom": "1rem"}),
+            html.Div([
+                dag.AgGrid(
+                    id=self.cid("ex-grid"),
+                    columnDefs=event_column_defs(),
+                    rowData=[],
+                    defaultColDef={"resizable": True, "sortable": True},
+                    dashGridOptions={"rowHeight": 32, "headerHeight": 36, "animateRows": False,
+                                     "tooltipShowDelay": 300, "suppressCellFocus": True},
+                    style={"height": "50vh", "width": "100%"},
+                    className="ag-theme-alpine-dark",
+                ),
+            ], className="panel"),
         ])
 
     def _stock_layout(self) -> html.Div:
@@ -536,6 +677,47 @@ class DividendReturnsView(View):
         )
         def _select(selected):
             return selected[0]["symbol"] if selected else None
+
+        @app.callback(
+            Output(self.cid("ex-headline"), "children"),
+            Output(self.cid("ex-path-chart"), "figure"),
+            Output(self.cid("ex-grid"), "rowData"),
+            Output(self.cid("ex-status"), "children"),
+            Output(self.cid("ex-overlay-note"), "children"),
+            Input(self.cid("watchlist"), "value"),
+            Input(self.cid("ex-adjust"), "value"),
+            Input(self.cid("ticker"), "value"),
+        )
+        def _load_ex_date(list_name, adjust, ticker):
+            import dividend_analysis as da
+            from dashboards.figures import dividends as figs
+            from dashboards.symbols import resolve_symbol
+
+            blank = figs.empty_figure(height=420)
+            if not list_name:
+                return [], blank, [], "No watchlist (is the database reachable?).", ""
+            adjusted = "adjust" in (adjust or [])
+            symbol, stock_data = None, None
+            try:
+                conn = _connect()
+                try:
+                    data = da.load_watchlist_data(conn, list_name)
+                    if ticker and ticker.strip():
+                        symbol = resolve_symbol(conn, ticker.strip())
+                        if symbol and symbol not in set(data.members["symbol"]):
+                            stock_data = da.load_stock_data(conn, symbol)
+                finally:
+                    conn.close()
+                view = ex_date_view_data(data, adjusted, symbol, stock_data)
+            except Exception as exc:
+                return [], blank, [], f"Error loading {list_name}: {exc}", ""
+
+            note = (f"Overlay: {symbol} (the Stock tab's ticker)" if symbol
+                    else "Set a ticker on the Stock tab (or click a screener row) to overlay it.")
+            fig = figs.event_path_figure(view["path"], view["stock_path"], symbol,
+                                         view["median_yield"], adjusted)
+            headline = [_stat(label, value) for label, value in view["headline"]]
+            return headline, fig, view["rows"], view["status"], note
 
         @app.callback(
             Output(self.cid("ticker"), "value"),
