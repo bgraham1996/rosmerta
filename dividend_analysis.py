@@ -189,8 +189,75 @@ def load_watchlist_data(conn, list_name: str, use_cache: bool = True) -> Dividen
 
 
 def clear_cache() -> None:
-    """Drop every cached watchlist load."""
+    """Drop every cached watchlist and single-stock load."""
     _CACHE.clear()
+
+
+# Single-stock variants: same columns as the watchlist queries, filtered by
+# symbol instead of watchlist membership (a typed ticker needn't be in the
+# selected watchlist).
+_STOCK_MEMBERS_SQL = """
+SELECT s.symbol, s.name, s.country, s.currency
+FROM stocks s WHERE s.symbol = %s
+"""
+
+_STOCK_DIVIDENDS_SQL = """
+SELECT s.symbol, d.ex_date, d.amount, d.dividend_type, d.frequency
+FROM dividends d JOIN stocks s ON s.stock_id = d.stock_id
+WHERE s.symbol = %s
+ORDER BY d.ex_date
+"""
+
+_STOCK_DAILY_CLOSES_SQL = """
+SELECT DISTINCT ON ((pb.timestamp AT TIME ZONE 'UTC')::date)
+       s.symbol,
+       (pb.timestamp AT TIME ZONE 'UTC')::date AS day,
+       pb.close
+FROM price_bars pb JOIN stocks s ON s.stock_id = pb.stock_id
+WHERE s.symbol = %s AND pb.bar_size = '1 hour'
+ORDER BY (pb.timestamp AT TIME ZONE 'UTC')::date, pb.timestamp DESC
+"""
+
+_STOCK_FUNDAMENTALS_SQL = """
+SELECT s.symbol, f.period_end, f.period_type, f.fiscal_year,
+       f.eps_diluted, f.free_cash_flow, f.shares_outstanding
+FROM fundamentals f JOIN stocks s ON s.stock_id = f.stock_id
+WHERE s.symbol = %s
+ORDER BY f.period_end
+"""
+
+
+def load_stock_data(conn, symbol: str, use_cache: bool = True) -> DividendData:
+    """``DividendData`` for one stock (``list_name`` is the symbol).
+
+    Shares the in-process cache with ``load_watchlist_data`` under the key
+    ``'stock:<symbol>'``. ``members`` is empty when the symbol is unknown.
+    """
+    key = f"stock:{symbol}"
+    now = time.monotonic()
+    if use_cache and key in _CACHE:
+        loaded_at, data = _CACHE[key]
+        if now - loaded_at < CACHE_TTL_SECONDS:
+            return data
+    members = _query(conn, _STOCK_MEMBERS_SQL, (symbol,),
+                     ['symbol', 'name', 'country', 'currency'])
+    divs = _query(conn, _STOCK_DIVIDENDS_SQL, (symbol,),
+                  ['symbol', 'ex_date', 'amount', 'dividend_type', 'frequency'])
+    divs['ex_date'] = pd.to_datetime(divs['ex_date'])
+    divs['amount'] = _to_float(divs['amount'])
+    closes = _query(conn, _STOCK_DAILY_CLOSES_SQL, (symbol,), ['symbol', 'date', 'close'])
+    closes['date'] = pd.to_datetime(closes['date'])
+    closes['close'] = _to_float(closes['close'])
+    fund = _query(conn, _STOCK_FUNDAMENTALS_SQL, (symbol,),
+                  ['symbol', 'period_end', 'period_type', 'fiscal_year',
+                   'eps_diluted', 'free_cash_flow', 'shares_outstanding'])
+    fund['period_end'] = pd.to_datetime(fund['period_end'])
+    for col in ('eps_diluted', 'free_cash_flow', 'shares_outstanding'):
+        fund[col] = _to_float(fund[col])
+    data = DividendData(list_name=symbol, members=members, dividends=divs,
+                        closes=closes, fundamentals=fund)
+    _CACHE[key] = (now, data)
+    return data
 
 
 # ============================================================
@@ -329,6 +396,36 @@ def annual_totals(divs: pd.DataFrame, as_of) -> pd.Series:
     first_year = int(reg['ex_date'].dt.year.min())
     keep = (totals.index > first_year) & (totals.index < _ts(as_of).year)
     return totals[keep].astype(float)
+
+
+def calendar_totals(divs: pd.DataFrame, as_of) -> pd.DataFrame:
+    """Every calendar year's regular and special totals, for charting.
+
+    Columns: ``year, regular, special, payments, partial, growth``.
+    ``partial`` marks the first year in the data and the current year;
+    ``growth`` is the year-on-year change in the regular total, set only when
+    both years are complete.
+    """
+    cols = ['year', 'regular', 'special', 'payments', 'partial', 'growth']
+    d = divs[divs['ex_date'] <= _ts(as_of)]
+    if d.empty:
+        return pd.DataFrame(columns=cols)
+    year = d['ex_date'].dt.year
+    is_reg = d['dividend_type'] == 'regular'
+    first, current = int(year.min()), _ts(as_of).year
+    years = range(first, max(int(year.max()), current) + 1)
+    out = pd.DataFrame({
+        'year': list(years),
+        'regular': [float(d.loc[is_reg & (year == y), 'amount'].sum()) for y in years],
+        'special': [float(d.loc[~is_reg & (year == y), 'amount'].sum()) for y in years],
+        'payments': [int((is_reg & (year == y)).sum()) for y in years],
+    })
+    out['partial'] = out['year'].isin([first, current])
+    prev = out['regular'].shift(1)
+    complete_pair = ~out['partial'] & ~out['partial'].shift(1, fill_value=True)
+    out['growth'] = (out['regular'] / prev - 1).where(complete_pair & (prev > 0))
+    out['growth'] = out['growth'].astype(object).where(out['growth'].notna(), None)
+    return out[cols]
 
 
 def year_end_run_rates(divs: pd.DataFrame, as_of) -> pd.Series:

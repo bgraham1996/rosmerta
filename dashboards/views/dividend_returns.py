@@ -1,11 +1,17 @@
 """Dividend returns: analyse potential dividend returns across a watchlist.
 
-Panels live in tabs under one shared controls row. This module currently has
-the **Screener** tab: an AG Grid with one row per dividend payer (yield,
-growth, streaks, payout/FCF cover, yield vs its own 5-year range, estimated
-next ex-date). Later tabs (drill-down, ex-date behaviour, income projector,
-total-return split) plug into the same layout; the screener's selected row is
-published to the ``selected-symbol`` store for them.
+Panels live in tabs under one shared controls row:
+
+- **Screener**: an AG Grid with one row per dividend payer (yield, growth,
+  streaks, payout/FCF cover, yield vs its own 5-year range, estimated next
+  ex-date). Clicking a row publishes it to the ``selected-symbol`` store,
+  which opens the Stock tab on that ticker.
+- **Stock** (drill-down): a stat strip, payment history with calendar-year
+  totals, trailing yield against its 5-year range, and price with ex-dates.
+  A ticker can also be typed; it needn't be in the selected watchlist.
+
+Later tabs (ex-date behaviour, income projector, total-return split) plug
+into the same layout.
 
 All maths lives in ``dividend_analysis``; this module only shapes rows and
 lays them out. Nothing touches the DB at import time, so the dashboard still
@@ -128,6 +134,86 @@ def freshness_text(data, as_of) -> str:
         parts.append(f"yields as of {as_of:%Y-%m-%d}")
     parts.append("next ex-dates are estimates (no announced dates in the data)")
     return " · ".join(parts)
+
+
+def _pct(v, digits=2):
+    return "—" if v is None else f"{v * 100:.{digits}f}%"
+
+
+def headline_items(m: dict) -> list[tuple[str, str]]:
+    """The drill-down's stat strip, as (label, display value) pairs."""
+    cagr_max = m.get("cagr_max")
+    max_label = f"Growth max ({m.get('cagr_max_years')}y)" if cagr_max is not None else "Growth max"
+    fwd = _pct(m.get("forward_yield"))
+    if m.get("variable") and m.get("forward_yield") is not None:
+        fwd += " (TTM, variable)"
+    payout = m.get("payout_ratio")
+    nxt = m.get("next_ex_date_est")
+    return [
+        ("Last close", "—" if m.get("last_close") is None else f"${m['last_close']:.2f}"),
+        ("TTM yield", _pct(m.get("ttm_yield"))),
+        ("Fwd yield", "stopped" if m.get("stopped") else fwd),
+        ("Growth 5y", _pct(m.get("cagr_5y"), 1)),
+        (max_label, _pct(cagr_max, 1)),
+        ("No-cut / growth yrs", f"{m.get('no_cut_streak', 0)} / {m.get('growth_streak', 0)}"),
+        ("GAAP payout", _pct(payout, 0)),
+        ("FCF cover", "—" if m.get("fcf_coverage") is None else f"{m['fcf_coverage']:.2f}×"),
+        ("Next ex (est.)", "—" if nxt is None else str(nxt)[:10]),
+    ]
+
+
+def stock_view_data(data, symbol: str) -> dict:
+    """Everything the drill-down renders for one stock (pure; no DB).
+
+    Returns ``metrics`` (the ``stock_metrics`` dict), ``headline`` pairs,
+    ``totals`` (calendar-year totals), ``yield_history`` and a ``status``
+    line. ``as_of`` is the stock's own latest close.
+    """
+    import dividend_analysis as da
+
+    as_of = da.default_as_of(data)
+    if as_of is None:
+        as_of = pd_timestamp_today()
+    name = data.members["name"].iloc[0] if not data.members.empty else None
+    metrics = da.stock_metrics(symbol, data.dividends, data.closes, data.fundamentals,
+                               as_of, name=name)
+    totals = da.calendar_totals(data.dividends, as_of)
+    history = da.yield_history(data.dividends, data.closes)
+    n_reg = int((data.dividends["dividend_type"] == "regular").sum()) if not data.dividends.empty else 0
+    n_spec = len(data.dividends) - n_reg
+    title = f"{symbol}" + (f" — {name}" if name and name != symbol else "")
+    if data.dividends.empty:
+        status = f"{title}: no dividends on record."
+    else:
+        first = data.dividends["ex_date"].min()
+        status = (f"{title}: {n_reg} regular"
+                  + (f" + {n_spec} special" if n_spec else "")
+                  + f" payments since {first:%Y-%m-%d} · as of {as_of:%Y-%m-%d}"
+                  + (" · paid on a variable schedule" if metrics.get("variable") else "")
+                  + (" · appears to have stopped paying" if metrics.get("stopped") else ""))
+    if data.dividends.empty:
+        # A non-payer: no stat strip (it would read "stopped", "0%"), and no
+        # flat-zero yield line.
+        return {"metrics": metrics, "headline": [], "totals": totals,
+                "yield_history": history.iloc[0:0], "status": status}
+    return {"metrics": metrics, "headline": headline_items(metrics), "totals": totals,
+            "yield_history": history, "status": status}
+
+
+def pd_timestamp_today():
+    import pandas as pd
+    return pd.Timestamp.today().normalize()
+
+
+_HEADLINE_ROW = {"display": "flex", "flexWrap": "wrap", "gap": "0.75rem", "marginBottom": "1rem"}
+
+
+def _stat(label: str, value: str) -> html.Div:
+    return html.Div([
+        html.Div(label, style={"color": TEXT_DIM, "fontSize": "11px", "textTransform": "uppercase",
+                               "letterSpacing": "0.05em"}),
+        html.Div(value, style={"color": TEXT, "fontSize": "16px", "marginTop": "0.15rem"}),
+    ], className="panel", style={"padding": "0.6rem 0.9rem", "minWidth": "110px"})
 
 
 # ── AG Grid formatters (JS strings) ─────────────────────────────────────
@@ -317,7 +403,32 @@ class DividendReturnsView(View):
             dcc.Tabs(id=self.cid("tabs"), value="screener", children=[
                 dcc.Tab(label="Screener", value="screener", style=_TAB_STYLE,
                         selected_style=_TAB_SELECTED, children=self._screener_layout()),
+                dcc.Tab(label="Stock", value="stock", style=_TAB_STYLE,
+                        selected_style=_TAB_SELECTED, children=self._stock_layout()),
             ]),
+        ])
+
+    def _stock_layout(self) -> html.Div:
+        def graph(name):
+            return html.Div(dcc.Loading(dcc.Graph(id=self.cid(name),
+                                                  config={"displayModeBar": False}),
+                                        type="default", color=ACCENT),
+                            className="panel", style={"marginBottom": "1rem"})
+
+        return html.Div([
+            html.Div([
+                html.Div([
+                    html.Label("Ticker"),
+                    dcc.Input(id=self.cid("ticker"), type="text", value="", debounce=True,
+                              placeholder="e.g. KO", style={"width": "120px"}),
+                ], className="control-group"),
+            ], className="controls-row", style={"marginTop": "1rem"}),
+            html.Div(id=self.cid("stock-status"),
+                     style={"marginBottom": "0.75rem", "color": TEXT_MUTED}),
+            html.Div(id=self.cid("headline"), style=_HEADLINE_ROW),
+            graph("payments-chart"),
+            graph("yield-chart"),
+            graph("price-chart"),
         ])
 
     def _screener_layout(self) -> html.Div:
@@ -425,3 +536,54 @@ class DividendReturnsView(View):
         )
         def _select(selected):
             return selected[0]["symbol"] if selected else None
+
+        @app.callback(
+            Output(self.cid("ticker"), "value"),
+            Output(self.cid("tabs"), "value"),
+            Input(self.cid("selected-symbol"), "data"),
+            prevent_initial_call=True,
+        )
+        def _open_stock(symbol):
+            from dash import no_update
+            if not symbol:
+                return no_update, no_update
+            return symbol, "stock"
+
+        @app.callback(
+            Output(self.cid("headline"), "children"),
+            Output(self.cid("payments-chart"), "figure"),
+            Output(self.cid("yield-chart"), "figure"),
+            Output(self.cid("price-chart"), "figure"),
+            Output(self.cid("stock-status"), "children"),
+            Input(self.cid("ticker"), "value"),
+        )
+        def _load_stock(ticker):
+            import dividend_analysis as da
+            from dashboards.figures import dividends as figs
+            from dashboards.symbols import resolve_symbol
+
+            blank = figs.empty_figure()
+            if not ticker or not ticker.strip():
+                return [], blank, blank, blank, "Pick a row in the Screener or type a ticker."
+            raw = ticker.strip()
+            try:
+                conn = _connect()
+                try:
+                    symbol = resolve_symbol(conn, raw)
+                    if symbol is None:
+                        return [], blank, blank, blank, f"Unknown ticker {raw!r}."
+                    data = da.load_stock_data(conn, symbol)
+                finally:
+                    conn.close()
+            except Exception as exc:
+                return [], blank, blank, blank, f"Error loading {raw}: {exc}"
+
+            view = stock_view_data(data, symbol)
+            headline = [_stat(label, value) for label, value in view["headline"]]
+            return (
+                headline,
+                figs.payment_history_figure(data.dividends, view["totals"], symbol),
+                figs.yield_history_figure(view["yield_history"], view["metrics"], symbol),
+                figs.price_with_ex_dates_figure(data.closes, data.dividends, symbol),
+                view["status"],
+            )

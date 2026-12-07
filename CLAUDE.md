@@ -162,9 +162,12 @@ the package is what triggers registration). `theme.py`, `figures/` (Plotly figur
 `assets/style.css` support the views.
 
 Views: `asset_deep_dive`, `watchlist_overview`, `dividend_returns`, `placeholder`.
-`dividend_returns` is a tabbed view (currently the **Screener** tab) over `dividend_analysis`;
-its row-shaping/filter helpers are pure and tested in `tests/test_dividend_screener.py`, and the
-selected row goes to a `dividend_returns--selected-symbol` store for later tabs. **Never query the
+`dividend_returns` is a tabbed view over `dividend_analysis`: **Screener** (AG Grid; row click
+opens the Stock tab via the `dividend_returns--selected-symbol` store) and **Stock** (drill-down:
+stat strip + payment history, yield-vs-5y-range and price-with-ex-dates figures from
+`dashboards/figures/dividends.py`). Its helpers are pure and tested in
+`tests/test_dividend_screener.py` / `test_dividend_drill_down.py`. `dashboards/symbols.py`
+holds the shared `resolve_symbol` (case-insensitive ticker lookup). **Never query the
 DB at import time** in a view module — load in `layout()` or a callback — so the dashboard and
 the test suite still start when Postgres is down.
 
