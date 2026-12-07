@@ -48,6 +48,15 @@ Consolidate after two big feature cycles (futures + bar size) before building mo
 - [x] [[Flex Trade Timezone Fix]] 🟢 — PR #26 merged `a0abbee` (2026-11-17). Flex times are US/Eastern and are now stored as UTC; all 39 prod rows backfilled.
 - [ ] [[Trades and Portfolio Analytics]] 🟡 — carried from [[Cycle 1]]. Design done (PR #32); **now depends on [[Dividends source and fetcher fixes]]** (dividends are part of the return; design Decision 6).
 
+## Dividend returns view (added 2026-12-07):
+Epic: [[Dividend Returns View]], a new Dash view for analysing potential dividend returns. Build the metrics layer first; the panels can follow in any order.
+- [ ] [[Dividend metrics layer]] 🔴: bulk loaders + pure, unit-tested metrics (yields, growth, streaks, payout/FCF cover, yield history, next ex-date estimate). Blocks every panel.
+- [ ] [[Dividend screener panel]] 🟡: AG Grid across a watchlist (default `dividends`).
+- [ ] [[Dividend stock drill-down]] 🟡: payment history, yield vs its 5y band, price with ex-dates.
+- [ ] [[Ex-dividend price behaviour]] 🟡: event study of the ex-date drop, recovery time and buy-before returns.
+- [ ] [[Dividend income projector]] 🟡: $1,000 per ticker by default; income, payment calendar, N-year projection with/without reinvestment.
+- [ ] [[Dividend total-return split]] 🟢: price vs dividend share of return over a window. First to move out if time runs short.
+
 ## Done:
 - [x] [[Full codebase sanity check and test audit]] — 2026-11-12. Fixed the `Market` crash (PR #18) and the trades/dividends stock lookup (PR #21); IB- and DB-side passes done.
 - [x] [[IB backfill truncation on empty chunk]] — PR #11 merged `c657a8e` (2026-11-12).
