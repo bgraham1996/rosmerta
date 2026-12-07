@@ -15,7 +15,12 @@ Panels live in tabs under one shared controls row:
   Stock tab's ticker overlaid) plus per-stock drop / recovery / buy-before
   statistics.
 
-Later tabs (income projector, total-return split) plug into the same layout.
+- **Income**: what investing in a set of payers would pay, **$1,000 each by
+  default** (editable per row): annual/monthly income and yield on cost, a
+  12-month payment calendar by estimated ex-date month, and an N-year
+  projection with and without reinvesting.
+
+A total-return split tab is still to come.
 
 All maths lives in ``dividend_analysis``; this module only shapes rows and
 lays them out. Nothing touches the DB at import time, so the dashboard still
@@ -28,7 +33,7 @@ from datetime import date, datetime
 from typing import Optional
 
 import dash_ag_grid as dag
-from dash import Dash, Input, Output, dcc, html
+from dash import Dash, Input, Output, State, dcc, html
 
 from dashboards.base import View
 from dashboards.registry import register_view
@@ -303,6 +308,142 @@ def event_column_defs() -> list[dict]:
     return cols
 
 
+#: How many tickers the income projector starts with.
+DEFAULT_INCOME_TICKERS = 5
+
+
+#: Minimum no-cut streak for a ticker to be in the default selection.
+DEFAULT_INCOME_MIN_STREAK = 3
+
+
+def default_income_tickers(metrics, n: int = DEFAULT_INCOME_TICKERS) -> list[str]:
+    """Starting selection: the ``n`` highest forward yields among payers that
+    pay on a regular schedule and haven't cut for ``DEFAULT_INCOME_MIN_STREAK``
+    years (so recent cutters like ARE and FMC don't lead the list)."""
+    if metrics.empty:
+        return []
+    streak = metrics["no_cut_streak"].fillna(0).astype(int)
+    ok = metrics[~metrics["stopped"].astype(bool) & ~metrics["variable"].astype(bool)
+                 & metrics["forward_yield"].notna() & (streak >= DEFAULT_INCOME_MIN_STREAK)]
+    return list(ok.sort_values("forward_yield", ascending=False)["symbol"].head(n))
+
+
+def income_ticker_options(metrics) -> list[dict]:
+    """Dropdown options: every payer in the watchlist, labelled with its
+    forward (or TTM) yield."""
+    opts = []
+    for r in metrics.sort_values("symbol").to_dict("records"):
+        if not r.get("payments"):
+            continue
+        y = r.get("forward_yield")
+        if y is None or (isinstance(y, float) and math.isnan(y)):
+            y = r.get("ttm_yield")
+        tag = "stopped" if r.get("stopped") else _pct(y)
+        opts.append({"label": f"{r['symbol']} · {tag}", "value": r["symbol"]})
+    return opts
+
+
+def merge_amounts(tickers: list[str], rows: Optional[list[dict]], default_amount,
+                  reset: bool = False) -> dict[str, float]:
+    """Amount per ticker for the projector: what's already in the grid,
+    ``default_amount`` for new tickers (or for all of them when ``reset``)."""
+    default_amount = float(default_amount or da_default_amount())
+    current = {} if reset else {r["symbol"]: r.get("amount") for r in (rows or [])}
+    out = {}
+    for t in tickers or []:
+        amount = current.get(t)
+        try:
+            amount = float(amount)
+        except (TypeError, ValueError):
+            amount = default_amount
+        out[t] = amount if amount >= 0 else default_amount
+    return out
+
+
+def pd_empty_calendar():
+    import pandas as pd
+    return pd.DataFrame(columns=["month", "symbol", "amount"])
+
+
+def da_default_amount() -> float:
+    import dividend_analysis as da
+    return da.DEFAULT_INVESTMENT
+
+
+def income_view_data(metrics, divs_by_symbol: dict, amounts: dict, default_amount,
+                     years: int, as_of) -> dict:
+    """Everything the income tab renders (pure; no DB)."""
+    import dividend_analysis as da
+
+    positions = da.income_positions(metrics, amounts, default_amount or da.DEFAULT_INVESTMENT)
+    calendar = da.payment_calendar(positions, divs_by_symbol, as_of)
+    plain = da.project_income(positions, years, reinvest=False)
+    reinvested = da.project_income(positions, years, reinvest=True)
+
+    invested = float(positions["amount"].sum()) if not positions.empty else 0.0
+    income = float(positions["annual_income"].sum()) if not positions.empty else 0.0
+    headline = []
+    if not positions.empty:
+        last_plain = plain[plain["year"] == years]
+        last_re = reinvested[reinvested["year"] == years]
+        headline = [
+            ("Invested", f"${invested:,.0f} in {len(positions)}"),
+            ("Annual income", f"${income:,.2f}"),
+            ("Per month (avg)", f"${income / 12:,.2f}"),
+            ("Yield on cost", _pct(income / invested if invested else None)),
+            (f"Year {years} income: spent / reinvested",
+             f"${last_plain['income'].sum():,.0f} / ${last_re['income'].sum():,.0f}"),
+            (f"Year {years} value: spent / reinvested",
+             f"${last_plain['value'].sum():,.0f} / ${last_re['value'].sum():,.0f}"),
+        ]
+    rows = []
+    for r in positions.to_dict("records"):
+        row = {k: _clean(v) for k, v in r.items()}
+        row["growth_label"] = f"{r['growth'] * 100:+.1f}% ({r['growth_source']})"
+        rows.append(row)
+    return {"positions": positions, "rows": rows, "headline": headline, "calendar": calendar,
+            "plain": plain, "reinvested": reinvested}
+
+
+INCOME_ASSUMPTIONS = (
+    "Shares are bought at the last close. Annual income uses the forward dividend "
+    "(latest regular payment × payments per year; TTM for variable payers). The calendar "
+    "spreads each stock's income over its estimated ex-dates in the next 12 months, by "
+    "ex-date month (there are no pay dates in the data). The projection grows each "
+    "dividend at its 5-year growth rate (longest available otherwise), capped at ±15% a "
+    "year, and assumes a constant yield, so the price grows at the same rate. Reinvesting "
+    "buys more shares once a year at that year's price. No tax or withholding."
+)
+
+
+def income_column_defs() -> list[dict]:
+    money = """
+function(params) {
+    if (params.value === null || params.value === undefined) return '—';
+    return '$' + params.value.toLocaleString(undefined, {minimumFractionDigits: 2,
+                                                         maximumFractionDigits: 2});
+}
+"""
+    return [
+        {"field": "symbol", "headerName": "Ticker", "pinned": "left", "width": 95},
+        {"field": "amount", "headerName": "Amount ✎", "width": 120, "editable": True,
+         "type": "numericColumn", "valueFormatter": {"function": money},
+         "cellEditor": "agNumberCellEditor", "cellEditorParams": {"min": 0},
+         "headerTooltip": "Click to edit the amount invested in this ticker"},
+        _num_col("price", "Price", _PRICE, width=95),
+        _num_col("shares", "Shares", _PRICE.replace("toFixed(2)", "toFixed(3)"), width=100),
+        _num_col("annual_dps", "Div / share / yr", money, width=130),
+        _num_col("annual_income", "Annual income", money, width=130),
+        _num_col("monthly_income", "Per month", money, width=115),
+        _num_col("yield_on_cost", "Yield on cost", _PCT, width=120),
+        {"field": "growth_label", "headerName": "Growth used", "width": 150,
+         "headerTooltip": "Dividend growth assumed in the projection (5y rate, else the "
+                          "longest available; capped at ±15%)"},
+        {"field": "note", "headerName": "Notes", "width": 170,
+         "valueFormatter": {"function": _TEXT}},
+    ]
+
+
 def pd_timestamp_today():
     import pandas as pd
     return pd.Timestamp.today().normalize()
@@ -510,7 +651,64 @@ class DividendReturnsView(View):
                         selected_style=_TAB_SELECTED, children=self._stock_layout()),
                 dcc.Tab(label="Ex-date behaviour", value="ex_date", style=_TAB_STYLE,
                         selected_style=_TAB_SELECTED, children=self._ex_date_layout()),
+                dcc.Tab(label="Income", value="income", style=_TAB_STYLE,
+                        selected_style=_TAB_SELECTED, children=self._income_layout()),
             ]),
+        ])
+
+    def _income_layout(self) -> html.Div:
+        import dividend_analysis as da
+
+        def graph(name):
+            return html.Div(dcc.Loading(dcc.Graph(id=self.cid(name),
+                                                  config={"displayModeBar": False}),
+                                        type="default", color=ACCENT),
+                            className="panel", style={"marginBottom": "1rem"})
+
+        return html.Div([
+            html.Div([
+                html.Div([
+                    html.Label("Tickers"),
+                    dcc.Dropdown(id=self.cid("income-tickers"), options=[], value=[], multi=True,
+                                 placeholder="Pick dividend payers…",
+                                 style={"minWidth": "420px"}),
+                ], className="control-group"),
+                html.Div([
+                    html.Label("Amount each ($)"),
+                    dcc.Input(id=self.cid("income-default"), type="number", min=0, step=100,
+                              value=da.DEFAULT_INVESTMENT, debounce=True,
+                              style={"width": "110px"}),
+                ], className="control-group"),
+                html.Div([
+                    html.Label("Years"),
+                    dcc.Input(id=self.cid("income-years"), type="number", min=1, max=40, step=1,
+                              value=da.PROJECTION_YEARS, debounce=True,
+                              style={"width": "80px"}),
+                ], className="control-group"),
+            ], className="controls-row", style={"marginTop": "1rem", "flexWrap": "wrap"}),
+            html.Div("Changing \"Amount each\" resets every row to that amount; edit a row's "
+                     "amount in the table to change just that ticker. Clicking a screener row "
+                     "adds it here.",
+                     style={"color": TEXT_DIM, "fontSize": "12px", "marginBottom": "0.75rem"}),
+            html.Div(id=self.cid("income-headline"), style=_HEADLINE_ROW),
+            html.Div([
+                dag.AgGrid(
+                    id=self.cid("income-grid"),
+                    columnDefs=income_column_defs(),
+                    rowData=[],
+                    getRowId="params.data.symbol",
+                    defaultColDef={"resizable": True, "sortable": True},
+                    dashGridOptions={"rowHeight": 32, "headerHeight": 36, "animateRows": False,
+                                     "tooltipShowDelay": 300, "singleClickEdit": True,
+                                     "stopEditingWhenCellsLoseFocus": True},
+                    style={"height": "260px", "width": "100%"},
+                    className="ag-theme-alpine-dark",
+                ),
+            ], className="panel", style={"marginBottom": "1rem"}),
+            graph("income-calendar"),
+            graph("income-projection"),
+            html.Div(INCOME_ASSUMPTIONS, style={"color": TEXT_DIM, "fontSize": "12px",
+                                                "marginBottom": "1rem"}),
         ])
 
     def _ex_date_layout(self) -> html.Div:
@@ -718,6 +916,76 @@ class DividendReturnsView(View):
                                          view["median_yield"], adjusted)
             headline = [_stat(label, value) for label, value in view["headline"]]
             return headline, fig, view["rows"], view["status"], note
+
+        @app.callback(
+            Output(self.cid("income-tickers"), "options"),
+            Output(self.cid("income-tickers"), "value"),
+            Input(self.cid("watchlist"), "value"),
+            Input(self.cid("selected-symbol"), "data"),
+            State(self.cid("income-tickers"), "value"),
+        )
+        def _income_tickers(list_name, selected, current):
+            from dash import ctx, no_update
+            import dividend_analysis as da
+
+            if not list_name:
+                return [], []
+            try:
+                conn = _connect()
+                try:
+                    data = da.load_watchlist_data(conn, list_name)
+                finally:
+                    conn.close()
+                metrics = da.compute_metrics(data)
+            except Exception:
+                return no_update, no_update
+            options = income_ticker_options(metrics)
+            valid = {o["value"] for o in options}
+            current = [t for t in (current or []) if t in valid]
+            if ctx.triggered_id == self.cid("selected-symbol"):
+                if selected in valid and selected not in current:
+                    current = current + [selected]
+                return options, current
+            return options, current or default_income_tickers(metrics)
+
+        @app.callback(
+            Output(self.cid("income-grid"), "rowData"),
+            Output(self.cid("income-headline"), "children"),
+            Output(self.cid("income-calendar"), "figure"),
+            Output(self.cid("income-projection"), "figure"),
+            Input(self.cid("income-tickers"), "value"),
+            Input(self.cid("income-default"), "value"),
+            Input(self.cid("income-years"), "value"),
+            Input(self.cid("income-grid"), "cellValueChanged"),
+            State(self.cid("watchlist"), "value"),
+            State(self.cid("income-grid"), "rowData"),
+        )
+        def _income(tickers, default_amount, years, _edited, list_name, rows):
+            from dash import ctx
+            import dividend_analysis as da
+            from dashboards.figures import dividends as figs
+
+            blank = figs.empty_figure()
+            if not list_name or not tickers:
+                return [], [], figs.payment_calendar_figure(pd_empty_calendar()), blank
+            years = int(years) if years and years > 0 else da.PROJECTION_YEARS
+            reset = ctx.triggered_id == self.cid("income-default")
+            amounts = merge_amounts(tickers, rows, default_amount, reset=reset)
+            try:
+                conn = _connect()
+                try:
+                    data = da.load_watchlist_data(conn, list_name)
+                finally:
+                    conn.close()
+                as_of = da.default_as_of(data)
+                metrics = da.compute_metrics(data, as_of=as_of)
+                divs_by = dict(tuple(data.dividends.groupby("symbol")))
+                view = income_view_data(metrics, divs_by, amounts, default_amount, years, as_of)
+            except Exception as exc:
+                return [], [_stat("Error", str(exc))], blank, blank
+            headline = [_stat(label, value) for label, value in view["headline"]]
+            return (view["rows"], headline, figs.payment_calendar_figure(view["calendar"]),
+                    figs.income_projection_figure(view["plain"], view["reinvested"]))
 
         @app.callback(
             Output(self.cid("ticker"), "value"),

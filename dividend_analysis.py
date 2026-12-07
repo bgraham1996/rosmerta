@@ -934,3 +934,151 @@ def event_stock_summary(events: pd.DataFrame) -> pd.DataFrame:
             row[f'buy_{k}d_median'] = float(r.median())
         rows.append(row)
     return pd.DataFrame(rows, columns=EVENT_SUMMARY_COLUMNS)
+
+
+# ============================================================
+# Income projection
+# ============================================================
+#: Default amount invested in each ticker (bg, 2026-12-07).
+DEFAULT_INVESTMENT = 1000.0
+#: Default projection horizon in years.
+PROJECTION_YEARS = 10
+#: Dividend growth used in projections is clipped to ±this, so one outlier
+#: growth rate can't compound into a silly number.
+GROWTH_CAP = 0.15
+
+INCOME_COLUMNS = ['symbol', 'amount', 'price', 'shares', 'annual_dps', 'annual_income',
+                  'monthly_income', 'yield_on_cost', 'growth', 'growth_source', 'note']
+
+
+def projection_growth(metrics_row: dict) -> tuple[float, str]:
+    """Growth rate for projecting a stock's dividend, and where it came from:
+    the 5-year rate, else the longest available, else 0. Clipped to
+    ±``GROWTH_CAP``; 0 for a stopped payer."""
+    if metrics_row.get('stopped'):
+        return 0.0, 'stopped'
+    for key, label in (('cagr_5y', '5y'), ('cagr_max', 'max')):
+        g = metrics_row.get(key)
+        if g is not None and not (isinstance(g, float) and np.isnan(g)):
+            clipped = float(min(max(g, -GROWTH_CAP), GROWTH_CAP))
+            return clipped, label + (' (capped)' if clipped != g else '')
+    return 0.0, 'none'
+
+
+def income_positions(metrics: pd.DataFrame, amounts: dict[str, float],
+                     default_amount: float = DEFAULT_INVESTMENT) -> pd.DataFrame:
+    """One row per symbol in ``amounts`` (order kept): shares bought at the
+    last close, forward annual dividend per share (TTM when there is no
+    forward figure; 0 when stopped), income and the growth used to project.
+
+    ``amounts`` maps symbol → dollars (``None`` → ``default_amount``).
+    Symbols missing from ``metrics`` or without a price get a note and no
+    income.
+    """
+    by_symbol = {r['symbol']: r for r in metrics.to_dict('records')}
+    rows = []
+    for symbol, amount in amounts.items():
+        amount = float(default_amount if amount is None else amount)
+        m = by_symbol.get(symbol)
+        price = None if m is None else m.get('last_close')
+        if m is None or price is None or not price > 0:
+            rows.append({'symbol': symbol, 'amount': amount, 'price': None, 'shares': 0.0,
+                         'annual_dps': 0.0, 'annual_income': 0.0, 'monthly_income': 0.0,
+                         'yield_on_cost': None, 'growth': 0.0, 'growth_source': 'none',
+                         'note': 'no price data' if m is not None else 'not in watchlist'})
+            continue
+        dps = m.get('forward_dividend')
+        note = ''
+        if m.get('stopped'):
+            dps, note = 0.0, 'stopped paying'
+        elif dps is None or (isinstance(dps, float) and np.isnan(dps)):
+            dps = m.get('ttm_dividend') or 0.0
+            note = 'TTM (no forward figure)'
+        elif m.get('variable'):
+            note = 'variable: TTM used'
+        shares = amount / price
+        growth, source = projection_growth(m)
+        income = shares * dps
+        rows.append({'symbol': symbol, 'amount': amount, 'price': float(price),
+                     'shares': shares, 'annual_dps': float(dps), 'annual_income': income,
+                     'monthly_income': income / 12,
+                     'yield_on_cost': income / amount if amount else None,
+                     'growth': growth, 'growth_source': source, 'note': note})
+    return pd.DataFrame(rows, columns=INCOME_COLUMNS)
+
+
+def projected_ex_dates(divs: pd.DataFrame, as_of, months: int = 12) -> list[date]:
+    """Estimated regular ex-dates for the next year: the estimated next
+    ex-date, then one every median gap.
+
+    With a known frequency, exactly ``payments_per_year`` dates (a 90-day
+    median gap would otherwise fit five quarterly payments into 365 days);
+    otherwise every date before ``as_of`` + ``months``. Empty for stopped or
+    single-payment stocks.
+    """
+    first = next_ex_date_estimate(divs, as_of)
+    if first is None:
+        return []
+    reg = regular_dividends(divs)
+    gap = round(_median_gap_days(reg[reg['ex_date'] <= _ts(as_of)]['ex_date']))
+    ppy = payments_per_year(frequency_of(divs))
+    if ppy:
+        return [(pd.Timestamp(first) + pd.Timedelta(days=gap * i)).date() for i in range(ppy)]
+    end = _ts(as_of) + pd.DateOffset(months=months)
+    out, nxt = [], pd.Timestamp(first)
+    while nxt < end:
+        out.append(nxt.date())
+        nxt = nxt + pd.Timedelta(days=gap)
+    return out
+
+
+def payment_calendar(positions: pd.DataFrame, divs_by_symbol: dict[str, pd.DataFrame],
+                     as_of, months: int = 12) -> pd.DataFrame:
+    """Projected payments per calendar month over the next ``months``.
+
+    Each position's annual income is split evenly across its projected
+    ex-dates in the window, so the calendar sums to the annual income. Months
+    are **ex-date months** (the data has no pay dates). Columns:
+    ``month`` (first of month), ``symbol``, ``amount``.
+    """
+    rows = []
+    for p in positions.itertuples(index=False):
+        if not p.annual_income:
+            continue
+        dates = projected_ex_dates(divs_by_symbol.get(p.symbol, pd.DataFrame(
+            columns=['ex_date', 'amount', 'dividend_type', 'frequency'])), as_of, months)
+        if not dates:
+            continue
+        each = p.annual_income / len(dates)
+        rows += [{'month': pd.Timestamp(d).to_period('M').to_timestamp(), 'symbol': p.symbol,
+                  'amount': each} for d in dates]
+    if not rows:
+        return pd.DataFrame(columns=['month', 'symbol', 'amount'])
+    return (pd.DataFrame(rows).groupby(['month', 'symbol'], as_index=False)['amount'].sum()
+            .sort_values(['month', 'symbol']).reset_index(drop=True))
+
+
+def project_income(positions: pd.DataFrame, years: int = PROJECTION_YEARS,
+                   reinvest: bool = False) -> pd.DataFrame:
+    """Year-by-year income and position value, per symbol.
+
+    Each dividend grows at the position's ``growth``. Price assumption:
+    **constant yield**, so the price grows at the same rate. With
+    ``reinvest`` each year's income buys more shares at that year's price
+    (annual compounding). Year 1 is the first year's income. Columns:
+    ``year, symbol, shares, income, value``.
+    """
+    rows = []
+    for p in positions.itertuples(index=False):
+        if p.price is None or not p.shares:
+            continue
+        shares = p.shares
+        for year in range(1, years + 1):
+            factor = (1 + p.growth) ** (year - 1)
+            dps, price = p.annual_dps * factor, p.price * factor
+            income = shares * dps
+            rows.append({'year': year, 'symbol': p.symbol, 'shares': shares,
+                         'income': income, 'value': shares * price})
+            if reinvest and price > 0:
+                shares += income / price
+    return pd.DataFrame(rows, columns=['year', 'symbol', 'shares', 'income', 'value'])
