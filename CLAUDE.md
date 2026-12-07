@@ -167,9 +167,12 @@ opens the Stock tab via the `dividend_returns--selected-symbol` store) and **Sto
 stat strip + payment history, yield-vs-5y-range and price-with-ex-dates figures from
 `dashboards/figures/dividends.py`) and **Ex-date behaviour** (event study: average path around
 ex-dates with IQR band, optional market adjustment, the Stock tab's ticker overlaid, per-stock
-drop/recovery/buy-before table; maths in `dividend_analysis.ex_date_events` and friends). Its
+drop/recovery/buy-before table; maths in `dividend_analysis.ex_date_events` and friends) and
+**Income** (projector: **$1,000 per ticker by default**, editable per row; income, 12-month
+payment calendar by estimated ex-date month, N-year projection with/without reinvesting; maths
+in `dividend_analysis.income_positions` / `payment_calendar` / `project_income`). Its
 helpers are pure and tested in `tests/test_dividend_screener.py`, `test_dividend_drill_down.py`
-and `test_ex_dividend_behaviour.py`. `dashboards/symbols.py`
+`test_ex_dividend_behaviour.py` and `test_dividend_income.py`. `dashboards/symbols.py`
 holds the shared `resolve_symbol` (case-insensitive ticker lookup). **Never query the
 DB at import time** in a view module — load in `layout()` or a callback — so the dashboard and
 the test suite still start when Postgres is down.

@@ -11,6 +11,7 @@ from dashboards.theme import (
     BORDER,
     NEGATIVE,
     POSITIVE,
+    SERIES_PALETTE,
     TEXT_DIM,
     TEXT_MUTED,
     WARN,
@@ -169,6 +170,65 @@ def event_path_figure(watchlist: pd.DataFrame, stock: pd.DataFrame | None,
                "dtick": 1, "zeroline": False},
         yaxis={"title": {"text": f"{what} vs close on day −1"}, "tickformat": ".1%"},
     )
+    return fig
+
+
+def payment_calendar_figure(calendar: pd.DataFrame) -> go.Figure:
+    """Projected income per ex-date month, stacked by ticker."""
+    if calendar.empty:
+        return empty_figure("No projected payments (pick dividend payers).", height=340)
+    fig = go.Figure()
+    for i, (symbol, rows) in enumerate(calendar.groupby("symbol", sort=False)):
+        fig.add_trace(go.Bar(
+            x=rows["month"], y=rows["amount"], name=symbol,
+            marker_color=SERIES_PALETTE[i % len(SERIES_PALETTE)],
+            hovertemplate="%{x|%b %Y}: $%{y:,.2f}<extra>" + symbol + "</extra>",
+        ))
+    totals = calendar.groupby("month")["amount"].sum()
+    fig.add_trace(go.Scatter(
+        x=totals.index, y=totals.values, mode="text", text=[f"${v:,.0f}" for v in totals.values],
+        textposition="top center", textfont={"color": TEXT_MUTED, "size": 11},
+        showlegend=False, hoverinfo="skip",
+    ))
+    fig.update_layout(
+        template=plotly_template(), barmode="stack", height=360, margin={"t": 40},
+        legend={"orientation": "h", "y": 1.12, "x": 0},
+        xaxis={"dtick": "M1", "tickformat": "%b %y"},
+        yaxis={"tickprefix": "$", "title": {"text": "by ex-date month (estimated)"}},
+    )
+    return fig
+
+
+def income_projection_figure(plain: pd.DataFrame, reinvested: pd.DataFrame) -> go.Figure:
+    """Total yearly income, with and without reinvesting, plus position
+    value (right axis)."""
+    if plain.empty:
+        return empty_figure("Nothing to project.", height=380)
+    p = plain.groupby("year")[["income", "value"]].sum()
+    r = reinvested.groupby("year")[["income", "value"]].sum()
+    fig = make_subplots(specs=[[{"secondary_y": True}]])
+    fig.add_trace(go.Bar(x=p.index, y=p["income"], name="Income (spent)",
+                         marker_color=ACCENT, opacity=0.85,
+                         hovertemplate="year %{x}: $%{y:,.0f}<extra>income, spent</extra>"),
+                  secondary_y=False)
+    fig.add_trace(go.Bar(x=r.index, y=r["income"], name="Income (reinvested)",
+                         marker_color=POSITIVE, opacity=0.85,
+                         hovertemplate="year %{x}: $%{y:,.0f}<extra>income, reinvested</extra>"),
+                  secondary_y=False)
+    fig.add_trace(go.Scatter(x=p.index, y=p["value"], name="Value (spent)", mode="lines",
+                             line={"color": ACCENT, "dash": "dot"},
+                             hovertemplate="year %{x}: $%{y:,.0f}<extra>value, spent</extra>"),
+                  secondary_y=True)
+    fig.add_trace(go.Scatter(x=r.index, y=r["value"], name="Value (reinvested)", mode="lines",
+                             line={"color": POSITIVE, "dash": "dot"},
+                             hovertemplate="year %{x}: $%{y:,.0f}<extra>value, reinvested</extra>"),
+                  secondary_y=True)
+    fig.update_layout(template=plotly_template(), barmode="group", height=400, margin={"t": 40},
+                      legend={"orientation": "h", "y": 1.12, "x": 0},
+                      xaxis={"dtick": 1, "title": {"text": "year"}})
+    fig.update_yaxes(tickprefix="$", title_text="annual income", secondary_y=False)
+    fig.update_yaxes(tickprefix="$", title_text="position value", secondary_y=True,
+                     showgrid=False)
     return fig
 
 
