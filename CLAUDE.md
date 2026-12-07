@@ -131,6 +131,20 @@ commands consistent with this lazy-import + Rich-output style.
 `utils/bars.py` holds the OHLCV resampling used by `Asset` for `daily`/`weekly`/`monthly`
 timeframes (`RESAMPLE_RULES`, `resample_ohlcv`, `OHLCV_AGG`).
 
+### `dividend_analysis.py` — dividend metrics (read-only)
+
+Backs the dividend dashboard view. `load_watchlist_data(conn, list_name)` runs one query per
+table for a whole watchlist (members, dividends, fundamentals, and **daily closes reduced from
+hourly bars in SQL** on the UTC day) and caches the result in-process for 15 minutes
+(`clear_cache()` after a refresh). `compute_metrics(data, as_of=None)` returns one row per payer
+(`METRIC_COLUMNS`): TTM/forward yield, 3y/5y/max growth, no-cut and growth streaks, payout ratio
+(GAAP diluted EPS), FCF coverage, 5-year yield range and percentile, estimated next ex-date,
+specials, and `stopped`/`variable` flags. `as_of` defaults to the latest close in the data, so
+yields stay consistent when prod prices lag. Everything below the loaders is a pure function on
+DataFrames. Two rules worth knowing: only `regular` dividends count towards yield and growth,
+and growth/streaks use a **year-end run rate** (last *n* payments up to 31 Dec), not calendar
+totals, so a December payment slipping into January isn't read as a cut.
+
 ### `indicators.py` — indicator registry
 
 Indicators register via the `@register("name")` decorator into `_REGISTRY`; `Indicator(name,
@@ -178,7 +192,8 @@ There are two distinct kinds of tests, kept separate on purpose:
 
 - **`tests/` — the automated pytest suite** (`uv run pytest`). DB-free and network-free: it
   covers the indicator registry (`indicators.py`), OHLCV resampling (`utils/bars.py`), the
-  `Asset`/`Market` analysis computations (`data_models.py`), and the futures storage/registry
+  `Asset`/`Market` analysis computations (`data_models.py`), the dividend metrics
+  (`dividend_analysis.py`), and the futures storage/registry
   layer (`test_futures.py` → `price_retrival/ohlcv_store.py` + `futures.py`). `tests/conftest.py`
   provides a `FakeConnection`/`FakeDB` that stands in for psycopg2. It began as read-only (the
   analysis layer only reads) and now also models the futures **write path** — stock upserts,
