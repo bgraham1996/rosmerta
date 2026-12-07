@@ -55,7 +55,7 @@ Epic: [[Dividend Returns View]], a new Dash view for analysing potential dividen
 - [ ] [[Dividend stock drill-down]] 🟡: payment history, yield vs its 5y band, price with ex-dates. **Built 2026-12-07** as the Stock tab, in review (branch `worktree-dividend-drill-down`).
 - [ ] [[Ex-dividend price behaviour]] 🟡: event study of the ex-date drop, recovery time and buy-before returns. **Built 2026-12-07** as the Ex-date behaviour tab, in review (branch `worktree-ex-dividend-behaviour`). Market-adjusted: drop ≈ 0.99× dividend, no buy-before edge.
 - [ ] [[Dividend income projector]] 🟡: $1,000 per ticker by default; income, payment calendar, N-year projection with/without reinvestment. **Built 2026-12-07** as the Income tab, in review (branch `worktree-dividend-income-projector`).
-- [ ] [[Dividend total-return split]] 🟢: price vs dividend share of return over a window. First to move out if time runs short.
+- [ ] [[Dividend total-return split]] 🟢: price vs dividend share of return over a window. First to move out if time runs short. **Built 2026-12-07** as the Total return tab, in review (branch `worktree-dividend-total-return`).
 
 ## Done:
 - [x] [[Full codebase sanity check and test audit]] — 2026-11-12. Fixed the `Market` crash (PR #18) and the trades/dividends stock lookup (PR #21); IB- and DB-side passes done.
