@@ -1,0 +1,160 @@
+"""Figure factories for the Dividend Returns drill-down."""
+from __future__ import annotations
+
+import pandas as pd
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
+
+from dashboards.theme import (
+    ACCENT,
+    ACCENT_ALT,
+    BORDER,
+    NEGATIVE,
+    POSITIVE,
+    TEXT_DIM,
+    TEXT_MUTED,
+    WARN,
+    plotly_template,
+)
+
+SPECIAL_COLOUR = WARN
+
+
+def empty_figure(message: str = "", height: int = 320) -> go.Figure:
+    fig = go.Figure()
+    fig.update_layout(template=plotly_template(), height=height,
+                      xaxis={"visible": False}, yaxis={"visible": False})
+    if message:
+        fig.add_annotation(text=message, showarrow=False,
+                           font={"color": TEXT_MUTED, "size": 13})
+    return fig
+
+
+def payment_history_figure(divs: pd.DataFrame, totals: pd.DataFrame,
+                           ticker: str) -> go.Figure:
+    """Two rows: each payment by ex-date (specials highlighted), then
+    calendar-year totals with year-on-year growth labels. Partial years
+    (first in the data, and the current year) are hatched."""
+    if divs.empty:
+        return empty_figure(f"No dividend history for {ticker}.", height=520)
+
+    fig = make_subplots(rows=2, cols=1, vertical_spacing=0.16, row_heights=[0.5, 0.5],
+                        subplot_titles=("Payments by ex-date", "Calendar-year totals"))
+    reg = divs[divs["dividend_type"] == "regular"]
+    spec = divs[divs["dividend_type"] != "regular"]
+    fig.add_trace(go.Bar(
+        x=reg["ex_date"], y=reg["amount"], name="Regular", marker_color=ACCENT,
+        hovertemplate="%{x|%Y-%m-%d}<br>$%{y:.4f}<extra>regular</extra>",
+    ), row=1, col=1)
+    if not spec.empty:
+        fig.add_trace(go.Bar(
+            x=spec["ex_date"], y=spec["amount"], name="Special", marker_color=SPECIAL_COLOUR,
+            hovertemplate="%{x|%Y-%m-%d}<br>$%{y:.4f}<extra>special</extra>",
+        ), row=1, col=1)
+
+    if not totals.empty:
+        patterns = ["/" if p else "" for p in totals["partial"]]
+        labels = []
+        for g, p in zip(totals["growth"], totals["partial"]):
+            if p:
+                labels.append("partial")
+            elif g is None:
+                labels.append("")
+            else:
+                labels.append(f"{g * 100:+.1f}%")
+        colours = [NEGATIVE if (g is not None and g < 0) else ACCENT for g in totals["growth"]]
+        fig.add_trace(go.Bar(
+            x=totals["year"], y=totals["regular"], name="Regular total",
+            marker={"color": colours, "pattern": {"shape": patterns, "fgcolor": TEXT_DIM}},
+            text=labels, textposition="outside", textfont={"color": TEXT_MUTED, "size": 11},
+            customdata=totals["payments"],
+            hovertemplate="%{x}: $%{y:.4f} from %{customdata} payments<extra></extra>",
+            showlegend=False,
+        ), row=2, col=1)
+        if totals["special"].sum() > 0:
+            fig.add_trace(go.Bar(
+                x=totals["year"], y=totals["special"], name="Special total",
+                marker_color=SPECIAL_COLOUR, showlegend=False,
+                hovertemplate="%{x}: special $%{y:.4f}<extra></extra>",
+            ), row=2, col=1)
+        fig.update_xaxes(dtick=1, row=2, col=1)
+
+    fig.update_layout(template=plotly_template(), height=560, barmode="stack",
+                      bargap=0.25, legend={"orientation": "h", "y": 1.08, "x": 0},
+                      margin={"t": 70})
+    fig.update_yaxes(tickprefix="$", row=1, col=1)
+    fig.update_yaxes(tickprefix="$", row=2, col=1)
+    for ann in fig.layout.annotations:
+        ann.font = {"color": TEXT_MUTED, "size": 12}
+    return fig
+
+
+def yield_history_figure(history: pd.Series, yrange: dict, ticker: str) -> go.Figure:
+    """Trailing-12-month yield over time with the last-5-year min–max band,
+    the median, and today's percentile annotated."""
+    history = history.dropna()
+    if history.empty:
+        return empty_figure(f"No price history for {ticker}.")
+    fig = go.Figure()
+    lo, hi, med = yrange.get("yield_min"), yrange.get("yield_max"), yrange.get("yield_median")
+    if lo is not None and hi is not None:
+        start = history.index[-1] - pd.DateOffset(years=5)
+        x0 = max(start, history.index[0])
+        fig.add_shape(type="rect", x0=x0, x1=history.index[-1], y0=lo, y1=hi,
+                      fillcolor=ACCENT, opacity=0.08, line_width=0, layer="below")
+        fig.add_shape(type="line", x0=x0, x1=history.index[-1], y0=med, y1=med,
+                      line={"color": TEXT_DIM, "dash": "dash", "width": 1})
+    fig.add_trace(go.Scatter(
+        x=history.index, y=history.values, name="TTM yield", mode="lines",
+        line={"color": ACCENT, "width": 1.6},
+        hovertemplate="%{x|%Y-%m-%d}: %{y:.2%}<extra></extra>",
+    ))
+    pctl = yrange.get("yield_percentile")
+    if pctl is not None:
+        fig.add_annotation(
+            x=history.index[-1], y=history.iloc[-1], xanchor="right", yanchor="bottom",
+            text=f"{history.iloc[-1]:.2%} · {pctl:.0%} pctl of {yrange.get('yield_range_years')}y",
+            showarrow=True, arrowcolor=TEXT_DIM, ax=-40, ay=-30,
+            font={"color": TEXT_MUTED, "size": 12},
+        )
+    fig.update_layout(template=plotly_template(), height=340, showlegend=False,
+                      yaxis={"tickformat": ".1%"}, margin={"t": 30},
+                      title={"text": "Trailing-12-month yield (band: last 5 years' range, "
+                                     "dashed: median)",
+                             "font": {"size": 12, "color": TEXT_MUTED}, "x": 0.01})
+    return fig
+
+
+def price_with_ex_dates_figure(closes: pd.DataFrame, divs: pd.DataFrame,
+                               ticker: str) -> go.Figure:
+    """Daily close with a marker on each ex-date (hover: the amount)."""
+    if closes.empty:
+        return empty_figure(f"No price history for {ticker}.")
+    c = closes.sort_values("date")
+    fig = go.Figure()
+    fig.add_trace(go.Scatter(
+        x=c["date"], y=c["close"], name="Close", mode="lines",
+        line={"color": ACCENT_ALT, "width": 1.4},
+        hovertemplate="%{x|%Y-%m-%d}: $%{y:.2f}<extra></extra>",
+    ))
+    if not divs.empty:
+        # Snap each ex-date to the first close on or after it (ex-dates can
+        # fall on a day with no bar, e.g. a late fetch or a holiday).
+        ev = pd.merge_asof(divs.sort_values("ex_date"), c[["date", "close"]],
+                           left_on="ex_date", right_on="date", direction="forward")
+        ev = ev.dropna(subset=["close"])
+        for kind, colour in (("regular", POSITIVE), ("special", SPECIAL_COLOUR)):
+            sel = ev[(ev["dividend_type"] == "regular") == (kind == "regular")]
+            if sel.empty:
+                continue
+            fig.add_trace(go.Scatter(
+                x=sel["ex_date"], y=sel["close"], mode="markers", name=f"Ex-date ({kind})",
+                marker={"color": colour, "size": 7, "symbol": "triangle-down",
+                        "line": {"color": BORDER, "width": 1}},
+                customdata=sel["amount"],
+                hovertemplate="ex %{x|%Y-%m-%d}<br>$%{customdata:.4f}<extra></extra>",
+            ))
+    fig.update_layout(template=plotly_template(), height=340, margin={"t": 30},
+                      legend={"orientation": "h", "y": 1.1, "x": 0},
+                      yaxis={"tickprefix": "$"})
+    return fig

@@ -52,7 +52,7 @@ Consolidate after two big feature cycles (futures + bar size) before building mo
 Epic: [[Dividend Returns View]], a new Dash view for analysing potential dividend returns. Build the metrics layer first; the panels can follow in any order.
 - [ ] [[Dividend metrics layer]] 🔴: bulk loaders + pure, unit-tested metrics (yields, growth, streaks, payout/FCF cover, yield history, next ex-date estimate). Blocks every panel. **Built 2026-12-07**, in review (branch `worktree-dividend-metrics-layer`).
 - [ ] [[Dividend screener panel]] 🟡: AG Grid across a watchlist (default `dividends`). **Built 2026-12-07** with the view shell, in review (branch `worktree-dividend-screener-panel`).
-- [ ] [[Dividend stock drill-down]] 🟡: payment history, yield vs its 5y band, price with ex-dates.
+- [ ] [[Dividend stock drill-down]] 🟡: payment history, yield vs its 5y band, price with ex-dates. **Built 2026-12-07** as the Stock tab, in review (branch `worktree-dividend-drill-down`).
 - [ ] [[Ex-dividend price behaviour]] 🟡: event study of the ex-date drop, recovery time and buy-before returns.
 - [ ] [[Dividend income projector]] 🟡: $1,000 per ticker by default; income, payment calendar, N-year projection with/without reinvestment.
 - [ ] [[Dividend total-return split]] 🟢: price vs dividend share of return over a window. First to move out if time runs short.
