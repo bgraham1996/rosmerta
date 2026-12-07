@@ -21,6 +21,10 @@ uv run pytest -v       # verbose
 - `test_bars.py` — OHLCV resampling in `utils/bars.py`.
 - `test_data_models.py` — the analysis layer (`Asset` / `Market`) computations,
   driven by an in-memory fake connection.
+- `test_dividend_analysis.py` — the dividend metrics layer (`dividend_analysis.py`):
+  yields, run-rate growth and streaks, variable/stopped payers, yield history,
+  next ex-date estimates, payout/FCF cover, and the bulk loaders + cache (with its
+  own small fake connection).
 
 ## The fake DB (`conftest.py`)
 

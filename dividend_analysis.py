@@ -1,0 +1,661 @@
+"""Dividend analysis over data already stored in PostgreSQL.
+
+Read-only, like ``data_models``: it loads dividends, daily closes and
+fundamentals that the ``price_retrival`` fetchers have persisted, and computes
+per-stock dividend metrics. It never writes to the DB.
+
+Two layers:
+
+- **Loaders** (``load_*``, ``load_watchlist_data``) run one query per table for
+  a whole watchlist, so the dashboard does not build an ``Asset`` per ticker.
+  Daily closes are reduced from hourly bars in SQL.
+- **Pure metric functions** work on plain DataFrames and take an explicit
+  ``as_of`` date, so they are deterministic and unit-tested without a DB.
+  ``compute_metrics`` combines them into one row per dividend payer.
+
+Data facts that shape the maths (prod, 2026-12):
+
+- Dividends are ``source='ib_adjusted'``: ex-dates and per-share amounts only,
+  no pay/declaration/record dates, amounts in today's share terms. Next
+  ex-dates are therefore estimates.
+- Only ``dividend_type == 'regular'`` rows count towards yield and growth.
+  Specials are reported separately.
+- Growth and streaks use a **year-end run rate** (the sum of the last
+  ``payments_per_year`` regular payments up to 31 Dec), not calendar-year
+  totals: a quarterly payment slipping from late December into January would
+  otherwise read as a cut one year and a jump the next.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from datetime import date, timedelta
+from typing import Optional
+
+import numpy as np
+import pandas as pd
+
+#: Payments per year for each stored ``dividends.frequency`` label.
+PAYMENTS_PER_YEAR = {
+    'monthly': 12,
+    'quarterly': 4,
+    'semi-annual': 2,
+    'annual': 1,
+}
+
+#: Days in the trailing window for TTM figures.
+TTM_DAYS = 365
+#: A payer whose last regular payment is older than this many expected gaps
+#: is treated as having stopped (no forward dividend, no next ex-date).
+STALE_GAPS = 2.0
+#: Relative tolerance when comparing run rates (derived amounts carry noise).
+RUN_RATE_TOL = 1e-3
+#: The last ``payments_per_year`` payments must fall within this many days of
+#: the year end to count as that year's run rate.
+RUN_RATE_SPAN_DAYS = 450
+#: Recent regular amounts spanning more than this ratio mark a variable payer.
+VARIABLE_RATIO = 2.0
+#: Look-back for the yield range / percentile.
+YIELD_RANGE_YEARS = 5
+
+
+# ============================================================
+# Loaders
+# ============================================================
+_MEMBERS_SQL = """
+SELECT s.symbol, s.name, s.country, s.currency
+FROM watchlist_members wm
+JOIN stocks s ON s.stock_id = wm.stock_id
+WHERE wm.list_name = %s
+ORDER BY s.symbol
+"""
+
+_DIVIDENDS_SQL = """
+SELECT s.symbol, d.ex_date, d.amount, d.dividend_type, d.frequency
+FROM dividends d
+JOIN watchlist_members wm ON wm.stock_id = d.stock_id AND wm.list_name = %s
+JOIN stocks s ON s.stock_id = d.stock_id
+ORDER BY s.symbol, d.ex_date
+"""
+
+# Last hourly close per stock per *UTC* day. The ``AT TIME ZONE 'UTC'`` matters:
+# a bare ``timestamp::date`` uses the session time zone. Equity bars are
+# fetched with useRTH=True, so a US session sits inside one UTC day.
+_DAILY_CLOSES_SQL = """
+SELECT DISTINCT ON (pb.stock_id, (pb.timestamp AT TIME ZONE 'UTC')::date)
+       s.symbol,
+       (pb.timestamp AT TIME ZONE 'UTC')::date AS day,
+       pb.close
+FROM price_bars pb
+JOIN watchlist_members wm ON wm.stock_id = pb.stock_id AND wm.list_name = %s
+JOIN stocks s ON s.stock_id = pb.stock_id
+WHERE pb.bar_size = '1 hour'
+ORDER BY pb.stock_id, (pb.timestamp AT TIME ZONE 'UTC')::date, pb.timestamp DESC
+"""
+
+_FUNDAMENTALS_SQL = """
+SELECT s.symbol, f.period_end, f.period_type, f.fiscal_year,
+       f.eps_diluted, f.free_cash_flow, f.shares_outstanding
+FROM fundamentals f
+JOIN watchlist_members wm ON wm.stock_id = f.stock_id AND wm.list_name = %s
+JOIN stocks s ON s.stock_id = f.stock_id
+ORDER BY s.symbol, f.period_end
+"""
+
+
+def _query(conn, sql, params, columns):
+    with conn.cursor() as cur:
+        cur.execute(sql, params)
+        rows = cur.fetchall()
+    return pd.DataFrame(rows, columns=columns)
+
+
+def _to_float(series: pd.Series) -> pd.Series:
+    """NUMERIC columns arrive as ``Decimal``/``None``; make them float/NaN."""
+    return pd.to_numeric(series.astype(object), errors='coerce').astype(float)
+
+
+def load_members(conn, list_name: str) -> pd.DataFrame:
+    """Watchlist members: ``symbol, name, country, currency``."""
+    return _query(conn, _MEMBERS_SQL, (list_name,),
+                  ['symbol', 'name', 'country', 'currency'])
+
+
+def load_dividends(conn, list_name: str) -> pd.DataFrame:
+    """All dividend rows for a watchlist, ordered by symbol and ex-date."""
+    df = _query(conn, _DIVIDENDS_SQL, (list_name,),
+                ['symbol', 'ex_date', 'amount', 'dividend_type', 'frequency'])
+    df['ex_date'] = pd.to_datetime(df['ex_date'])
+    df['amount'] = _to_float(df['amount'])
+    return df
+
+
+def load_daily_closes(conn, list_name: str) -> pd.DataFrame:
+    """Daily closes (last hourly bar per UTC day): ``symbol, date, close``."""
+    df = _query(conn, _DAILY_CLOSES_SQL, (list_name,), ['symbol', 'date', 'close'])
+    df['date'] = pd.to_datetime(df['date'])
+    df['close'] = _to_float(df['close'])
+    return df
+
+
+def load_fundamentals(conn, list_name: str) -> pd.DataFrame:
+    """Fundamentals needed for payout ratio and FCF coverage."""
+    df = _query(conn, _FUNDAMENTALS_SQL, (list_name,),
+                ['symbol', 'period_end', 'period_type', 'fiscal_year',
+                 'eps_diluted', 'free_cash_flow', 'shares_outstanding'])
+    df['period_end'] = pd.to_datetime(df['period_end'])
+    for col in ('eps_diluted', 'free_cash_flow', 'shares_outstanding'):
+        df[col] = _to_float(df[col])
+    return df
+
+
+@dataclass
+class DividendData:
+    """Everything the dividend view needs for one watchlist."""
+    list_name: str
+    members: pd.DataFrame
+    dividends: pd.DataFrame
+    closes: pd.DataFrame
+    fundamentals: pd.DataFrame
+
+
+#: (list_name) -> (loaded_at, DividendData)
+_CACHE: dict[str, tuple[float, DividendData]] = {}
+#: Seconds a cached load stays valid. Prod data changes at most a few times a
+#: day (manual refreshes), so a short TTL keeps tab switches instant.
+CACHE_TTL_SECONDS = 15 * 60
+
+
+def load_watchlist_data(conn, list_name: str, use_cache: bool = True) -> DividendData:
+    """Load members, dividends, daily closes and fundamentals for a watchlist.
+
+    Cached in-process for ``CACHE_TTL_SECONDS`` per watchlist; pass
+    ``use_cache=False`` (or call ``clear_cache``) after a data refresh.
+    """
+    now = time.monotonic()
+    if use_cache and list_name in _CACHE:
+        loaded_at, data = _CACHE[list_name]
+        if now - loaded_at < CACHE_TTL_SECONDS:
+            return data
+    data = DividendData(
+        list_name=list_name,
+        members=load_members(conn, list_name),
+        dividends=load_dividends(conn, list_name),
+        closes=load_daily_closes(conn, list_name),
+        fundamentals=load_fundamentals(conn, list_name),
+    )
+    _CACHE[list_name] = (now, data)
+    return data
+
+
+def clear_cache() -> None:
+    """Drop every cached watchlist load."""
+    _CACHE.clear()
+
+
+# ============================================================
+# Pure helpers
+# ============================================================
+def _ts(value) -> pd.Timestamp:
+    return pd.Timestamp(value).normalize()
+
+
+def regular_dividends(divs: pd.DataFrame) -> pd.DataFrame:
+    """Only ``dividend_type == 'regular'`` rows, ordered by ex-date."""
+    out = divs[divs['dividend_type'] == 'regular']
+    return out.sort_values('ex_date').reset_index(drop=True)
+
+
+def frequency_of(divs: pd.DataFrame) -> Optional[str]:
+    """The stored frequency label (taken from the most recent row)."""
+    labels = divs.sort_values('ex_date')['frequency'].dropna()
+    return labels.iloc[-1] if len(labels) else None
+
+
+def payments_per_year(frequency: Optional[str]) -> Optional[int]:
+    return PAYMENTS_PER_YEAR.get(frequency) if frequency else None
+
+
+def _median_gap_days(ex_dates: pd.Series, last_n: int = 8) -> Optional[float]:
+    gaps = ex_dates.sort_values().diff().dropna().dt.days.tail(last_n)
+    return float(gaps.median()) if len(gaps) else None
+
+
+def _expected_gap_days(divs: pd.DataFrame) -> Optional[float]:
+    """Days between payments: from the frequency, else the median gap."""
+    ppy = payments_per_year(frequency_of(divs))
+    if ppy:
+        return 365.0 / ppy
+    return _median_gap_days(regular_dividends(divs)['ex_date'])
+
+
+def is_stale(divs: pd.DataFrame, as_of) -> bool:
+    """True when the last regular payment is overdue by ``STALE_GAPS`` gaps."""
+    reg = regular_dividends(divs)
+    reg = reg[reg['ex_date'] <= _ts(as_of)]
+    if reg.empty:
+        return True
+    gap = _expected_gap_days(divs)
+    if gap is None:  # a single payment: stale after a year and a half
+        gap = 365.0
+    return (_ts(as_of) - reg['ex_date'].iloc[-1]).days > STALE_GAPS * gap
+
+
+def last_close(closes: pd.DataFrame, as_of) -> Optional[tuple[pd.Timestamp, float]]:
+    """``(date, close)`` of the last close on or before ``as_of``."""
+    c = closes[closes['date'] <= _ts(as_of)]
+    if c.empty:
+        return None
+    row = c.sort_values('date').iloc[-1]
+    return row['date'], float(row['close'])
+
+
+# ============================================================
+# Yield
+# ============================================================
+def ttm_dividend(divs: pd.DataFrame, as_of) -> float:
+    """Sum of regular dividends with an ex-date in the last 365 days."""
+    end = _ts(as_of)
+    reg = regular_dividends(divs)
+    window = reg[(reg['ex_date'] > end - pd.Timedelta(days=TTM_DAYS))
+                 & (reg['ex_date'] <= end)]
+    return float(window['amount'].sum())
+
+
+def is_variable(divs: pd.DataFrame, as_of) -> bool:
+    """True when the latest payment is a poor guide to the next year, e.g.
+    SQM's profit-linked payouts. Either:
+
+    - the payment count in the last 365 days is off the stored frequency by
+      more than one (payments skipped or bunched), or
+    - the last two years' amounts move both up and down, with the largest
+      more than ``VARIABLE_RATIO`` × the smallest. A one-way step (a big
+      raise, or a cut) is not variable.
+    """
+    ppy = payments_per_year(frequency_of(divs))
+    end = _ts(as_of)
+    reg = regular_dividends(divs)
+    reg = reg[reg['ex_date'] <= end]
+    if ppy and not is_stale(divs, as_of):
+        ttm_count = (reg['ex_date'] > end - pd.Timedelta(days=TTM_DAYS)).sum()
+        if abs(int(ttm_count) - ppy) > 1:
+            return True
+    recent = reg[reg['ex_date'] > end - pd.DateOffset(years=2)]['amount']
+    if len(recent) < 3 or recent.min() <= 0:
+        return False
+    steps = recent.diff().dropna()
+    two_way = (steps > 0).any() and (steps < 0).any()
+    return bool(two_way and recent.max() > VARIABLE_RATIO * recent.min())
+
+
+def forward_dividend(divs: pd.DataFrame, as_of) -> Optional[float]:
+    """Latest regular payment × payments per year.
+
+    For a variable payer (``is_variable``) the TTM dividend is used instead.
+    ``None`` when the frequency is unknown/irregular or the payer looks to have
+    stopped (``is_stale``).
+    """
+    ppy = payments_per_year(frequency_of(divs))
+    if not ppy or is_stale(divs, as_of):
+        return None
+    if is_variable(divs, as_of):
+        return ttm_dividend(divs, as_of)
+    reg = regular_dividends(divs)
+    reg = reg[reg['ex_date'] <= _ts(as_of)]
+    return float(reg['amount'].iloc[-1]) * ppy
+
+
+def _safe_div(num, den) -> Optional[float]:
+    if num is None or den is None or not np.isfinite(den) or den <= 0:
+        return None
+    return float(num) / float(den)
+
+
+# ============================================================
+# Growth and streaks
+# ============================================================
+def annual_totals(divs: pd.DataFrame, as_of) -> pd.Series:
+    """Regular dividends per calendar year, **complete years only**.
+
+    Drops the current year (not over) and the first year in the data (the
+    history starts mid-year, or the stock started paying mid-year). Intended
+    for display; growth maths uses ``year_end_run_rates``.
+    """
+    reg = regular_dividends(divs)
+    reg = reg[reg['ex_date'] <= _ts(as_of)]
+    if reg.empty:
+        return pd.Series(dtype=float)
+    totals = reg.groupby(reg['ex_date'].dt.year)['amount'].sum()
+    first_year = int(reg['ex_date'].dt.year.min())
+    keep = (totals.index > first_year) & (totals.index < _ts(as_of).year)
+    return totals[keep].astype(float)
+
+
+def year_end_run_rates(divs: pd.DataFrame, as_of) -> pd.Series:
+    """Annualised regular dividend at each complete year end.
+
+    For a payer with a known frequency, the run rate at 31 Dec of year Y is the
+    sum of its last ``payments_per_year`` regular payments up to that date,
+    counting only payments within ``RUN_RATE_SPAN_DAYS`` (so a suspension shows
+    up as a lower rate). A year end counts only once a full set of payments
+    exists before it. Without a frequency, falls back to ``annual_totals``.
+    """
+    ppy = payments_per_year(frequency_of(divs))
+    if not ppy:
+        return annual_totals(divs, as_of)
+    reg = regular_dividends(divs)
+    reg = reg[reg['ex_date'] <= _ts(as_of)]
+    if len(reg) < ppy:
+        return pd.Series(dtype=float)
+    first_full = reg['ex_date'].iloc[ppy - 1].year  # year of the ppy-th payment
+    rates = {
+        year: _run_rate(reg, ppy, pd.Timestamp(year=year, month=12, day=31))
+        for year in range(first_full, _ts(as_of).year)
+    }
+    return pd.Series(rates, dtype=float)
+
+
+def _run_rate(reg: pd.DataFrame, ppy: int, at: pd.Timestamp) -> float:
+    """Sum of the last ``ppy`` regular payments up to ``at`` that fall within
+    ``RUN_RATE_SPAN_DAYS`` of it."""
+    upto = reg[reg['ex_date'] <= at].tail(ppy)
+    upto = upto[upto['ex_date'] > at - pd.Timedelta(days=RUN_RATE_SPAN_DAYS)]
+    return float(upto['amount'].sum())
+
+
+def current_run_rate(divs: pd.DataFrame, as_of) -> Optional[float]:
+    """The run rate at ``as_of`` (same rule as ``year_end_run_rates``);
+    ``None`` without a known frequency."""
+    ppy = payments_per_year(frequency_of(divs))
+    if not ppy:
+        return None
+    return _run_rate(regular_dividends(divs), ppy, _ts(as_of))
+
+
+def cut_this_year(divs: pd.DataFrame, as_of) -> bool:
+    """True when the current run rate is below the last year-end run rate, so
+    a cut made in the current (incomplete) year still breaks the streaks."""
+    rates = year_end_run_rates(divs, as_of)
+    now = current_run_rate(divs, as_of)
+    if now is None or rates.empty:
+        return False
+    return now < rates.iloc[-1] * (1 - RUN_RATE_TOL)
+
+
+def dividend_cagr(rates: pd.Series, years: Optional[int] = None) -> Optional[float]:
+    """Compound annual growth of the run rate over ``years`` (``None`` = max).
+
+    Measured from the latest year end back ``years`` years; ``None`` when the
+    start year is missing or either end is not positive.
+    """
+    if len(rates) < 2:
+        return None
+    end_year = int(rates.index.max())
+    start_year = int(rates.index.min()) if years is None else end_year - years
+    if start_year not in rates.index or start_year == end_year:
+        return None
+    start, end = rates[start_year], rates[end_year]
+    if start <= 0 or end <= 0:
+        return None
+    return float((end / start) ** (1 / (end_year - start_year)) - 1)
+
+
+def cagr_max_years(rates: pd.Series) -> int:
+    """Number of years spanned by ``dividend_cagr(rates, None)``."""
+    return int(rates.index.max() - rates.index.min()) if len(rates) >= 2 else 0
+
+
+def streaks(rates: pd.Series) -> tuple[int, int]:
+    """``(no_cut, growth)`` streaks of consecutive year ends, newest backwards.
+
+    ``no_cut`` counts years whose run rate did not fall; ``growth`` counts
+    years whose run rate rose. Both are capped by the data's history.
+    """
+    values = rates.sort_index().to_list()
+    no_cut = growth = 0
+    counting_growth = True
+    for prev, cur in zip(reversed(values[:-1]), reversed(values[1:])):
+        if prev <= 0 or cur < prev * (1 - RUN_RATE_TOL):
+            break
+        no_cut += 1
+        if counting_growth and cur > prev * (1 + RUN_RATE_TOL):
+            growth += 1
+        else:
+            counting_growth = False
+    return no_cut, growth
+
+
+# ============================================================
+# Yield history
+# ============================================================
+def yield_history(divs: pd.DataFrame, closes: pd.DataFrame) -> pd.Series:
+    """Daily trailing-12-month yield: TTM regular dividend ÷ close.
+
+    Indexed by close date. The TTM sum includes dividends from before the
+    first close, so the series is correct from its first day.
+    """
+    c = closes.sort_values('date')
+    if c.empty:
+        return pd.Series(dtype=float)
+    reg = regular_dividends(divs)
+    ex = reg['ex_date'].to_numpy(dtype='datetime64[ns]')
+    cum = np.concatenate([[0.0], np.cumsum(reg['amount'].to_numpy(dtype=float))])
+    days = c['date'].to_numpy(dtype='datetime64[ns]')
+    lo = np.searchsorted(ex, days - np.timedelta64(TTM_DAYS, 'D'), side='right')
+    hi = np.searchsorted(ex, days, side='right')
+    ttm = cum[hi] - cum[lo]
+    closes_arr = c['close'].to_numpy(dtype=float)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        y = np.where(closes_arr > 0, ttm / closes_arr, np.nan)
+    return pd.Series(y, index=pd.DatetimeIndex(c['date']), name='ttm_yield')
+
+
+def yield_range(history: pd.Series, as_of, years: int = YIELD_RANGE_YEARS) -> dict:
+    """Min / median / max of the yield over the look-back, plus where the
+    latest value sits in it (``percentile`` in 0–1, share of days at or
+    below it). Empty values are ``None``.
+    """
+    end = _ts(as_of)
+    window = history.dropna()
+    if not window.empty:
+        window = window[(window.index > end - pd.DateOffset(years=years))
+                        & (window.index <= end)]
+    if window.empty:
+        return {'yield_min': None, 'yield_median': None, 'yield_max': None,
+                'yield_percentile': None, 'yield_range_years': 0.0}
+    current = window.iloc[-1]
+    span_years = (window.index[-1] - window.index[0]).days / 365.25
+    return {
+        'yield_min': float(window.min()),
+        'yield_median': float(window.median()),
+        'yield_max': float(window.max()),
+        'yield_percentile': float((window <= current).mean()),
+        'yield_range_years': round(span_years, 1),
+    }
+
+
+# ============================================================
+# Next ex-date
+# ============================================================
+def next_ex_date_estimate(divs: pd.DataFrame, as_of) -> Optional[date]:
+    """Estimated next regular ex-date after ``as_of``: the last ex-date plus
+    the median recent gap, stepped forward past ``as_of``. An estimate only —
+    the data has no announced dates. ``None`` for a stopped payer or one with
+    a single payment.
+    """
+    reg = regular_dividends(divs)
+    reg = reg[reg['ex_date'] <= _ts(as_of)]
+    if len(reg) < 2 or is_stale(divs, as_of):
+        return None
+    gap = _median_gap_days(reg['ex_date'])
+    if not gap or gap <= 0:
+        return None
+    nxt = reg['ex_date'].iloc[-1]
+    while nxt <= _ts(as_of):
+        nxt = nxt + pd.Timedelta(days=round(gap))
+    return nxt.date()
+
+
+# ============================================================
+# Safety: payout ratio and FCF coverage
+# ============================================================
+_QUARTERS = ('Q1', 'Q2', 'Q3', 'Q4')
+#: Latest four quarters must end within this many days of each other.
+_TTM_QUARTER_SPAN_DAYS = 300
+#: Fundamentals older than this (to ``as_of``) are ignored.
+_FUNDAMENTALS_MAX_AGE_DAYS = 550
+
+
+def ttm_eps(fund: pd.DataFrame, as_of) -> Optional[float]:
+    """Trailing diluted EPS: the last four quarters if they are consecutive
+    and recent, else the latest recent FY value.
+    """
+    end = _ts(as_of)
+    recent = fund[(fund['period_end'] <= end)
+                  & (fund['period_end'] > end - pd.Timedelta(days=_FUNDAMENTALS_MAX_AGE_DAYS))]
+    q = (recent[recent['period_type'].isin(_QUARTERS)]
+         .dropna(subset=['eps_diluted'])
+         .drop_duplicates('period_end', keep='last')
+         .sort_values('period_end')
+         .tail(4))
+    if len(q) == 4 and (q['period_end'].iloc[-1] - q['period_end'].iloc[0]).days <= _TTM_QUARTER_SPAN_DAYS:
+        return float(q['eps_diluted'].sum())
+    fy = recent[recent['period_type'] == 'FY'].dropna(subset=['eps_diluted'])
+    if fy.empty:
+        return None
+    return float(fy.sort_values('period_end')['eps_diluted'].iloc[-1])
+
+
+def payout_ratio(ttm_div: float, eps: Optional[float]) -> Optional[float]:
+    """TTM dividend ÷ TTM EPS; ``None`` when EPS is missing or not positive.
+
+    Dividends are split-adjusted and EPS is as reported, so this is only valid
+    as a *current* value (no split inside the TTM window).
+    """
+    if eps is None or eps <= 0:
+        return None
+    return float(ttm_div) / eps
+
+
+def fcf_coverage(divs: pd.DataFrame, fund: pd.DataFrame, as_of) -> Optional[float]:
+    """Latest FY free cash flow ÷ dividends paid that fiscal year.
+
+    Dividends paid ≈ regular dividends per share with ex-dates in the fiscal
+    year × ``shares_outstanding``. ``None`` when anything is missing.
+    """
+    end = _ts(as_of)
+    fy = fund[(fund['period_type'] == 'FY') & (fund['period_end'] <= end)
+              & (fund['period_end'] > end - pd.Timedelta(days=_FUNDAMENTALS_MAX_AGE_DAYS))]
+    fy = fy.dropna(subset=['free_cash_flow', 'shares_outstanding'])
+    if fy.empty:
+        return None
+    row = fy.sort_values('period_end').iloc[-1]
+    dps = ttm_dividend(divs, row['period_end'])
+    paid = dps * row['shares_outstanding']
+    return _safe_div(row['free_cash_flow'], paid)
+
+
+# ============================================================
+# Per-stock and per-watchlist metrics
+# ============================================================
+#: Columns of ``compute_metrics``'s result, in display order.
+METRIC_COLUMNS = [
+    'symbol', 'name', 'last_close', 'last_close_date', 'frequency',
+    'ttm_dividend', 'ttm_yield', 'forward_dividend', 'forward_yield',
+    'cagr_3y', 'cagr_5y', 'cagr_max', 'cagr_max_years',
+    'no_cut_streak', 'growth_streak',
+    'payout_ratio', 'fcf_coverage',
+    'yield_min', 'yield_median', 'yield_max', 'yield_percentile', 'yield_range_years',
+    'last_ex_date', 'next_ex_date_est', 'specials_5y', 'payments',
+    'stopped', 'variable',
+]
+
+
+def stock_metrics(symbol: str, divs: pd.DataFrame, closes: pd.DataFrame,
+                  fund: pd.DataFrame, as_of, name: Optional[str] = None,
+                  include_safety: bool = True) -> dict:
+    """All dividend metrics for one stock as of ``as_of`` (a flat dict)."""
+    as_of = _ts(as_of)
+    lc = last_close(closes, as_of)
+    close_date, close = lc if lc else (None, None)
+    ttm = ttm_dividend(divs, as_of)
+    fwd = forward_dividend(divs, as_of)
+    rates = year_end_run_rates(divs, as_of)
+    no_cut, growth = (0, 0) if cut_this_year(divs, as_of) else streaks(rates)
+    reg = regular_dividends(divs)
+    reg = reg[reg['ex_date'] <= as_of]
+    specials = divs[(divs['dividend_type'] == 'special')
+                    & (divs['ex_date'] > as_of - pd.DateOffset(years=5))
+                    & (divs['ex_date'] <= as_of)]
+    eps = ttm_eps(fund, as_of) if include_safety else None
+
+    row = {
+        'symbol': symbol,
+        'name': name,
+        'last_close': close,
+        'last_close_date': close_date.date() if close_date is not None else None,
+        'frequency': frequency_of(divs),
+        'ttm_dividend': ttm,
+        'ttm_yield': _safe_div(ttm, close),
+        'forward_dividend': fwd,
+        'forward_yield': _safe_div(fwd, close) if fwd is not None else None,
+        'cagr_3y': dividend_cagr(rates, 3),
+        'cagr_5y': dividend_cagr(rates, 5),
+        'cagr_max': dividend_cagr(rates, None),
+        'cagr_max_years': cagr_max_years(rates),
+        'no_cut_streak': no_cut,
+        'growth_streak': growth,
+        'payout_ratio': payout_ratio(ttm, eps) if include_safety else None,
+        'fcf_coverage': fcf_coverage(divs, fund, as_of) if include_safety else None,
+        'last_ex_date': reg['ex_date'].iloc[-1].date() if len(reg) else None,
+        'next_ex_date_est': next_ex_date_estimate(divs, as_of),
+        'specials_5y': int(len(specials)),
+        'payments': int(len(reg)),
+        'stopped': is_stale(divs, as_of),
+        'variable': is_variable(divs, as_of),
+    }
+    row.update(yield_range(yield_history(divs, closes), as_of))
+    if not ttm:
+        # A zero current yield (stopped payer) makes the percentile meaningless.
+        row['yield_percentile'] = None
+    return row
+
+
+def default_as_of(data: DividendData) -> Optional[pd.Timestamp]:
+    """The latest close date in the data: yields line up with the prices we
+    have, even when prod prices are stale."""
+    if data.closes.empty:
+        return None
+    return data.closes['date'].max()
+
+
+def compute_metrics(data: DividendData, as_of=None,
+                    include_non_payers: bool = False) -> pd.DataFrame:
+    """One row per watchlist member with dividend metrics (``METRIC_COLUMNS``).
+
+    ``as_of`` defaults to ``default_as_of(data)``. Members with no dividend
+    rows are dropped unless ``include_non_payers``. Payout ratio and FCF
+    coverage come out blank for most foreign filers (AZN, NVO, SQM…) simply
+    because EDGAR holds no US-GAAP fundamentals for them; ``stocks.country``
+    is not populated in prod, so it can't be used to filter.
+    """
+    as_of = _ts(as_of) if as_of is not None else default_as_of(data)
+    if as_of is None:
+        as_of = _ts(date.today())
+    divs_by = dict(tuple(data.dividends.groupby('symbol')))
+    closes_by = dict(tuple(data.closes.groupby('symbol')))
+    fund_by = dict(tuple(data.fundamentals.groupby('symbol')))
+    empty_divs = data.dividends.iloc[0:0]
+    empty_closes = data.closes.iloc[0:0]
+    empty_fund = data.fundamentals.iloc[0:0]
+
+    rows = []
+    for m in data.members.itertuples(index=False):
+        divs = divs_by.get(m.symbol, empty_divs)
+        if divs.empty and not include_non_payers:
+            continue
+        rows.append(stock_metrics(
+            m.symbol, divs, closes_by.get(m.symbol, empty_closes),
+            fund_by.get(m.symbol, empty_fund), as_of, name=m.name,
+        ))
+    return pd.DataFrame(rows, columns=METRIC_COLUMNS)
