@@ -3,7 +3,7 @@
 How the indicator system works, how to use it from analysis code, how to add a
 new one, and a full catalog of every indicator currently registered.
 
-- **Code:** `indicators.py` (the registry) and `data_models.py` (`Asset`
+- **Code:** `indicators.py` (the registry) and `data_models/` (`Asset`
   consumes indicators).
 - **Boundary:** indicators only *read and compute*. They never touch the DB or
   the network — that is the fetchers' job (`price_retrival/`). Keep that line.
@@ -311,7 +311,7 @@ within the window; `NaN` if the target is never hit inside the window. Answers
 ## See also
 
 - `indicators.py` — the registry and all indicator functions.
-- `data_models.py` — `Asset.add_indicator` / `get_indicator` /
+- `data_models/__init__.py` — `Asset.add_indicator` / `get_indicator` /
   `get_offset_growth`.
 - `tests/test_indicators.py` — hand-verifiable unit tests for every indicator.
 - `tests/README.md` — the DB-free test suite.

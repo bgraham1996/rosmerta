@@ -43,5 +43,4 @@ class Week:
 
         self.populate_attempts += 1
         if self.populate_attempts > self.max_populate_attempts:
-            raise:
-                "Error populating Week"
+            raise RuntimeError("Error populating Week")
