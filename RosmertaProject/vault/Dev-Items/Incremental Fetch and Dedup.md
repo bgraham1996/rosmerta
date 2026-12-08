@@ -2,14 +2,16 @@
 FileType: 🚥 Dev Item
 Type: Enhancement
 Status: Planned
-Priority: 🔴
+Priority: 🟡
 Bucket: data-quality
-Cycle: "3"
+Cycle: "4"
 DependsOn: 
 StartDate: 
 EndDate: 
 tags: 
 ---
+> [!info] Carried from [[Cycle 3]] into [[Cycle 4]] / [[V1003]] at the Cycle 3 close on 2026-12-08 (not finished in Cycle 3).
+
 > [!info] Progress — 2026-11-11 (scheduled into [[Cycle 3]]). The **price** half is largely done in the workflows: `workflows/refresh_data/update_core.py` / `update_futures.py` read the last stored bar per ticker **per bar size** (`get_last_price_dates`) and fetch forward from it, upserting `ON CONFLICT`. Still open: the same for the CLI `fetch`/`bulk price` paths, skipping already-present fundamentals before the EDGAR request (today it re-fetches and relies on `ON CONFLICT`), reading `fetch_log` in the freshness path, and `set()`-deduping watchlist tickers.
 
 # Summary

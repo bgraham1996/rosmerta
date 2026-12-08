@@ -2,14 +2,16 @@
 FileType: 🚥 Dev Item
 Type: Tech-Debt
 Status: Planned
-Priority: 🔴
+Priority: 🟡
 Bucket: tech-debt
-Cycle: "3"
+Cycle: "4"
 DependsOn: 
 StartDate: 
 EndDate: 
 tags: 
 ---
+> [!info] Carried from [[Cycle 3]] into [[Cycle 4]] / [[V1003]] at the Cycle 3 close on 2026-12-08 (not finished in Cycle 3).
+
 > [!info] Rescoped — 2026-11-11 (scheduled into [[Cycle 3]]). Most of this has already landed: the `db/` layout (`db/db_scripts/`, `db/scripts/`), the move to the `RosmertaProject/` vault, the `trades_api.py` + offset-growth commits, and the `.gitignore` tidy-up. **What remains:** decide `data-models/` vs the root `data_models.py` (one home for the analysis layer), and fix `data-models/time-periods.py` (`raise:` syntax error at line 46). Empty stub files are intentional placeholders — leave them.
 
 
