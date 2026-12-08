@@ -34,7 +34,7 @@ class Logs:
         print("Not implemented yet")
         
     def init(self, config = BASE_LOGS_CONFIG,
-             levels = [BASE_LOGS_CONFIG, EXTENDED_LOG_LEVELS])
+             levels = [BASE_LOGS_CONFIG, EXTENDED_LOG_LEVELS]):
         self.config = config
 
         return log.complete()

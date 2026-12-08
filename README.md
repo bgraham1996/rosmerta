@@ -150,7 +150,7 @@ uv run main.py dashboard --debug
 rosmerta/
   main.py              # CLI entry point (click.group named `rosmerta`)
   db_config.py         # Loads the DB connection dict from .env
-  data_models.py       # Analysis layer: Asset / Market (read-only over the DB)
+  data_models/         # Analysis layer: Asset / Market in __init__.py (read-only over the DB)
   indicators.py        # Technical-indicator registry (see docs/indicators.md)
   price_retrival/      # Data fetching modules (spelling is intentional)
     ib_api.py          # Interactive Brokers price bars
@@ -160,14 +160,14 @@ rosmerta/
     bulk_fetch.py      # Watchlist resolution + bulk operations
   utils/bars.py        # OHLCV resampling for daily/weekly/monthly timeframes
   db/                  # Canonical schema (init.sql) + SQL helpers
-  db_scripts/          # Operational SQL: seeds, exports, migrations/
-  db_tools/            # Database utilities
+    db_scripts/        # Operational SQL: seeds, exports, migrations/
+    scripts/           # Analysis queries (returns_*.sql)
   dashboards/          # Dash app (app.py, views/, figures/, registry, theme)
 ```
 
 ## Analysis Layer
 
-Separate from the fetchers (which only write), `data_models.py` only reads and
+Separate from the fetchers (which only write), `data_models` only reads and
 analyzes data already in the DB:
 
 - **`Asset`** - one ticker over a date window/timeframe. Lazily computes and
@@ -211,7 +211,7 @@ The application reads configuration from a `.env` file:
 - Watchlist management (`watchlist_members` joined to `stocks`)
 - Data freshness tracking (`fetch_log`)
 
-Operational SQL (seeds, exports, schema migrations) lives in `db_scripts/`.
+Operational SQL (seeds, exports, schema migrations) lives in `db/db_scripts/`.
 
 ## Tests
 

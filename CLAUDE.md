@@ -115,7 +115,12 @@ commands consistent with this lazy-import + Rich-output style.
   returns a list of `FetchResult` (`status` ∈ `success`/`empty`/`skipped`/`error`). **Bulk price
   fetching opens a fresh IB connection per ticker** (`_fetch_single_ticker`) for isolation.
 
-### `data_models.py` — analysis layer (separate from fetchers)
+### `data_models/` — analysis layer (separate from fetchers)
+
+`Asset` and `Market` live in `data_models/__init__.py` (it was the root `data_models.py` until
+2026-12-08), so `from data_models import Asset, Market` is unchanged. The package also holds
+placeholder modules for planned work (`time_periods.py`, `technical_events.py`, `main.py`) —
+empty stubs are intentional.
 
 - `Asset(conn, ticker, start_date, end_date, timeframe='hourly')` — reads price/dividend/
   fundamental data already in the DB and computes stats, growth, volume-by-price levels, and
@@ -192,11 +197,11 @@ the test suite still start when Postgres is down.
   and moved the PK to `(stock_id, bar_size, timestamp)` (bar_size first, so the PK index serves
   the size-scoped range read) — `init.sql` now creates that end state directly, so a fresh init
   matches a migrated DB.
-- `db_scripts/` — operational SQL: `seed_dev.sql`, `core_expansion_seed.sql`, exports, audits,
+- `db/db_scripts/` — operational SQL: `seed_dev.sql`, `core_expansion_seed.sql`, exports, audits,
   and `migrations/` (apply migrations there as the schema evolves).
 - `db_exports/` — generated CSVs (gitignored).
 - **Futures live in `stocks` as "contracts-as-stocks"** (migration
-  `db_scripts/migrations/add_futures_contract_support.sql`): a self-FK `parent_stock_id` links a
+  `db/db_scripts/migrations/add_futures_contract_support.sql`): a self-FK `parent_stock_id` links a
   contract to its root, and `sec_type` (`STK`/`FUTROOT`/`FUT`), `expiry`, `multiplier` describe
   it. Each contract (`ESZ26`) and its root (`ES`) are ordinary `stocks` rows with distinct symbols
   (no clash with `UNIQUE(symbol)`); a contract's candles are just `price_bars` rows — no new
@@ -211,7 +216,7 @@ There are two distinct kinds of tests, kept separate on purpose:
 
 - **`tests/` — the automated pytest suite** (`uv run pytest`). DB-free and network-free: it
   covers the indicator registry (`indicators.py`), OHLCV resampling (`utils/bars.py`), the
-  `Asset`/`Market` analysis computations (`data_models.py`), the dividend metrics
+  `Asset`/`Market` analysis computations (`data_models/`), the dividend metrics
   (`dividend_analysis.py`), and the futures storage/registry
   layer (`test_futures.py` → `price_retrival/ohlcv_store.py` + `futures.py`). `tests/conftest.py`
   provides a `FakeConnection`/`FakeDB` that stands in for psycopg2. It began as read-only (the
