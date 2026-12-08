@@ -43,5 +43,5 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 - [ ] [[Trades and Portfolio Analytics]] 🔴: carried from [[Cycle 1]]. FIFO positions from `trade`, a read-only `Portfolio` analysis class, P&L + dividend income + total return, a Dash view. Could pre-fill the dividend Income tab from holdings.
 
 ## Consolidate:
-- [ ] [[Finish Directory Reorg]] 🟡: carried from [[Cycle 3]]. One home for the analysis layer (`data-models/` vs `data_models.py`); fix the `raise:` syntax error in `data-models/time-periods.py`.
+- [x] [[Finish Directory Reorg]] 🟡: carried from [[Cycle 3]]. One home for the analysis layer (`data-models/` vs `data_models.py`); fix the `raise:` syntax error in `data-models/time-periods.py`. **Done 2026-12-08**: merged as PR #45 (`a0674de`). `data_models/` is now a package holding the stubs; both repo syntax errors fixed.
 - [ ] [[Reconcile DB schema - init migrations and scripts]] 🟢: carried from [[Cycle 3]]. Add `trade`/`transaction`/`transfer`/`position`, `watchlist_members`, `v_watchlists` and the missing dividend/fundamental columns to the fresh-create bundle; verify on a throwaway Postgres. First to move out if time runs short.
