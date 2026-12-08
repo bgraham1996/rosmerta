@@ -1,18 +1,20 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Done
 Priority: 🟢
 Bucket: analysis
 Cycle: "3"
 DependsOn: Dividend metrics layer
 StartDate: 2026-12-07
-EndDate: 
+EndDate: 2026-12-08
 tags: 
 ---
+> [!success] **Done 2026-12-08.** Merged 2026-12-07 as PR #42 (`d606833`); marked Done by bg after the dashboard was launched for the browser check.
+
 > [!info] Added to [[Cycle 3]] on 2026-12-07. Panel 5 of [[Dividend Returns View]]. Lowest priority of the panels: drop to the next cycle first if time runs short.
 
-> [!success] Built 2026-12-07 on branch `worktree-dividend-total-return` as the **Total return** tab. Checked by driving the live callback against prod for every preset, a custom 2022 window, `core` with non-payers, and an inverted range (which shows a message). ~1.9 s on first load, ~0.1 s after. **Not yet checked visually in a browser.** Done once that check and the PR are through.
+> [!success] Built 2026-12-07 on branch `worktree-dividend-total-return` as the **Total return** tab. Checked by driving the live callback against prod for every preset, a custom 2022 window, `core` with non-payers, and an inverted range (which shows a message). ~1.9 s on first load, ~0.1 s after.
 
 > [!abstract] Since 2020 (2020-01-02 → 2026-11-12, `dividends` watchlist)
 > Median across 82 payers: price +59%, dividends +18%, total reinvested +90% (10.7%/yr). Dividends were at least half the gross move for 13 of 82. PFE is −25% on price, +6% total reinvested; VZ is −24% on price, +15% total. Price alone understates both badly.

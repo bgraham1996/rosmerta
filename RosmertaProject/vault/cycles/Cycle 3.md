@@ -49,13 +49,13 @@ Consolidate after two big feature cycles (futures + bar size) before building mo
 - [ ] [[Trades and Portfolio Analytics]] 🟡 — carried from [[Cycle 1]]. Design done (PR #32); **now depends on [[Dividends source and fetcher fixes]]** (dividends are part of the return; design Decision 6).
 
 ## Dividend returns view (added 2026-12-07):
-Epic: [[Dividend Returns View]], a new Dash view for analysing potential dividend returns. Build the metrics layer first; the panels can follow in any order.
-- [ ] [[Dividend metrics layer]] 🔴: bulk loaders + pure, unit-tested metrics (yields, growth, streaks, payout/FCF cover, yield history, next ex-date estimate). Blocks every panel. **Built 2026-12-07**, in review (branch `worktree-dividend-metrics-layer`).
-- [ ] [[Dividend screener panel]] 🟡: AG Grid across a watchlist (default `dividends`). **Built 2026-12-07** with the view shell, in review (branch `worktree-dividend-screener-panel`).
-- [ ] [[Dividend stock drill-down]] 🟡: payment history, yield vs its 5y band, price with ex-dates. **Built 2026-12-07** as the Stock tab, in review (branch `worktree-dividend-drill-down`).
-- [ ] [[Ex-dividend price behaviour]] 🟡: event study of the ex-date drop, recovery time and buy-before returns. **Built 2026-12-07** as the Ex-date behaviour tab, in review (branch `worktree-ex-dividend-behaviour`). Market-adjusted: drop ≈ 0.99× dividend, no buy-before edge.
-- [ ] [[Dividend income projector]] 🟡: $1,000 per ticker by default; income, payment calendar, N-year projection with/without reinvestment. **Built 2026-12-07** as the Income tab, in review (branch `worktree-dividend-income-projector`).
-- [ ] [[Dividend total-return split]] 🟢: price vs dividend share of return over a window. First to move out if time runs short. **Built 2026-12-07** as the Total return tab, in review (branch `worktree-dividend-total-return`).
+Epic: [[Dividend Returns View]], a new Dash view for analysing potential dividend returns. **All six items done 2026-12-08** (PRs #36 → #42).
+- [x] [[Dividend metrics layer]] 🔴: bulk loaders + pure, unit-tested metrics (yields, growth, streaks, payout/FCF cover, yield history, next ex-date estimate). Blocks every panel. **Done 2026-12-08**: merged as PR #37.
+- [x] [[Dividend screener panel]] 🟡: AG Grid across a watchlist (default `dividends`). **Done 2026-12-08**: merged as PR #38.
+- [x] [[Dividend stock drill-down]] 🟡: payment history, yield vs its 5y band, price with ex-dates. **Done 2026-12-08**: merged as PR #39.
+- [x] [[Ex-dividend price behaviour]] 🟡: event study of the ex-date drop, recovery time and buy-before returns. **Done 2026-12-08**: merged as PR #40. Market-adjusted: drop ≈ 0.99× dividend, no buy-before edge.
+- [x] [[Dividend income projector]] 🟡: $1,000 per ticker by default; income, payment calendar, N-year projection with/without reinvestment. **Done 2026-12-08**: merged as PR #41.
+- [x] [[Dividend total-return split]] 🟢: price vs dividend share of return over a window. First to move out if time runs short. **Done 2026-12-08**: merged as PR #42.
 
 ## Done:
 - [x] [[Full codebase sanity check and test audit]] — 2026-11-12. Fixed the `Market` crash (PR #18) and the trades/dividends stock lookup (PR #21); IB- and DB-side passes done.

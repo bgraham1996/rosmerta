@@ -1,18 +1,20 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: dashboards
 Cycle: "3"
 DependsOn: Dividend metrics layer
 StartDate: 2026-12-07
-EndDate: 
+EndDate: 2026-12-08
 tags: 
 ---
+> [!success] **Done 2026-12-08.** Merged 2026-12-07 as PR #39 (`031c608`); marked Done by bg after the dashboard was launched for the browser check.
+
 > [!info] Added to [[Cycle 3]] on 2026-12-07. Panel 2 of [[Dividend Returns View]].
 
-> [!success] Built 2026-12-07 on branch `worktree-dividend-drill-down` as the **Stock** tab. Checked by driving the live callbacks against prod for KO, PFE, NVDA, SQM, INTC, AMZN, an unknown ticker and an empty input: ~0.1–0.3 s per stock. Clicking a screener row switches to the tab on that ticker. **Not yet checked visually in a browser** (Chrome extension not connected). Done once that check and the PR are through.
+> [!success] Built 2026-12-07 on branch `worktree-dividend-drill-down` as the **Stock** tab. Checked by driving the live callbacks against prod for KO, PFE, NVDA, SQM, INTC, AMZN, an unknown ticker and an empty input: ~0.1–0.3 s per stock. Clicking a screener row switches to the tab on that ticker.
 
 # Summary
 A single-stock view of one payer's dividend record and how its yield compares with its own history. It opens from a screener row or from a typed ticker.

@@ -1,18 +1,20 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Done
 Priority: 🔴
 Bucket: analysis
 Cycle: "3"
 DependsOn: Dividends source and fetcher fixes
 StartDate: 2026-12-07
-EndDate: 
+EndDate: 2026-12-08
 tags: 
 ---
+> [!success] **Done 2026-12-08.** Merged 2026-12-07 as PR #37 (`50993f7`); marked Done by bg after the dashboard was launched for the browser check.
+
 > [!info] Added to [[Cycle 3]] on 2026-12-07 as the foundation of [[Dividend Returns View]]. Every panel reads from it, so build it first.
 
-> [!success] Built 2026-12-07 on branch `worktree-dividend-metrics-layer`: `dividend_analysis.py` + 22 tests (suite 195 → 217). Verified read-only on prod: all 82 payers in ~2 s (1.4 s load, 0.6 s metrics); KO run rate 2025 = $2.04, PFE forward 4 × $0.43. Done once the PR merges.
+> [!success] Built 2026-12-07 on branch `worktree-dividend-metrics-layer`: `dividend_analysis.py` + 22 tests (suite 195 → 217). Verified read-only on prod: all 82 payers in ~2 s (1.4 s load, 0.6 s metrics); KO run rate 2025 = $2.04, PFE forward 4 × $0.43.
 
 # Summary
 A read-only analysis module that loads dividends, daily closes and fundamentals for a watchlist **in bulk** and computes per-stock dividend metrics as **pure functions over DataFrames**. The panels only lay out results. Like `data_models`, it never writes to the DB.

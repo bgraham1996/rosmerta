@@ -1,18 +1,20 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: dashboards
 Cycle: "3"
 DependsOn: Dividend metrics layer
 StartDate: 2026-12-07
-EndDate: 
+EndDate: 2026-12-08
 tags: 
 ---
+> [!success] **Done 2026-12-08.** Merged 2026-12-07 as PR #38 (`de2c5e4`); marked Done by bg after the dashboard was launched for the browser check.
+
 > [!info] Added to [[Cycle 3]] on 2026-12-07. Panel 1 of [[Dividend Returns View]].
 
-> [!success] Built 2026-12-07 on branch `worktree-dividend-screener-panel`, together with the view shell. Checked by driving the live callbacks over HTTP against prod: `dividends` shows 79 of 82 rows (3 stopped payers hidden), ~2.3 s on first load and ~0.9 s once cached; `core` with every option ticked shows all 97. **Not yet checked visually in a browser** (Chrome extension wasn't connected). Done once that check and the PR are through.
+> [!success] Built 2026-12-07 on branch `worktree-dividend-screener-panel`, together with the view shell. Checked by driving the live callbacks over HTTP against prod: `dividends` shows 79 of 82 rows (3 stopped payers hidden), ~2.3 s on first load and ~0.9 s once cached; `core` with every option ticked shows all 97.
 
 # Summary
 The main panel of the view: a sortable, filterable AG Grid with one row per dividend payer in the chosen watchlist. It shows yield, growth, safety and valuation at a glance, so you can pick candidates to drill into.

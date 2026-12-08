@@ -1,17 +1,17 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: dashboards
 Cycle: 
 DependsOn: 
-StartDate: 
-EndDate: 
+StartDate: 2026-12-07
+EndDate: 2026-12-08
 tags: 
   - epic
 ---
-> [!success] 2026-12-07: all six child items built in one session, as a stack of PRs #37 → #38 → #39 → #40 → #41 → (total return), on top of the board PR #36. Remaining: a visual check in a browser, then merge the stack in order.
+> [!success] **Done 2026-12-08.** All six child items were built on 2026-12-07 and merged in order as PRs #36 → #42 (`main` = `d606833`, 260 tests). The view has five tabs: Screener, Stock, Ex-date behaviour, Income and Total return. Marked Done by bg after the dashboard was launched for the browser check.
 
 > [!info] Epic, added 2026-12-07. Its child items are scheduled in [[Cycle 3]]; this note tracks the whole view. Scoped with bg on 2026-12-07 after a review of the dashboard code, the dividends code and the prod data.
 
@@ -37,7 +37,7 @@ The view has five panels, each with its own child item:
 - [x] Shared styling: reuse `dashboards/theme.py` (`plotly_template`, colour tokens), dark AG Grid like `watchlist_overview`, and Plotly builders in a new `dashboards/figures/dividends.py`.
 - [x] Every estimated value says so. With no pay, declaration or record dates in the data, next ex-dates and the payment calendar are projections.
 - [x] Tests: the view module imports, registers under its key, and `layout()` builds without a DB. Callback logic stays in pure functions in the metrics layer so it can be tested there.
-- [x] Docs: add the view to the dashboard section of the project `CLAUDE.md`. Live check with `uv run main.py dashboard`. *Callbacks checked against prod over HTTP for every tab; **a visual check in a browser is still outstanding**: the Chrome extension wasn't connected this session.*
+- [x] Docs: add the view to the dashboard section of the project `CLAUDE.md`. Live check with `uv run main.py dashboard`. *Callbacks checked against prod over HTTP for every tab; checked in the browser by bg on 2026-12-08.*
 
 # Dependencies
 ##### Depends on

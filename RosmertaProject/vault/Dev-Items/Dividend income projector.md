@@ -1,18 +1,20 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: dashboards
 Cycle: "3"
 DependsOn: Dividend metrics layer
 StartDate: 2026-12-07
-EndDate: 
+EndDate: 2026-12-08
 tags: 
 ---
+> [!success] **Done 2026-12-08.** Merged 2026-12-07 as PR #41 (`6aa13cb`); marked Done by bg after the dashboard was launched for the browser check.
+
 > [!info] Added to [[Cycle 3]] on 2026-12-07. Panel 4 of [[Dividend Returns View]]. **Default: $1,000 invested in each ticker** (bg, 2026-12-07).
 
-> [!success] Built 2026-12-07 on branch `worktree-dividend-income-projector` as the **Income** tab. Checked by driving the live callbacks against prod: the default 5 tickers (VZ, PFE, UPS, SMG, PEP) at $1,000 each plus KO from a screener click give $6,000 → **$282/yr** (4.70% yield on cost). Year 10: $443 if spent, $698 if reinvested. Editing one row and resetting the default both work. About 1.2 s per update. **Not yet checked visually in a browser.** Done once that check and the PR are through.
+> [!success] Built 2026-12-07 on branch `worktree-dividend-income-projector` as the **Income** tab. Checked by driving the live callbacks against prod: the default 5 tickers (VZ, PFE, UPS, SMG, PEP) at $1,000 each plus KO from a screener click give $6,000 → **$282/yr** (4.70% yield on cost). Year 10: $443 if spent, $698 if reinvested. Editing one row and resetting the default both work. About 1.2 s per update.
 
 # Summary
 A what-if panel showing what investing in a set of payers would pay, now and over time. By default each chosen ticker gets **$1,000**, so the income figures double as a like-for-like comparison between stocks.

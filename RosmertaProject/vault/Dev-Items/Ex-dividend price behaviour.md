@@ -1,18 +1,20 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: analysis
 Cycle: "3"
 DependsOn: Dividend metrics layer
 StartDate: 2026-12-07
-EndDate: 
+EndDate: 2026-12-08
 tags: 
 ---
+> [!success] **Done 2026-12-08.** Merged 2026-12-07 as PR #40 (`f4bc52d`); marked Done by bg after the dashboard was launched for the browser check.
+
 > [!info] Added to [[Cycle 3]] on 2026-12-07. Panel 3 of [[Dividend Returns View]]. A sibling of the weekly price-behaviour and dip-entry work, keyed to ex-dates.
 
-> [!success] Built 2026-12-07 on branch `worktree-ex-dividend-behaviour` as the **Ex-date behaviour** tab. Checked by driving the live callback against prod: 1,876 ex-dates across 81 stocks (2020-01 → 2026-10), ~2 s on first load and ~0.2 s after. **Not yet checked visually in a browser.** Done once that check and the PR are through.
+> [!success] Built 2026-12-07 on branch `worktree-ex-dividend-behaviour` as the **Ex-date behaviour** tab. Checked by driving the live callback against prod: 1,876 ex-dates across 81 stocks (2020-01 → 2026-10), ~2 s on first load and ~0.2 s after.
 
 > [!abstract] First read of the results (prod, 2026-12-07, hold to day 10)
 > | | raw | market-adjusted |
