@@ -26,7 +26,7 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 - **Predecessor:** [[Cycle 3]] (V1.0.0.2, released 2026-12-08)
 - Opened 2026-11-18 as a placeholder for [[Headless IB]] and [[Scheduled data refresh]]; planned in full at the [[Cycle 3]] close on 2026-12-08, taking its four unfinished items.
 - **Rule from the Cycle 3 retro:** anything added mid-cycle replaces a named item here, which moves back to the backlog. Don't stack.
-- **Rule overridden 2026-12-11 by bg:** the [[Price Models and Market Comparison]] epic (8 items, 6 of them new) was added on top of the plan without swapping anything out. That more than doubles the open scope of a two-week holiday cycle, so expect a carry-over into [[Cycle 5]]. See [[2026-12-11 Price models added to Cycle 4]].
+- **Rule overridden 2026-12-11 by bg:** the [[Price Models and Market Comparison]] epic (7 items in this cycle, 6 of them new; the composite score waits for [[Cycle 5]]) was added on top of the plan without swapping anything out. That more than doubles the open scope of a two-week holiday cycle, so expect a carry-over into [[Cycle 5]]. See [[2026-12-11 Price models added to Cycle 4]].
 
 # Dev Items in Cycle
 
@@ -35,7 +35,6 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 > [!warning] Needs bg
 > - [[Headless IB]]: IB credentials for IBC (kept out of the repo) and a decision on how 2FA / the weekly re-auth is handled.
 > - [[Trades and Portfolio Analytics]]: confirm design decisions 1–6 in `project/design/portfolio-analytics.md`. Decisions 3 and 4 need Flex query changes in the IB portal (pre-2026 history for opening positions; a commission field).
-> - [[Price Models and Market Comparison]]: confirm decisions D1–D7 and the three questions in `project/design/price-models.md` (benchmark ETFs, whether the DCF is in scope, whether the composite score is this cycle's stretch goal).
 
 ## Unattended refresh:
 - [ ] [[Headless IB]] 🔴: IBC auto-login and restart for the Gateway; prerequisite for the scheduler.
@@ -50,13 +49,12 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 - [ ] [[Reconcile DB schema - init migrations and scripts]] 🟢: carried from [[Cycle 3]]. Add `trade`/`transaction`/`transfer`/`position`, `watchlist_members`, `v_watchlists` and the missing dividend/fundamental columns to the fresh-create bundle; verify on a throwaway Postgres. First to move out if time runs short.
 
 ## Market vs asset & price models (added 2026-12-11):
-> [!info] Epic [[Price Models and Market Comparison]]; design `project/design/price-models.md`. Order: benchmarks → stats layer → relative metrics ∥ multiples → fair value → movement model → view, with the composite score as the stretch goal. If time runs short, cut from the bottom: the composite score goes first, then the movement model.
+> [!info] Epic [[Price Models and Market Comparison]]; design `project/design/price-models.md`. Order: benchmarks → stats layer → relative metrics ∥ multiples → fair value → movement model → view. If time runs short, the movement model moves out first. Decided by bg 2026-12-11: benchmarks are SPY + XLV, the DCF is deferred, and the composite score ([[Basic Valuation Model]]) waits for [[Cycle 5]].
 
 - [ ] [[Benchmark and peer-average series]] 🔴: fetch SPY (+ XLV) into a `benchmarks` watchlist; equal-weight universe index; industry/sector peer indices with min-size fallback and leave-one-out.
 - [ ] [[Goals-Oriented Stats Layer]] 🔴: from the backlog. Per-asset stats (52-week range, average moves, realised vol) and the percentile-rank plumbing the rest reuses.
 - [ ] [[Asset vs market relative metrics]] 🔴: relative-strength line, excess return by window, beta/alpha/correlation, up/down capture, drawdown vs benchmark.
 - [ ] [[Valuation multiples history]] 🔴: point-in-time TTM fundamentals → daily P/E, P/S, P/FCF, P/B, EV/Sales; vs peer median and own 5-year history.
-- [ ] [[Fair-value price model]] 🟡: implied price band from peer and own-history multiples (DCF deferred, per D5); upside to mid; light backtest.
+- [ ] [[Fair-value price model]] 🟡: implied price band from peer and own-history multiples (DCF deferred by bg); upside to mid; light backtest.
 - [ ] [[Price movement range model]] 🟡: bootstrap expected-range cone (1/3/6 months), stretch-from-trend z-score, market-conditioned version, calibration.
 - [ ] [[Market vs Asset view]] 🟡: Dash view with Screener, Stock and Peers tabs; overlays added as the models land.
-- [ ] [[Basic Valuation Model]] 🟢: from the backlog, the **stretch goal**. A transparent composite score built from the factors above.

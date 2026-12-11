@@ -30,11 +30,11 @@ Everything is read-only analysis on the data already in the DB (the only new dat
 | 4 | Fair-value price band from financials | [[Fair-value price model]] |
 | 5 | Expected price range from historical movements | [[Price movement range model]] |
 | 6 | Dash view: Market vs Asset (pick a stock and a benchmark) | [[Market vs Asset view]] |
-| 7 | Composite score (existing backlog item, the capstone) | [[Basic Valuation Model]] |
+| 7 | Composite score (existing backlog item, the capstone; **[[Cycle 5]]**) | [[Basic Valuation Model]] |
 
 # Development Plan
-- [ ] Confirm the design decisions in `project/design/price-models.md` (benchmarks, peer groups, point-in-time fundamentals, fair-value methods).
-- [ ] Build in order: 1 → 0 → 2 → 3 → 4 → 5 → 6, with 7 as the stretch goal. Items 2 and 3 can run in parallel once 1 exists.
+- [x] Confirm the design decisions in `project/design/price-models.md`: bg confirmed SPY + XLV and deferring the DCF on 2026-12-11; the rest are proposed defaults.
+- [ ] Build in order: 1 → 0 → 2 → 3 → 4 → 5 → 6 in [[Cycle 4]]; 7 follows in [[Cycle 5]]. Items 2 and 3 can run in parallel once 1 exists.
 - [ ] One analysis module (`market_comparison.py`, following the `dividend_analysis.py` pattern): watchlist-wide SQL loaders with an in-process cache, then pure functions on DataFrames that are unit-tested in `tests/`.
 
 # Dependencies

@@ -1,6 +1,6 @@
 # Price models and market comparison — design
 
-Status: **proposed, awaiting bg's confirmation** (2026-12-11). Epic: `RosmertaProject/vault/Dev-Items/Price Models and Market Comparison.md`.
+Status: **D1 and D5 confirmed by bg 2026-12-11** (SPY + XLV; DCF deferred). The other decisions are proposed defaults; build to them unless bg says otherwise. Epic: `RosmertaProject/vault/Dev-Items/Price Models and Market Comparison.md`.
 
 ## Goal
 
@@ -24,7 +24,7 @@ A new read-only module, `market_comparison.py`, mirrors `dividend_analysis.py`: 
 
 ## Decisions (proposed)
 
-**D1 — Benchmarks.** Fetch **SPY** as the market benchmark, and **XLV** because 40% of the book is healthcare. Store them as normal `stocks` rows in a new `benchmarks` watchlist, never in `core`. Internal benchmarks are computed, not stored: the equal-weight `core` index and per-group peer indices. *Alternative:* add more sector SPDRs (XLK, XLI, …) later if the sector comparison proves useful.
+**D1 — Benchmarks.** ✅ *Confirmed 2026-12-11.* Fetch **SPY** as the market benchmark, and **XLV** because 40% of the book is healthcare. Store them as normal `stocks` rows in a new `benchmarks` watchlist, never in `core`. Internal benchmarks are computed, not stored: the equal-weight `core` index and per-group peer indices. *Alternative:* add more sector SPDRs (XLK, XLI, …) later if the sector comparison proves useful.
 
 **D2 — Peer group.** Use the `industry` tag if that group has ≥ 5 members, else the `sector` tag if it has ≥ 5, else the whole universe. Exclude the stock itself from its own peer average (leave-one-out). Always show which group was used.
 
@@ -32,14 +32,14 @@ A new read-only module, `market_comparison.py`, mirrors `dividend_analysis.py`: 
 
 **D4 — Windows and frequency.** Work on daily closes. Excess return over 1m / 3m / 6m / 1y / 3y. Beta, alpha and correlation on **weekly** returns over a rolling **2 years**, because daily betas on mixed US/ADR names are noisy.
 
-**D5 — Fair-value methods.** This cycle: (a) peer-median P/E, P/S and P/FCF × own TTM per-share figures; (b) own 5-year median multiple × current TTM figure. The band is the IQR of the valid outputs, and its mid is their median. **(c) A two-stage FCF DCF is deferred** to a follow-up unless bg wants it now: it adds discount-rate and growth assumptions that need their own review.
+**D5 — Fair-value methods.** ✅ *Confirmed 2026-12-11: DCF deferred.* This cycle: (a) peer-median P/E, P/S and P/FCF × own TTM per-share figures; (b) own 5-year median multiple × current TTM figure. The band is the IQR of the valid outputs, and its mid is their median. **(c) A two-stage FCF DCF is deferred** to a follow-up unless bg wants it now: it adds discount-rate and growth assumptions that need their own review.
 
 **D6 — Movement model.** A block bootstrap of weekly returns over the last ~3 years (4-week blocks), giving 10/25/50/75/90 percentile cones for 1/3/6 months, plus a stretch-from-trend z-score against the 50- and 200-day MAs. It's statistical only, no ML. Report calibration (the share of past outcomes inside the 10–90 band).
 
 **D7 — Point-in-time fundamentals.** A quarter's figures count as "known" from `period_end` + **45 days** (10-Q) or + **75 days** (FY / 10-K) until the actual filing date is stored. This stops historical multiples and fair-value history from using numbers that weren't public yet. *Better, later:* store the EDGAR `filed` date at ingestion (it's in the XBRL facts) and use it.
 
-## Questions for bg
+## Answers from bg (2026-12-11)
 
-1. Benchmarks: SPY + XLV OK, or a different market proxy (e.g. VTI, or an equal-weight RSP to match the universe index)?
-2. Should the DCF (D5c) be in this cycle, or stay deferred?
-3. Should the composite Basic Valuation Model score be the cycle's stretch goal, or wait for Cycle 5?
+1. Benchmarks: **SPY + XLV.**
+2. DCF (D5c): **deferred**, not this cycle.
+3. Composite Basic Valuation Model score: **next cycle (Cycle 5)**, not a Cycle 4 stretch goal.
