@@ -57,8 +57,11 @@ The README documents an `rosmerta ...` entry point via `pip install -e .`, but t
   `no_db=True`. Defaults point at a LAN Postgres (`10.0.0.1:5432/stocks`).
 - `email` — required User-Agent for the SEC EDGAR API (SEC mandates a contact email; 10 req/s limit).
 
-Interactive Brokers: a TWS/IB **Gateway** must be reachable at `127.0.0.1:4001` (paper). The
-gateway runs on the Mac; the DB typically lives on a separate Ubuntu box.
+Interactive Brokers: a TWS/IB **Gateway** must be reachable at `127.0.0.1:4001`. It is a **live**
+login, not paper (checked 2026-12-11 with `gateway status`); nothing in rosmerta places orders.
+The gateway runs on the Mac (Gateway 10.51 in `~/Applications`); the DB typically lives on a
+separate Ubuntu box. The headless setup (IBC + launchd; credentials only in `~/ibc/config.ini`,
+never in the repo) is documented in `ops/ibc/README.md` and `project/design/headless-ib.md`.
 
 ## CLI surface (`main.py`)
 
@@ -69,6 +72,10 @@ All commands accept `--no-db` (skip persistence) where persistence applies. Comm
 - `fetch dividends <TICKER> [-s -e]` — dividend ex-dates + amounts from IB, derived from daily
   adjusted vs unadjusted closes (default last 10 years; needs IB Gateway).
 - `portfolio` — current IB positions with P&L (no DB).
+- `gateway status [-q]` — read-only Gateway health check (`price_retrival/gateway.py`): port,
+  API handshake, server time/skew, paper vs live (account ids never shown). Exit 0 = logged in,
+  1 = not running, 2 = running but not logged in (e.g. waiting for 2FA). `-q` prints one line
+  for schedulers.
 - `bulk price|fundamentals|dividends --list <WATCHLIST>` — iterate a watchlist. Supports
   `--dry-run`; `bulk fundamentals` adds freshness skipping (`--max-age`, `--force`).
 - `dashboard` — launch Dash.
