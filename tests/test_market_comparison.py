@@ -107,7 +107,7 @@ def test_cap_needs_caps_and_method_checked(rets):
 
 
 # --------------------------------------------------------------- cap inputs
-def test_shares_panel_applies_filing_lag_and_newest_period_wins():
+def test_shares_panel_applies_filing_lag_and_newest_period_wins(unit_scale_shares):
     f = pd.DataFrame({
         'symbol': ['A', 'A', 'A'],
         'period_end': pd.to_datetime(['2024-03-31', '2024-06-30', '2023-12-31']),
@@ -124,7 +124,7 @@ def test_shares_panel_applies_filing_lag_and_newest_period_wins():
     assert s.tolist()[1:] == [120.0, 100.0, 90.0]
 
 
-def test_shares_panel_late_fy_does_not_override_newer_quarter():
+def test_shares_panel_late_fy_does_not_override_newer_quarter(unit_scale_shares):
     f = pd.DataFrame({
         'symbol': ['A', 'A'],
         'period_end': pd.to_datetime(['2024-03-31', '2024-01-31']),

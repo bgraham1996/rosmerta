@@ -271,7 +271,8 @@ def shares_panel(fundamentals: pd.DataFrame, dates: pd.DatetimeIndex,
     """
     if fundamentals.empty:
         return pd.DataFrame(np.nan, index=dates, columns=list(symbols), dtype=float)
-    f = fundamentals.assign(known_from=known_from(fundamentals, lag_days))
+    f = clean_shares(fundamentals)
+    f = f.assign(known_from=known_from(f, lag_days))
     f = f[f['shares_outstanding'] > 0]
     values, _ = asof_panel(f, 'shares_outstanding', dates, symbols)
     return values
@@ -311,6 +312,65 @@ def asof_panel(table: pd.DataFrame, column: str, dates: pd.DatetimeIndex,
     if numeric:
         values = values.astype(float)
     return values, ends
+
+
+#: Share counts below this are placeholders (prod has rows of exactly 100, e.g.
+#: GEHC and VTRS before their spin-off / merger closed) and are dropped.
+MIN_SHARES = 1e6
+#: Split ratios recognised in the share-count history (and their reverses).
+SPLIT_RATIOS = (2, 3, 4, 5, 6, 8, 10, 15, 20, 25, 30, 40, 50)
+#: A period-to-period share ratio within this of a split ratio counts as a split.
+SPLIT_TOLERANCE = 0.03
+#: After split adjustment, counts more than this factor from the stock's median
+#: are treated as bad data and dropped.
+SHARE_OUTLIER_FACTOR = 3.0
+
+
+def clean_shares(fundamentals: pd.DataFrame) -> pd.DataFrame:
+    """Put ``shares_outstanding`` on today's split basis and drop bad counts.
+
+    Prices from IB are split-adjusted, but stored share counts mix bases:
+    EDGAR sometimes restates them after a split and sometimes doesn't (prod:
+    GOOGL's Q1-2022 row is pre-split while its 2021 rows are post-split;
+    NVDA's 2021 rows predate its 2024 10:1 split). Walking each stock's
+    history from newest to oldest, a period-to-period jump matching a split
+    ratio in ``SPLIT_RATIOS`` (within ``SPLIT_TOLERANCE``) rescales every
+    earlier count. Placeholders below ``MIN_SHARES`` and counts still more than
+    ``SHARE_OUTLIER_FACTOR`` from the stock's median afterwards become NaN.
+
+    Limitation: a merger that exactly doubles the share count (VTRS 2020:
+    601M → 1,208M) looks like a 2:1 split and gets the same rescaling.
+    """
+    if fundamentals.empty or 'shares_outstanding' not in fundamentals.columns:
+        return fundamentals
+    f = fundamentals.copy()
+    sh = f['shares_outstanding'].where(f['shares_outstanding'] >= MIN_SHARES)
+    f['shares_outstanding'] = sh
+    for sym, g in f.dropna(subset=['shares_outstanding']).groupby('symbol'):
+        per_end = g.groupby('period_end')['shares_outstanding'].last().sort_index()
+        factors = pd.Series(1.0, index=per_end.index)
+        cum = 1.0
+        vals = per_end.to_numpy()
+        for i in range(len(vals) - 1, 0, -1):
+            r = vals[i] / vals[i - 1]
+            for k in SPLIT_RATIOS:
+                if abs(r / k - 1.0) <= SPLIT_TOLERANCE:
+                    cum *= k
+                    break
+                if abs(r * k - 1.0) <= SPLIT_TOLERANCE:
+                    cum /= k
+                    break
+            factors.iloc[i - 1] = cum
+        rows = f['symbol'] == sym
+        f.loc[rows, 'shares_outstanding'] = (
+            f.loc[rows, 'shares_outstanding']
+            * f.loc[rows, 'period_end'].map(factors).fillna(1.0).to_numpy())
+        adj = f.loc[rows, 'shares_outstanding']
+        med = adj.median()
+        if pd.notna(med) and med > 0:
+            off = (adj > med * SHARE_OUTLIER_FACTOR) | (adj < med / SHARE_OUTLIER_FACTOR)
+            f.loc[adj[off].index, 'shares_outstanding'] = np.nan
+    return f
 
 
 def known_from(fundamentals: pd.DataFrame, lag_days: Optional[dict] = None) -> pd.Series:
@@ -871,11 +931,12 @@ def ttm_table(fundamentals: pd.DataFrame) -> pd.DataFrame:
     One row per distinct ``period_end`` (quarter or fiscal year), with
     ``known_from`` per design decision D7 and a ``<field>_basis`` saying how
     each TTM flow was built (see ``_ttm_flow``). ``free_cash_flow`` falls back
-    to operating cash flow − capex where only those are stored.
+    to operating cash flow − capex where only those are stored. Share counts
+    go through ``clean_shares`` (today's split basis, bad counts dropped).
     """
     if fundamentals.empty:
         return pd.DataFrame(columns=TTM_COLUMNS)
-    f = fundamentals.copy()
+    f = clean_shares(fundamentals)
     if {'operating_cash_flow', 'capex'} <= set(f.columns):
         f['free_cash_flow'] = f['free_cash_flow'].fillna(
             f['operating_cash_flow'] - f['capex'])

@@ -11,6 +11,9 @@ import market_comparison as mc
 
 COLS = mc.FUNDAMENTAL_COLUMNS
 
+#: fixtures below use 100 shares per company for readable maths
+pytestmark = pytest.mark.usefixtures('unit_scale_shares')
+
 
 def _row(sym, end, ptype, **vals):
     base = {c: np.nan for c in COLS}
@@ -50,6 +53,37 @@ def test_known_from_lags_and_fy_derived_q4():
                 _row('A', '2024-12-31', 'Q4'), _row('B', '2024-12-31', 'Q4')])
     kf = mc.known_from(f).dt.strftime('%Y-%m-%d').tolist()
     assert kf == ['2024-05-15', '2025-03-16', '2025-03-16', '2025-02-14']
+
+
+# --------------------------------------------------------------- share counts
+def _shares(sym, pairs):
+    return _frame([_row(sym, end, 'Q1', shares_outstanding=s) for end, s in pairs])
+
+
+def test_clean_shares_fixes_an_unrestated_pre_split_row():
+    # GOOGL-like: 2021 rows already post-split, Q1-2022 row still pre-split (÷20)
+    f = _shares('G', [('2021-12-31', 13.242e9), ('2022-03-31', 0.6588e9),
+                      ('2022-06-30', 13.078e9)])
+    out = mc.clean_shares(f)['shares_outstanding'].tolist()
+    assert out == pytest.approx([13.242e9, 0.6588e9 * 20, 13.078e9])
+
+
+def test_clean_shares_rescales_history_before_successive_splits():
+    # NVDA-like: 4:1 then 10:1, older rows never restated
+    f = _shares('N', [('2020-01-31', 0.612e9), ('2021-01-31', 2.479e9),
+                      ('2024-01-28', 2.46e9), ('2024-07-28', 24.6e9)])
+    out = mc.clean_shares(f)['shares_outstanding'].tolist()
+    assert out == pytest.approx([0.612e9 * 40, 2.479e9 * 10, 2.46e9 * 10, 24.6e9])
+
+
+def test_clean_shares_drops_placeholders_and_outliers(monkeypatch):
+    monkeypatch.setattr(mc, 'MIN_SHARES', 1e6)          # the real floor
+    f = _shares('V', [('2019-12-31', 100), ('2020-03-31', 517e6), ('2020-06-30', 520e6),
+                      ('2020-09-30', 523e6), ('2020-12-31', 3.7e9)])
+    out = mc.clean_shares(f)['shares_outstanding']
+    assert np.isnan(out.iloc[0])                         # placeholder 100
+    assert np.isnan(out.iloc[4])                         # ×7, not a split ratio -> outlier
+    assert out.iloc[1:4].tolist() == pytest.approx([517e6, 520e6, 523e6])
 
 
 # ----------------------------------------------------------------- TTM flows

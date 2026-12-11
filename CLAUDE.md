@@ -187,6 +187,25 @@ days). `multiples_panels(data)` gives daily `pe`/`ps`/`pfcf`/`pb`/`ev_sales` (Na
 denominators) and `earnings_yield`/`fcf_yield`; `multiples_snapshot(data, as_of)` gives one row
 per stock vs its peer median (leave-one-out, ≥ 3 values) and its own 5-year history;
 `multiple_history` is for charts. Tested in `tests/test_valuation_multiples.py`.
+Share counts go through `clean_shares` first. Stored counts mix split bases while IB prices are
+split-adjusted: GOOGL's Q1-2022 row is pre-split, and NVDA's 2021 rows predate its 10:1 split.
+`clean_shares` rescales earlier rows at jumps matching a split ratio and drops placeholders
+(< 1M, e.g. GEHC/VTRS rows of exactly 100) and counts > 3× off the stock's median. Test fixtures
+using unit-scale share counts must request the `unit_scale_shares` fixture.
+
+### `fair_value.py` — fair-value price model (read-only)
+
+Builds on `market_comparison`. Each of six methods gives an implied price = price × reference
+multiple ÷ current multiple, for P/E, P/S and P/FCF against (a) the leave-one-out peer median,
+only when the peer group is a real industry/sector (not the universe fallback), and (b) the stock's
+own trailing 5-year median. The DCF is deferred (design D5). `fair_value_panels(data)` gives the
+daily band (`low`/`mid`/`high` = IQR and median of valid methods, needing ≥ 2 methods from
+≥ 2 different multiples) and `upside`; `fair_value_snapshot(data, as_of)` gives one row per
+stock; `fair_value_history` is for charts. All inputs are point-in-time, so
+`fair_value_backtest` (month-end ranks by upside, bar-count forward returns minus the
+cross-section mean, quintiles + Spearman IC) is look-ahead-free. **On prod 2020–2026 it found no
+edge** (IC ≈ 0 at 1/3 months, slightly negative at 6), so treat the band as valuation context, not
+a timing signal. Tested in `tests/test_fair_value.py`.
 
 ### `indicators.py` — indicator registry
 
