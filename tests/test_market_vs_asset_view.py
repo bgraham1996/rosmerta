@@ -122,6 +122,20 @@ def test_peer_rows(data, table):
     assert mva.peer_rows(table, data, 'ZZ') == ([], 'ZZ is not in this watchlist.')
 
 
+def test_stats_view_data(data):
+    divs = pd.DataFrame({'symbol': ['S1'], 'ttm_yield': [0.04], 'cagr_5y': [0.05],
+                         'frequency': ['quarterly']})
+    v = mva.stats_view_data(data, divs)
+    assert len(v['rows']) == 6 and v['rows'][0]['name'].startswith('Name ')
+    json.dumps(v['rows'])
+    labels = [k for k, _ in v['headline']]
+    assert labels[0] == 'Stocks' and 'Above 200d avg' in labels
+    s1 = next(r for r in v['rows'] if r['symbol'] == 'S1')
+    assert s1['ttm_yield'] == 0.04 and s1['high_52w'] is not None
+    fields = {c['field'] for c in mva.stats_column_defs() if 'field' in c}
+    assert fields <= set(v['table'].columns)
+
+
 def test_view_registered_and_layout_builds_without_db():
     from dashboards.registry import get_registered_views
     assert get_registered_views()['market_vs_asset'] is mva.MarketVsAssetView
@@ -139,7 +153,8 @@ def test_view_registered_and_layout_builds_without_db():
     walk(layout)
     assert {'market_vs_asset--grid', 'market_vs_asset--benchmark', 'market_vs_asset--ticker',
             'market_vs_asset--performance-chart', 'market_vs_asset--fair-value-chart',
-            'market_vs_asset--multiple-chart', 'market_vs_asset--peers-grid'} <= ids
+            'market_vs_asset--multiple-chart', 'market_vs_asset--peers-grid',
+            'market_vs_asset--stats-grid', 'market_vs_asset--stats-headline'} <= ids
 
 
 def test_app_builds_with_the_view():

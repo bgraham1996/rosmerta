@@ -12,6 +12,9 @@ Tabs under one shared controls row (watchlist, benchmark):
   median.
 - **Peers**: the stock's peer group side by side (which group was used and
   why).
+- **Stats**: goals-oriented price stats per stock (``price_stats``: 52-week
+  range, YTD, typical moves, volatility, drawdowns, 20-day moves, trend) with
+  dividend stats joined, under a watchlist breadth strip.
 
 All maths lives in ``market_comparison``, ``fair_value`` and ``price_ranges``;
 this module only shapes rows and lays them out. Nothing touches the DB at
@@ -209,6 +212,31 @@ def peer_rows(table, data, symbol: str) -> tuple[list[dict], str]:
     return table_to_rows(sub.drop(columns='is_stock')), note
 
 
+def stats_view_data(data, dividend_metrics=None) -> dict:
+    """The Stats tab: goals-oriented price stats per stock (with dividend
+    stats joined when given) and the watchlist breadth strip (pure; no DB)."""
+    import price_stats as ps
+
+    table = ps.stats_table(data.prices)
+    if dividend_metrics is not None and not dividend_metrics.empty:
+        table = ps.with_dividend_stats(table, dividend_metrics)
+    if 'name' in data.members:
+        table = data.members[['symbol', 'name']].merge(table, on='symbol', how='right')
+    b = ps.breadth(table)
+    headline = [
+        ('Stocks', f"{b['n']}"),
+        ('Near 52w high (≤5%)', _fmt_pct(b['near_52w_high'], 0)),
+        ('Near 52w low (≤5%)', _fmt_pct(b['near_52w_low'], 0)),
+        ('Above 200d avg', _fmt_pct(b['above_200d'], 0)),
+        ('Up YTD', _fmt_pct(b['up_ytd'], 0)),
+        ('Median YTD', _fmt_pct(b['median_ytd'], 1, True)),
+        ('Median 3m vol', _fmt_pct(b['median_vol_3m'], 0)),
+        ('Median weekly move', _fmt_pct(b['median_weekly_move'], 1)),
+    ]
+    return {'table': table, 'rows': table_to_rows(table.drop(columns=['as_of'])),
+            'headline': headline, 'breadth': b}
+
+
 def freshness_text(data) -> str:
     parts = []
     if not data.prices.empty:
@@ -297,6 +325,55 @@ def column_defs() -> list[dict]:
     ]
 
 
+def stats_column_defs() -> list[dict]:
+    signed = _style_if('params.value !== null && params.value < 0', NEGATIVE)
+    trend = {'styleConditions': [
+        {'condition': 'params.value === true', 'style': {'color': POSITIVE}},
+        {'condition': 'params.value === false', 'style': {'color': NEGATIVE}}]}
+    yes_no = """
+function(params) {
+    if (params.value === null || params.value === undefined) return '—';
+    return params.value ? 'above' : 'below';
+}
+"""
+    return [
+        {'field': 'symbol', 'headerName': 'Ticker', 'pinned': 'left', 'width': 90, 'filter': True},
+        {'field': 'name', 'headerName': 'Name', 'width': 170, 'filter': True,
+         'tooltipField': 'name', 'valueFormatter': {'function': _TEXT}},
+        _num_col('last', 'Last', _PRICE, width=85),
+        _num_col('ytd_return', 'YTD', _SIGNED_PCT1, width=90, cellStyle=signed, sort='desc'),
+        _num_col('low_52w', '52w low', _PRICE, width=90),
+        _num_col('high_52w', '52w high', _PRICE, width=95),
+        _num_col('avg_52w', '52w avg', _PRICE, width=90),
+        _num_col('pct_from_52w_high', 'From high', _SIGNED_PCT1, width=100, cellStyle=signed),
+        _num_col('range_position_52w', '52w position', _PCT0, width=115,
+                 headerTooltip='Where today sits between the 52-week low (0%) and high (100%)'),
+        _num_col('avg_weekly_move', 'Avg week', _PCT1, width=95,
+                 headerTooltip='Average absolute weekly return over the last year'),
+        _num_col('avg_monthly_move', 'Avg month', _PCT1, width=100),
+        _num_col('up_weeks_share', 'Up weeks', _PCT0, width=95),
+        _num_col('vol_3m', 'Vol 3m', _PCT0, width=85,
+                 headerTooltip='Annualised realised volatility of daily returns'),
+        _num_col('vol_1y', 'Vol 1y', _PCT0, width=85),
+        _num_col('vol_3m_percentile', 'Vol pctl', _PCT0, width=90,
+                 headerTooltip="Today's 3-month volatility vs its own 5 years"),
+        _num_col('drawdown_from_high', 'Off peak', _SIGNED_PCT1, width=95, cellStyle=signed,
+                 headerTooltip='Below the highest close in the data (since 2020)'),
+        _num_col('max_drawdown_1y', 'Max DD 1y', _SIGNED_PCT1, width=100, cellStyle=signed),
+        _num_col('move_20d_median', '20d median', _SIGNED_PCT1, width=100, cellStyle=signed,
+                 headerTooltip='Median 20-trading-day return over the last 5 years'),
+        _num_col('move_20d_p10', '20d p10', _SIGNED_PCT1, width=90, cellStyle=signed),
+        _num_col('move_20d_p90', '20d p90', _SIGNED_PCT1, width=90),
+        _num_col('move_20d_positive', '20d up', _PCT0, width=85),
+        {'field': 'above_200d', 'headerName': '200d', 'width': 85, 'filter': True,
+         'cellStyle': trend, 'valueFormatter': {'function': yes_no}},
+        _num_col('ttm_yield', 'TTM yield', _PCT1, width=95),
+        _num_col('cagr_5y', 'Div growth 5y', _SIGNED_PCT1, width=115, cellStyle=signed),
+        {'field': 'frequency', 'headerName': 'Div freq', 'width': 100, 'filter': True,
+         'valueFormatter': {'function': _TEXT}},
+    ]
+
+
 # ── Data access (only inside callbacks) ─────────────────────────────────
 #: (list_name, benchmark) -> (id of the ComparisonData it was built from, table)
 _TABLES: dict = {}
@@ -318,6 +395,28 @@ def _load(list_name: str, benchmark: str):
     table = screener_table(data, benchmark)
     _TABLES[key] = (id(data), table)
     return data, table
+
+
+def _load_stats(list_name: str) -> dict:
+    """Stats-tab data, reusing it while the data cache holds. Dividend
+    metrics come from ``dividend_analysis`` (its own 15-minute cache)."""
+    import dividend_analysis as da
+    import market_comparison as mc
+
+    conn = _connect()
+    try:
+        data = mc.load_comparison_data(conn, list_name)
+        key = ('stats', list_name)
+        cached = _TABLES.get(key)
+        if cached is not None and cached[0] == id(data):
+            return cached[1]
+        ddata = da.load_watchlist_data(conn, list_name)
+    finally:
+        conn.close()
+    metrics = da.compute_metrics(ddata, include_non_payers=True)
+    view = stats_view_data(data, metrics)
+    _TABLES[key] = (id(data), view)
+    return view
 
 
 @register_view('market_vs_asset')
@@ -351,7 +450,25 @@ class MarketVsAssetView(View):
                         selected_style=_TAB_SELECTED, children=self._stock_layout()),
                 dcc.Tab(label='Peers', value='peers', style=_TAB_STYLE,
                         selected_style=_TAB_SELECTED, children=self._peers_layout()),
+                dcc.Tab(label='Stats', value='stats', style=_TAB_STYLE,
+                        selected_style=_TAB_SELECTED, children=self._stats_layout()),
             ]),
+        ])
+
+    def _stats_layout(self) -> html.Div:
+        grid = dag.AgGrid(
+            id=self.cid('stats-grid'), columnDefs=stats_column_defs(), rowData=[],
+            getRowId='params.data.symbol',
+            defaultColDef={'resizable': True, 'sortable': True},
+            dashGridOptions={'rowHeight': 34, 'headerHeight': 36, 'animateRows': False,
+                             'rowSelection': 'single', 'tooltipShowDelay': 300,
+                             'suppressCellFocus': True},
+            style={'height': '62vh', 'width': '100%'}, className='ag-theme-alpine-dark')
+        return html.Div([
+            html.Div(id=self.cid('stats-status'),
+                     style={'margin': '1rem 0 0.75rem', 'color': TEXT_MUTED}),
+            html.Div(id=self.cid('stats-headline'), style=_HEADLINE_ROW),
+            html.Div(dcc.Loading(grid, type='default', color=ACCENT), className='panel'),
         ])
 
     def _grid(self, name: str, height: str) -> dag.AgGrid:
@@ -460,11 +577,13 @@ class MarketVsAssetView(View):
             Output(self.cid('selected-symbol'), 'data'),
             Input(self.cid('grid'), 'selectedRows'),
             Input(self.cid('peers-grid'), 'selectedRows'),
+            Input(self.cid('stats-grid'), 'selectedRows'),
             prevent_initial_call=True,
         )
-        def _select(selected, peer_selected):
+        def _select(selected, peer_selected, stats_selected):
             from dash import ctx
-            rows = peer_selected if ctx.triggered_id == self.cid('peers-grid') else selected
+            rows = {self.cid('peers-grid'): peer_selected,
+                    self.cid('stats-grid'): stats_selected}.get(ctx.triggered_id, selected)
             return rows[0]['symbol'] if rows else None
 
         @app.callback(
@@ -478,7 +597,7 @@ class MarketVsAssetView(View):
             from dash import no_update
             if not symbol:
                 return no_update, no_update
-            return symbol, 'stock' if tab == 'screener' else tab
+            return symbol, 'stock' if tab in ('screener', 'stats') else tab
 
         @app.callback(
             Output(self.cid('headline'), 'children'),
@@ -519,6 +638,25 @@ class MarketVsAssetView(View):
                                              label, symbol, view['peer_label']),
                 view['status'],
             )
+
+        @app.callback(
+            Output(self.cid('stats-grid'), 'rowData'),
+            Output(self.cid('stats-headline'), 'children'),
+            Output(self.cid('stats-status'), 'children'),
+            Input(self.cid('watchlist'), 'value'),
+        )
+        def _load_stats_tab(list_name):
+            if not list_name:
+                return [], [], 'No watchlist (is the database reachable?).'
+            try:
+                view = _load_stats(list_name)
+            except Exception as exc:
+                return [], [], f'Error loading stats for {list_name}: {exc}'
+            as_of = view['table']['as_of'].max()
+            status = (f'{list_name}: price stats as of {as_of:%Y-%m-%d} (each stock\'s latest '
+                      'close). 52-week figures need ~a year of history; 20-day moves use '
+                      'the last 5 years. Click a row to open the stock.')
+            return view['rows'], [_stat(k, v) for k, v in view['headline']], status
 
         @app.callback(
             Output(self.cid('peers-grid'), 'rowData'),

@@ -193,6 +193,25 @@ split-adjusted: GOOGL's Q1-2022 row is pre-split, and NVDA's 2021 rows predate i
 (< 1M, e.g. GEHC/VTRS rows of exactly 100) and counts > 3× off the stock's median. Test fixtures
 using unit-scale share counts must request the `unit_scale_shares` fixture.
 
+### `price_stats.py` — goals-oriented price stats (read-only)
+
+Pure functions on daily closes (the 2026-04-24 "goals, not just features" ask):
+- `stock_stats(closes, as_of)` gives `STAT_COLUMNS`: the 52-week high/low/average and position
+  in range (needs 350+ days of history); YTD return from the previous year's last close, with
+  YTD high and low; average absolute weekly and monthly moves and share of up weeks over a year;
+  annualised volatility over 1m/3m/1y, plus the 3-month figure's percentile vs its own 5 years;
+  drawdown from the highest close and max drawdown over a year; the 20-trading-day move
+  distribution over 5 years (formalising `workflows/macro_stats/running_20d_returns`, which is
+  left as is); and whether the price is above its 200-day average.
+- `stats_table(panel)` adds `<col>_rank` percentiles; `breadth(table)` gives watchlist goal
+  numbers (near 52w high/low, above 200d, up YTD, medians); `with_dividend_stats` joins
+  `dividend_analysis` metrics.
+
+`Asset.get_daily_closes` / `Asset.get_price_stats` and `Market.get_stats_table` (breadth in
+`.attrs['breadth']`) wrap it for the analysis classes. These need `get_prices` /
+`populate_assets` first, and a daily or finer timeframe. The Market vs Asset view's **Stats** tab
+shows the table under a breadth strip. Tested in `tests/test_price_stats.py`.
+
 ### `fair_value.py` — fair-value price model (read-only)
 
 Builds on `market_comparison`. Each of six methods gives an implied price = price × reference
@@ -239,7 +258,8 @@ the package is what triggers registration). `theme.py`, `figures/` (Plotly figur
 
 Views: `asset_deep_dive`, `watchlist_overview`, `dividend_returns`, `market_vs_asset`, `placeholder`.
 
-`market_vs_asset` (watchlist + benchmark: SPY / XLV / watchlist average / peer group) has three tabs:
+`market_vs_asset` (watchlist + benchmark: SPY / XLV / watchlist average / peer group) has four tabs
+(the fourth, **Stats**, is described under `price_stats.py` above):
 - **Screener**: an AG Grid joining `relative_metrics`, `multiples_snapshot`, `fair_value_snapshot`
   and `range_snapshot` (`screener_table`). It's cached per (watchlist, benchmark) while the
   `market_comparison` data cache holds; the cold load is ~11 s on prod.
