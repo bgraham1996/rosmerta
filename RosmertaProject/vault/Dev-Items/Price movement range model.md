@@ -1,26 +1,35 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: Planned
+Status: In Progress
 Priority: 🟡
 Bucket: analysis
 Cycle: "4"
 DependsOn: Benchmark and peer-average series
-StartDate: 
+StartDate: 2026-12-11
 EndDate: 
 tags: 
 ---
 > [!info] Child of [[Price Models and Market Comparison]] (item 5). Added 2026-12-11 mid-[[Cycle 4]].
 
+> [!todo] **2026-12-11: code complete, awaiting bg's review** (branch `worktree-price-ranges`, on top of `worktree-fair-value-model`). New module `price_ranges.py`; `tests/test_price_ranges.py` (10 tests; suite 329 passing). Prod snapshot vs SPY as of 2026-11-12 took 1.9 s for 97 stocks, with calibration; the 2 short-history stocks have no cone.
+> - **Calibration is good:** on average 79.5% of past 3-month outcomes fell inside the 10–90 band (target 80%), with misses split 10.7% below and 9.7% above. The range is 61–93% per stock; the worst is GEV at 61%, mostly misses below, on a short trending history.
+> - **Ranges are mostly stock-specific:** the median market share of the 3-month range vs SPY is 0.17 (NVDA 0.56; KO, PFE, BMY ≈ 0).
+> - **Median 3-month 10–90 width is 41%** of price. KO is 21%; MRNA 120%; SMR 172%.
+> - **Most stretched below the 50-day trend:** NVDA (z −2.7, lowest in its 5-year history), FMC, INTC, CAT.
+>
+> **Caveat:** the cone isn't demeaned, so its centre carries the past 3 years' drift (MRNA's median sits above its price). CTVA's cone includes its unadjusted −82% day.
+
 # Summary
 A **price model from stock movements**: given how a stock has actually moved, what price range is likely over the next 1 / 3 / 6 months, and where does today's price sit within its own normal behaviour? This complements the [[Fair-value price model]]: one says where the price "should" be, this says how far it plausibly moves. It is statistical, not ML ([[XGBoost Model]] stays in the backlog).
 
 # Development Plan
-- [ ] **Expected-range cone**: bootstrap the stock's historical weekly returns (decision D6: block bootstrap over ~3 years, so volatility clusters are kept) → 10/25/50/75/90th percentile price paths for 1/3/6 months.
-- [ ] **Stretch from trend**: distance from the 50- and 200-day moving averages in units of the stock's own volatility (z-score), and the percentile of that stretch in its own history. This flags "unusually far below trend" as dip-entry context, which ties in with the weekly report's red-Wednesday dip rule.
-- [ ] **Market-conditioned version**: the same cone built from the stock's *residual* returns after beta × benchmark (from [[Asset vs market relative metrics]]), so you can see how much of the range is just the market.
-- [ ] Calibration check: what share of historical 3-month outcomes landed inside the 10–90 band? It should be about 80%. Report it per stock.
-- [ ] Tests: cone percentiles on a seeded synthetic series; z-score maths; calibration counting.
+- [x] **Expected-range cone**: seeded moving-block bootstrap (4-week blocks) of the last 156 weekly returns → 10/25/50/75/90th percentile prices for 1/3/6 months (`range_snapshot`), and dated paths for charts (`range_cone`).
+- [x] **Stretch from trend**: log distance from the 50- and 200-day moving averages in units of σ_daily × √(n/3), with σ up to the previous close, plus its 5-year own-history percentile. This is dip-entry context, tying in with the weekly report's red-Wednesday dip rule.
+- [x] **Market-conditioned version**: a cone from residual weekly returns (stock − β × SPY, β from `risk_metrics`), reported as `residual_3m_width` and `market_share_3m`.
+- [x] Calibration check per stock: coverage plus below/above shares, using only data before each test date.
+- [x] Tests: constant-return and seeded paths, ordering and widening of the cone, width vs normal theory, stretch sign and percentile, residual maths, ~80% calibration on a random walk, snapshot on a synthetic market-factor universe.
+- [ ] bg reviews and marks Done.
 
 # Dependencies
 ##### Depends on

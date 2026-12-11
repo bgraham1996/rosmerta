@@ -207,6 +207,20 @@ cross-section mean, quintiles + Spearman IC) is look-ahead-free. **On prod 2020�
 edge** (IC ≈ 0 at 1/3 months, slightly negative at 6), so treat the band as valuation context, not
 a timing signal. Tested in `tests/test_fair_value.py`.
 
+### `price_ranges.py` — price-movement range model (read-only)
+
+Statistical, no ML (design D6). `range_snapshot(data, as_of, benchmark='SPY')` returns one row per
+stock (`RANGE_COLUMNS`):
+- 1m/3m/6m p10–p90 prices from a seeded moving-block bootstrap (4-week blocks) of the last 156
+  weekly returns. Not demeaned, so the centre carries past drift; read the width.
+- `stretch_50/200`: log distance from the moving average in units of σ_daily(prev. close) ×
+  √(n/3), with its own 5-year percentile.
+- `market_share_3m`: 1 − (residual width ÷ total width)², with residuals = stock − β × benchmark.
+- `calibration_3m`: share of past 3-month outcomes inside a 10–90 band built only from earlier
+  data. On prod it averaged 0.795.
+
+`range_cone` gives dated percentile paths for charts. Tested in `tests/test_price_ranges.py`.
+
 ### `indicators.py` — indicator registry
 
 Indicators register via the `@register("name")` decorator into `_REGISTRY`; `Indicator(name,
