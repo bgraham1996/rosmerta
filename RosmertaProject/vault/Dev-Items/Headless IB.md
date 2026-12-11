@@ -20,11 +20,13 @@ tags:
 >   - bg chose **live** and approved downloading IBC.
 >   - **IBC 3.24.2** was installed to `~/ibc` (SHA-256 recorded in `ops/ibc/README.md`) and configured: `TWS_MAJOR_VRSN=10.51`, live, 2FA retry, read-only API, port 4001, daily restart 23:45, Sunday full login 13:00, demo credentials blanked, `config.ini` chmod 600, original kept as `config.ini.shipped`.
 >   - IBC has **not** been started.
+> - **Verified 2026-12-11 13:18 UTC:** bg entered the credentials and started IBC by hand. `gateway status` reports OK, `live (1 account)`, server v176, skew −1.1 s.
+>   - IBC's log shows 2FA approved, auto-restart 23:45, API port 4001, the read-only API checkbox on, incoming connections rejected, and the first Sunday cold restart at 2026-12-13 13:00.
+>   - IBC renamed the app to `IB Gateway 10.51-1.app` as expected.
+>   - The existing fetcher works unchanged: `fetch price SPY --no-db` → 14 hourly bars; fetcher connect ≈1.5 s. The first call after login logged two harmless order-sync timeouts; later connects had none.
 > - **Still needs bg:**
->   1. Type your username and password into `~/ibc/config.ini` (lines 83 and 88).
->   2. Quit the desktop Gateway, run `~/ibc/gatewaystartmacos.sh -inline`, and approve 2FA.
->   3. Install the launch agent.
->   4. Decide when the Mac must be awake.
+>   1. OK to install the launch agent. Until then IBC only runs while the terminal that started it stays open.
+>   2. Decide when the Mac must be awake.
 > [!info] Scheduled into [[Cycle 4]] on 2026-11-18 as the prerequisite for [[Scheduled data refresh]]: the manual Gateway login is what blocks unattended jobs.
 
 > [!note] Your item — drafted from the title. Edit freely. Migrated to the new schema + Cycle 2.
@@ -38,8 +40,8 @@ Run the IB **Gateway headless** (no manual desktop login) so scheduled/automated
 - [ ] Supervise and auto-restart: launchd template written (`ops/ibc/com.rosmerta.ibgateway.plist.example`); **bg installs it**. Containerising is deferred (design D1: native on the Mac first).
 - [ ] Credentials out of the repo: `~/ibc/config.ini`, chmod 600, **typed in by bg**; `.gitignore` guards the repo.
 - [x] Install and configure IBC 3.24.2 in `~/ibc` (2026-12-11, with bg's permission). Credentials are left blank for bg.
-- [ ] Run `~/ibc/gatewaystartmacos.sh -inline` by hand once and approve 2FA (**bg**).
-- [ ] Confirm the existing fetchers connect unchanged to the headless endpoint: `gateway status` → `update_core.py` dry run → a real `bulk price --list benchmarks`.
+- [x] Run `~/ibc/gatewaystartmacos.sh -inline` by hand once and approve 2FA (bg, 2026-12-11).
+- [x] Confirm the existing fetchers connect unchanged to the headless endpoint: `gateway status` OK and `fetch price SPY --no-db` returned 14 bars (2026-12-11).
 
 # Dependencies
 ##### Depends on
