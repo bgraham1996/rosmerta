@@ -237,7 +237,19 @@ view. Views subclass `base.View`, self-register with `@register_view("key")` (re
 the package is what triggers registration). `theme.py`, `figures/` (Plotly figure builders), and
 `assets/style.css` support the views.
 
-Views: `asset_deep_dive`, `watchlist_overview`, `dividend_returns`, `placeholder`.
+Views: `asset_deep_dive`, `watchlist_overview`, `dividend_returns`, `market_vs_asset`, `placeholder`.
+
+`market_vs_asset` (watchlist + benchmark: SPY / XLV / watchlist average / peer group) has three tabs:
+- **Screener**: an AG Grid joining `relative_metrics`, `multiples_snapshot`, `fair_value_snapshot`
+  and `range_snapshot` (`screener_table`). It's cached per (watchlist, benchmark) while the
+  `market_comparison` data cache holds; the cold load is ~11 s on prod.
+- **Stock**: a stat strip; the stock vs SPY/XLV/universe/peers rebased, plus its
+  relative-strength line; price with the fair-value band and the 3-month cone; a multiple vs its
+  peer median.
+- **Peers**: the resolved peer group.
+
+It reuses the dividend view's grid helpers and `_connect`; its figures are in
+`dashboards/figures/market_vs_asset.py`, and it's tested in `tests/test_market_vs_asset_view.py`.
 `dividend_returns` is a tabbed view over `dividend_analysis`: **Screener** (AG Grid; row click
 opens the Stock tab via the `dividend_returns--selected-symbol` store) and **Stock** (drill-down:
 stat strip + payment history, yield-vs-5y-range and price-with-ex-dates figures from
