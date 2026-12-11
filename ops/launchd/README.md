@@ -1,0 +1,51 @@
+# Scheduled data refresh (launchd) — runbook
+
+Board: `RosmertaProject/vault/Dev-Items/Scheduled data refresh.md`. The Gateway side is in
+`ops/ibc/README.md`.
+
+## What runs
+
+`rosmerta refresh run` (`workflows/refresh_data/scheduled.py`), weekdays at **22:35 UK**:
+
+1. **Gateway pre-flight** (`gateway status`). If the Gateway isn't logged in (e.g. the
+   Sunday 2FA tap was missed), prices are **skipped**, not retried.
+2. **Prices**: incremental hourly bars for `core` and `benchmarks` (`update_core.py`).
+3. **Trades**: exactly **one** Flex attempt. No retry loop: repeated SendRequests
+   caused the 2026-11-12 lockout.
+4. **Staleness**: `core`/`benchmarks` prices must be at most 2 business days old,
+   fundamentals at most 45 days, and the last successful trades step at most 4 days.
+
+Each run appends a JSON line to `~/Library/Logs/rosmerta/refresh.jsonl`; stdout and
+stderr go to `refresh.out.log` / `refresh.err.log` beside it. Exit 0 = all good.
+
+Check any time: `rosmerta refresh status` (freshness table + recent runs; exit 1 if
+anything is stale).
+
+## Timing
+
+| UK time | What |
+|---|---|
+| 21:00 | US close |
+| 22:30 | Mac wakes (`sudo pmset repeat wake MTWRF 22:30:00`, bg) |
+| 22:35 | `refresh run` (under `caffeinate -i`, ~10 min) |
+| 23:45 | IBC restarts the Gateway (daily, no 2FA) |
+| Sun 13:00 | IBC full login: **approve the IBKR Mobile prompt** |
+
+## Install (bg's OK needed; not done yet)
+
+The agent runs the **main checkout**, so the `refresh` command has to be merged to `main`
+in `~/dev/rosmerta_neo` first. Then:
+
+```bash
+mkdir -p ~/Library/Logs/rosmerta
+cp ops/launchd/com.rosmerta.refresh.plist.example ~/Library/LaunchAgents/com.rosmerta.refresh.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.rosmerta.refresh.plist
+launchctl kickstart -p gui/$(id -u)/com.rosmerta.refresh   # optional: run once now
+```
+
+Undo: `launchctl bootout gui/$(id -u)/com.rosmerta.refresh` and delete the plist.
+
+## Later (from the board item)
+
+Once the price job has run reliably for a while, add a weekly `bulk fundamentals --list core`
+and a daily `update_futures.py`.

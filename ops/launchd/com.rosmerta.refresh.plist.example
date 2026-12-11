@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  launchd agent: the scheduled data refresh, weekdays at 22:35 local (UK).
+
+  The Mac wakes at 22:30 (`sudo pmset repeat wake MTWRF 22:30:00`, set by bg),
+  after the US close (21:00 UK), and well before IBC's 23:45 Gateway restart.
+  caffeinate -i keeps the Mac from idling back to sleep mid-run (~10 min).
+  If the Mac was asleep at 22:35 anyway, launchd runs the job when it wakes.
+
+  Runs the MAIN checkout (~/dev/rosmerta_neo), so the `refresh` command must
+  be merged to main there first. Template only; install (see ops/launchd/README.md):
+    mkdir -p ~/Library/Logs/rosmerta
+    cp ops/launchd/com.rosmerta.refresh.plist.example ~/Library/LaunchAgents/com.rosmerta.refresh.plist
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.rosmerta.refresh.plist
+  Undo:
+    launchctl bootout gui/$(id -u)/com.rosmerta.refresh
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.rosmerta.refresh</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/caffeinate</string>
+        <string>-i</string>
+        <string>/Users/bengraham/dev/rosmerta_neo/.venv/bin/python</string>
+        <string>/Users/bengraham/dev/rosmerta_neo/main.py</string>
+        <string>refresh</string>
+        <string>run</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/Users/bengraham/dev/rosmerta_neo</string>
+
+    <key>StartCalendarInterval</key>
+    <array>
+        <dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>22</integer><key>Minute</key><integer>35</integer></dict>
+        <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>22</integer><key>Minute</key><integer>35</integer></dict>
+        <dict><key>Weekday</key><integer>3</integer><key>Hour</key><integer>22</integer><key>Minute</key><integer>35</integer></dict>
+        <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>22</integer><key>Minute</key><integer>35</integer></dict>
+        <dict><key>Weekday</key><integer>5</integer><key>Hour</key><integer>22</integer><key>Minute</key><integer>35</integer></dict>
+    </array>
+
+    <key>StandardOutPath</key>
+    <string>/Users/bengraham/Library/Logs/rosmerta/refresh.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/bengraham/Library/Logs/rosmerta/refresh.err.log</string>
+</dict>
+</plist>

@@ -76,6 +76,17 @@ All commands accept `--no-db` (skip persistence) where persistence applies. Comm
   API handshake, server time/skew, paper vs live (account ids never shown). Exit 0 = logged in,
   1 = not running, 2 = running but not logged in (e.g. waiting for 2FA). `-q` prints one line
   for schedulers.
+- `refresh run [--lists core,benchmarks] [--no-prices] [--no-trades]` — the scheduled refresh
+  (`workflows/refresh_data/scheduled.py`). The steps run in order:
+  1. Gateway pre-flight; prices are skipped, not retried, if it's down.
+  2. Incremental prices per list via `update_core.main`.
+  3. **Exactly one** Flex trades attempt; never loop it.
+  4. A staleness check.
+
+  Each run appends a JSON line to `~/Library/Logs/rosmerta/refresh.jsonl` (override with
+  `ROSMERTA_LOG_DIR`) and exits 0 only if everything succeeded and nothing is stale.
+  `refresh status` is the read-only freshness table plus recent runs. launchd runs it on
+  weekdays at 22:35 UK (`ops/launchd/`, after a 22:30 `pmset` wake) from the **main checkout**.
 - `bulk price|fundamentals|dividends --list <WATCHLIST>` — iterate a watchlist. Supports
   `--dry-run`; `bulk fundamentals` adds freshness skipping (`--max-age`, `--force`).
 - `dashboard` — launch Dash.
