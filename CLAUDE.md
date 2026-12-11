@@ -150,6 +150,23 @@ DataFrames. Two rules worth knowing: only `regular` dividends count towards yiel
 and growth/streaks use a **year-end run rate** (last *n* payments up to 31 Dec), not calendar
 totals, so a December payment slipping into January isn't read as a cut.
 
+### `market_comparison.py` — benchmarks and peer averages (read-only)
+
+The "market" side of market-vs-asset comparison (design: `project/design/price-models.md`).
+Same two layers as `dividend_analysis`: `load_comparison_data(conn, list_name='core')` loads
+members, daily closes, benchmark-ETF closes, `industry`/`sector` tags and fundamentals (reusing
+`dividend_analysis` loaders; 15-minute cache, `clear_cache()`), and everything else is a pure
+function on DataFrames. Benchmark ETFs (SPY, XLV) live in their own **`benchmarks` watchlist,
+never `core`**; seed them with `db/db_scripts/benchmarks_watchlist.sql`, then
+`bulk price --list benchmarks`. Averages (`average_returns`: `equal` / `median` / `cap`, cap
+weights from the *previous* day's market cap with shares counted after a filing lag) are taken
+per day over members that have a return, so short-history stocks join when their data starts.
+`resolve_peer_groups` picks industry → sector → universe (a group needs ≥ `MIN_GROUP_SIZE` = 5
+members) and peer averages always leave the stock itself out. `benchmark_returns` /
+`benchmark_indices` give every benchmark side by side; `stock_vs_benchmarks` gives one stock
+beside SPY/XLV, the universe and its peers. `suspect_moves` lists implausible single-day moves
+(nothing is filtered silently). Tested in `tests/test_market_comparison.py`.
+
 ### `indicators.py` — indicator registry
 
 Indicators register via the `@register("name")` decorator into `_REGISTRY`; `Indicator(name,
@@ -217,7 +234,8 @@ There are two distinct kinds of tests, kept separate on purpose:
 - **`tests/` — the automated pytest suite** (`uv run pytest`). DB-free and network-free: it
   covers the indicator registry (`indicators.py`), OHLCV resampling (`utils/bars.py`), the
   `Asset`/`Market` analysis computations (`data_models/`), the dividend metrics
-  (`dividend_analysis.py`), and the futures storage/registry
+  (`dividend_analysis.py`), the benchmark/peer averages (`market_comparison.py`), and the
+  futures storage/registry
   layer (`test_futures.py` → `price_retrival/ohlcv_store.py` + `futures.py`). `tests/conftest.py`
   provides a `FakeConnection`/`FakeDB` that stands in for psycopg2. It began as read-only (the
   analysis layer only reads) and now also models the futures **write path** — stock upserts,

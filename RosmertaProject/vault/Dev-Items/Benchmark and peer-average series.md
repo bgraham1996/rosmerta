@@ -1,16 +1,20 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: Planned
+Status: In Progress
 Priority: 🔴
 Bucket: analysis
 Cycle: "4"
 DependsOn: 
-StartDate: 
+StartDate: 2026-12-11
 EndDate: 
 tags: 
 ---
 > [!info] Child of [[Price Models and Market Comparison]] (item 1). Added 2026-12-11 mid-[[Cycle 4]].
+
+> [!todo] **2026-12-11 progress** (branch `worktree-benchmark-peer-series`). Code done: `market_comparison.py` + `tests/test_market_comparison.py` (19 tests; suite 279 passing). Smoke-run read-only on prod `core`: 97 stocks, 2020-01-02 → 2026-11-12; peer groups resolve to industry for 81 stocks, sector for 6, universe for 10. Seed script `db/db_scripts/benchmarks_watchlist.sql` written, **not applied**.
+> **Left:** (1) bg applies the seed and fetches SPY/XLV history once IB Gateway is up (it was down on 2026-12-11); (2) add `benchmarks` to the scheduled refresh when [[Scheduled data refresh]] lands.
+> **Data issue found:** CTVA's stored close drops from $86.64 (2026-07-16) to $15.67 (2026-07-17), and all later bars sit near $15.6. It looks like an unadjusted corporate action (split or spin-off), so CTVA's history before that date needs re-fetching or adjusting. MRNA +178% on 2026-08-19 may be real; check it. `suspect_moves()` lists these; nothing is filtered silently.
 
 # Summary
 The "averages" every stock is compared against. Without them there is no "market vs asset". There are three kinds:
@@ -19,12 +23,12 @@ The "averages" every stock is compared against. Without them there is no "market
 - **Peer averages**: the same, per `industry` and `sector` tag, with a minimum group size and a fallback (see design decision D2), because some sectors have only 1–4 members.
 
 # Development Plan
-- [ ] Fetch daily (or hourly, matching the rest) bars for the benchmark ETF(s) with the existing `fetch price` path, stored as normal `stocks`/`price_bars` rows. Keep them in a new `benchmarks` watchlist, **not** `core`, so they never count towards the universe average.
-- [ ] Loader: daily closes for a watchlist plus benchmarks, reduced from hourly bars in SQL (same approach as `dividend_analysis.load_watchlist_data`), plus active `sector`/`industry` tags from `v_active_tags`.
-- [ ] Pure functions: `universe_index(returns, method='equal'|'median'|'cap')` → a rebased index series (cap-weight uses `shares_outstanding` × price); `peer_index(returns, tags, level, min_size)` → one series per group; `peer_group_of(symbol)` resolves the fallback chain.
-- [ ] Exclude the stock itself from its own peer average (leave-one-out), so a large member doesn't flatter its own comparison.
-- [ ] Add the benchmark ETF(s) to the scheduled price refresh once [[Scheduled data refresh]] exists.
-- [ ] Tests on synthetic panels: equal-weight vs median, leave-one-out, fallback when a group is too small, cap-weight maths.
+- [ ] Fetch hourly bars for SPY and XLV with the existing price path, stored as normal `stocks`/`price_bars` rows in a new `benchmarks` watchlist, **not** `core`. Seed script written (`db/db_scripts/benchmarks_watchlist.sql`); apply it, then `uv run main.py bulk price --list benchmarks -s 2020-01-01 -e <tomorrow>` (needs IB Gateway).
+- [x] Loader: `load_comparison_data` reuses the `dividend_analysis` loaders for members, daily closes (reduced from hourly in SQL) and fundamentals, plus a new tags query. Benchmark closes come from the `benchmarks` watchlist, and it is cached in-process for 15 minutes.
+- [x] Pure functions: `average_returns` / `universe_returns` (`equal` | `median` | `cap`; cap weights use the previous day's market cap from `shares_panel` with filing lags), `index_from_returns`, `resolve_peer_groups` (industry → sector → universe, min group size 5, largest qualifying tag wins), `peer_returns` / `peer_return_panel`, `group_return_panel`, `benchmark_returns` / `benchmark_indices`, `stock_vs_benchmarks`, and `suspect_moves`.
+- [x] The stock itself is excluded from its own peer and universe average (leave-one-out).
+- [ ] Add the `benchmarks` list to the scheduled price refresh once [[Scheduled data refresh]] exists (`update_core.main(stock_list='benchmarks')`).
+- [x] Tests on synthetic panels cover equal vs median, leave-one-out, the group-size fallback, cap-weight maths with lagged weights, filing-lag share counts, and the loader cache.
 
 # Dependencies
 ##### Depends on
