@@ -1,15 +1,17 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: Backlog
-Priority: 🟡
+Status: Planned
+Priority: 🟢
 Bucket: analysis
-Cycle:
-DependsOn: Fundamentals Gap Detection
+Cycle: "4"
+DependsOn: Valuation multiples history, Fair-value price model, Asset vs market relative metrics
 StartDate: 
 EndDate: 
 tags: 
 ---
+> [!info] 2026-12-11: pulled into [[Cycle 4]] as the **stretch goal** (item 7) of the [[Price Models and Market Comparison]] epic. Factors now come from that epic's items: multiples vs peer median ([[Valuation multiples history]], replacing "P/E vs sector median"), fair-value upside ([[Fair-value price model]]), relative momentum ([[Asset vs market relative metrics]]), and stretch from trend ([[Price movement range model]]). The "Sector metadata" requirement is already met: `sector`/`industry` tags exist on 99 stocks. It no longer waits for [[Fundamentals Gap Detection]]; it scores with a coverage flag instead. Write the factor set into `project/design/price-models.md` rather than a separate `valuation-model.md`. First thing to move out if the cycle runs short.
+
 # Summary
 Milestone **M5** — a composite, **transparent** valuation score (no ML yet), so the universe can be ranked into one sortable "attractiveness" number per stock. Inputs are deliberately simple and explainable: trailing P/E vs sector median, revenue growth QoQ/YoY, EPS trend, and price vs 200-day MA. Each is normalised to a percentile rank within the universe and combined into a single score.
 

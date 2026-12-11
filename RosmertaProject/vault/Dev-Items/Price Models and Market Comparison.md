@@ -1,0 +1,49 @@
+---
+FileType: 🚥 Dev Item
+Type: Feature
+Status: Planned
+Priority: 🔴
+Bucket: analysis
+Cycle: 
+DependsOn: 
+StartDate: 
+EndDate: 
+tags: 
+  - epic
+---
+> [!info] Epic, added 2026-12-11 by bg mid-[[Cycle 4]]. bg chose to **add it without swapping out** a planned item, overriding the Cycle 3 retro rule (recorded in the planning log). Its child items are scheduled in [[Cycle 4]]; this note tracks the whole piece of work. Design and open decisions: `project/design/price-models.md`.
+
+# Summary
+Answer **"is this stock worth buying, compared with the market?"** with numbers rather than feel. The work has two halves:
+
+1. **Market vs asset**: build the averages a stock should be measured against (an index ETF, the equal-weight `core` universe, sector and industry peer groups). Then measure each stock against them: relative strength, excess return, beta/alpha, and valuation multiples against the peer median.
+2. **Price models**: estimate where the price *should* be from the financials (a fair-value band from peer and historical multiples), and where it is *likely* to go based on how it has moved (an expected-range cone from historical returns).
+
+Everything is read-only analysis on the data already in the DB (the only new data is a benchmark ETF's bars). It's framed for a long-only book: the output is buy candidates and entry context, never shorts.
+
+| # | Piece | Item |
+|---|---|---|
+| 0 | Per-asset stats + percentile-rank plumbing (existing backlog item, now the foundation) | [[Goals-Oriented Stats Layer]] |
+| 1 | The averages: index ETF, equal-weight universe, sector/industry peer series | [[Benchmark and peer-average series]] |
+| 2 | Asset vs benchmark: relative strength, excess return, beta, alpha, capture | [[Asset vs market relative metrics]] |
+| 3 | Valuation multiples over time (P/E, P/S, P/FCF, P/B, EV/Sales), vs peers and own history | [[Valuation multiples history]] |
+| 4 | Fair-value price band from financials | [[Fair-value price model]] |
+| 5 | Expected price range from historical movements | [[Price movement range model]] |
+| 6 | Dash view: Market vs Asset (pick a stock and a benchmark) | [[Market vs Asset view]] |
+| 7 | Composite score (existing backlog item, the capstone) | [[Basic Valuation Model]] |
+
+# Development Plan
+- [ ] Confirm the design decisions in `project/design/price-models.md` (benchmarks, peer groups, point-in-time fundamentals, fair-value methods).
+- [ ] Build in order: 1 → 0 → 2 → 3 → 4 → 5 → 6, with 7 as the stretch goal. Items 2 and 3 can run in parallel once 1 exists.
+- [ ] One analysis module (`market_comparison.py`, following the `dividend_analysis.py` pattern): watchlist-wide SQL loaders with an in-process cache, then pure functions on DataFrames that are unit-tested in `tests/`.
+
+# Dependencies
+##### Depends on
+- Fresh prices help but aren't required: prod bars stop at 2026-11-16 until [[Scheduled data refresh]] lands. The models work on whatever is in the DB.
+##### Requires
+- Prod data (checked 2026-12-11): 97 `core` stocks; `sector` tags on 99 stocks across 11 sectors (healthcare 39, technology 13, some sectors with only 1–4 members); `industry` tags on 99 stocks across 42 industries; fundamentals for 85 stocks, latest period 2026-10-03. **No index ETF is stored yet.**
+# Links
+##### Relevant Docs
+- `project/design/price-models.md`, `data_models/__init__.py` (`Asset`, `Market`), `dividend_analysis.py` (pattern to copy), `utils/bars.py`.
+##### Prerequisite for
+- [[XGBoost Model]] (the models here become features and the baseline to beat), [[Basic clustering analysis]].
