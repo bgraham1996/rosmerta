@@ -157,8 +157,8 @@ Same two layers as `dividend_analysis`: `load_comparison_data(conn, list_name='c
 members, daily closes, benchmark-ETF closes, `industry`/`sector` tags and fundamentals (reusing
 `dividend_analysis` loaders; 15-minute cache, `clear_cache()`), and everything else is a pure
 function on DataFrames. Benchmark ETFs (SPY, XLV) live in their own **`benchmarks` watchlist,
-never `core`**; seed them with `db/db_scripts/benchmarks_watchlist.sql`, then
-`bulk price --list benchmarks`. Averages (`average_returns`: `equal` / `median` / `cap`, cap
+never `core`** (seeded in prod 2026-12-11 via `db/db_scripts/benchmarks_watchlist.sql`; refresh
+with `bulk price --list benchmarks`). Averages (`average_returns`: `equal` / `median` / `cap`, cap
 weights from the *previous* day's market cap with shares counted after a filing lag) are taken
 per day over members that have a return, so short-history stocks join when their data starts.
 `resolve_peer_groups` picks industry → sector → universe (a group needs ≥ `MIN_GROUP_SIZE` = 5
@@ -175,6 +175,18 @@ correlation / R² / volatility ratio / up-down capture from **weekly** returns o
 (NaN under 52 weeks), drawdowns vs the benchmark, plus `*_rank` cross-sectional percentiles.
 Series helpers for charts: `relative_strength`, `rolling_beta`. `as_of` defaults to the latest
 close. Tested in `tests/test_relative_metrics.py`.
+
+Valuation multiples (same module): `ttm_table(fundamentals)` builds TTM revenue / net income / FCF
+per period end. It **ignores the Q1–Q4 labels** (EDGAR labels drift, e.g. KO) and matches
+quarters by `period_end`; when four consecutive quarters aren't all present, it falls back to
+annual, then annual + quarters since − the same quarters a year earlier. Prod needs that
+fallback for cash flow: 10-Qs only give YTD cash flow, so most Q2–Q4 cash-flow rows are empty.
+`known_from` applies the D7 filing lag (45 days; 75 for FY and FY-coincident Q4).
+`asof_panel` makes any fundamentals column point-in-time (newest period wins, max age 450
+days). `multiples_panels(data)` gives daily `pe`/`ps`/`pfcf`/`pb`/`ev_sales` (NaN for non-positive
+denominators) and `earnings_yield`/`fcf_yield`; `multiples_snapshot(data, as_of)` gives one row
+per stock vs its peer median (leave-one-out, ≥ 3 values) and its own 5-year history;
+`multiple_history` is for charts. Tested in `tests/test_valuation_multiples.py`.
 
 ### `indicators.py` — indicator registry
 

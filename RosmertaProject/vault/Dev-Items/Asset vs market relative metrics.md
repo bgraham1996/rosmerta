@@ -13,7 +13,7 @@ tags:
 > [!info] Child of [[Price Models and Market Comparison]] (item 2). Added 2026-12-11 mid-[[Cycle 4]].
 
 > [!todo] **2026-12-11: code complete, awaiting bg's review** (branch `worktree-relative-metrics`, on top of `worktree-benchmark-peer-series`). `market_comparison.relative_metrics` + series helpers; `tests/test_relative_metrics.py` (13 tests; suite 292 passing). Smoke-run read-only on prod `core` (as of 2026-11-12) against `universe` and `peers`: 97 rows in 0.5 s each. Only stocks with under a year (2) or under three years (3) of history get NaNs. Median beta vs universe 0.90, KO beta 0.26 with down-capture 0.10, PFE −13 pts vs universe over 1y.
-> **Not yet run against SPY/XLV**: their prices aren't stored (see [[Benchmark and peer-average series]]); the code takes `benchmark='SPY'` as soon as they are.
+> **Run against SPY/XLV later on 2026-12-11** after their history was fetched. Against SPY: median beta 0.75, median 1y excess +3.4 pts; KO beta 0.10 with down-capture −0.20; NVDA beta 1.78. Against XLV: median beta 0.66.
 > **Caution when reading results:** prod outliers dominate the top and bottom of the tables. MRNA's stored price goes ×10 in the year (+178% on 2026-08-19), and CTVA has the unadjusted drop on 2026-07-17. NVDA's −133 pts vs peers is real per the stored prices (NVDA −12%; peers MU ×3.3, AMD ×2.5).
 
 # Summary
@@ -26,7 +26,8 @@ Measure each stock's price behaviour **relative to** a chosen benchmark (index E
 - [x] **Volatility ratio**, **max drawdown vs benchmark drawdown**, and **up/down capture**.
 - [x] `relative_metrics(data, benchmark, as_of)` → one row per stock (`RELATIVE_COLUMNS`); the benchmark is `universe` / `peers` (stock left out) or a stored ETF.
 - [x] Tests on synthetic series with known answers: 2× benchmark → beta 2, capture 2, correlation 1; a constant daily edge → beta 1 and the expected alpha; short or stale histories → NaN.
-- [ ] Run against SPY/XLV once their prices are fetched, then bg reviews and marks Done.
+- [x] Run against SPY/XLV once their prices are fetched (2026-12-11).
+- [ ] bg reviews and marks Done.
 
 # Dependencies
 ##### Depends on

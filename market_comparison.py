@@ -81,6 +81,33 @@ def load_tags(conn, list_name: str) -> pd.DataFrame:
     return da._query(conn, _TAGS_SQL, (list_name,), ['symbol', 'category', 'tag'])
 
 
+#: Fundamentals columns the valuation multiples use (a superset of what
+#: ``dividend_analysis.load_fundamentals`` reads).
+FUNDAMENTAL_COLUMNS = [
+    'symbol', 'period_end', 'period_type', 'fiscal_year',
+    'revenue', 'net_income', 'eps_diluted', 'operating_cash_flow', 'capex',
+    'free_cash_flow', 'total_equity', 'total_debt', 'cash_and_equivalents',
+    'shares_outstanding',
+]
+
+_FUNDAMENTALS_SQL = f"""
+SELECT s.symbol, {', '.join('f.' + c for c in FUNDAMENTAL_COLUMNS[1:])}
+FROM fundamentals f
+JOIN watchlist_members wm ON wm.stock_id = f.stock_id AND wm.list_name = %s
+JOIN stocks s ON s.stock_id = f.stock_id
+ORDER BY s.symbol, f.period_end
+"""
+
+
+def load_fundamentals(conn, list_name: str) -> pd.DataFrame:
+    """Every fundamentals row for a watchlist (``FUNDAMENTAL_COLUMNS``)."""
+    df = da._query(conn, _FUNDAMENTALS_SQL, (list_name,), FUNDAMENTAL_COLUMNS)
+    df['period_end'] = pd.to_datetime(df['period_end'])
+    for col in FUNDAMENTAL_COLUMNS[4:]:
+        df[col] = da._to_float(df[col])
+    return df
+
+
 @dataclass
 class ComparisonData:
     """Everything the comparison layer needs for one watchlist."""
@@ -142,7 +169,7 @@ def load_comparison_data(conn, list_name: str = 'core',
         closes=da.load_daily_closes(conn, list_name),
         benchmark_closes=da.load_daily_closes(conn, benchmark_list),
         tags=load_tags(conn, list_name),
-        fundamentals=da.load_fundamentals(conn, list_name),
+        fundamentals=load_fundamentals(conn, list_name),
     )
     _CACHE[key] = (now, data)
     return data
@@ -242,28 +269,68 @@ def shares_panel(fundamentals: pd.DataFrame, dates: pd.DatetimeIndex,
     forward until a newer one is known. Before the first known figure the
     value is NaN.
     """
-    lag_days = lag_days or FILING_LAG_DAYS
-    symbols = list(symbols)
-    out = pd.DataFrame(np.nan, index=dates, columns=symbols, dtype=float)
-    if fundamentals.empty or len(dates) == 0:
-        return out
-    f = fundamentals.dropna(subset=['shares_outstanding']).copy()
+    if fundamentals.empty:
+        return pd.DataFrame(np.nan, index=dates, columns=list(symbols), dtype=float)
+    f = fundamentals.assign(known_from=known_from(fundamentals, lag_days))
     f = f[f['shares_outstanding'] > 0]
-    if f.empty:
-        return out
-    lag = np.where(f['period_type'] == 'FY', lag_days['FY'], lag_days['Q'])
-    f['known_from'] = f['period_end'] + pd.to_timedelta(lag, unit='D')
-    for sym, g in f.groupby('symbol'):
-        if sym not in out.columns:
+    values, _ = asof_panel(f, 'shares_outstanding', dates, symbols)
+    return values
+
+
+def asof_panel(table: pd.DataFrame, column: str, dates: pd.DatetimeIndex,
+               symbols: Iterable[str], max_age_days: Optional[int] = None):
+    """Point-in-time panel of one fundamentals column (date × symbol).
+
+    ``table`` needs ``symbol, period_end, known_from`` and ``column``. On each
+    date the value is the one from the **newest period_end** among rows known
+    by then (a late annual filing never overwrites a newer quarter), carried
+    forward. With ``max_age_days``, values whose ``period_end`` is older than
+    that on a given date are dropped (NaN) rather than used stale.
+
+    Returns ``(values, period_ends)``, both date × symbol.
+    """
+    symbols = list(symbols)
+    values = pd.DataFrame(np.nan, index=dates, columns=symbols, dtype=object)
+    ends = pd.DataFrame(pd.NaT, index=dates, columns=symbols, dtype='datetime64[ns]')
+    t = table.dropna(subset=[column, 'known_from']) if not table.empty else table
+    for sym, g in (t.groupby('symbol') if not t.empty else []):
+        if sym not in values.columns:
             continue
-        # Latest-known value per day: the newest period_end among rows known
-        # by then (a late FY filing must not overwrite a newer quarter).
         g = g.sort_values(['known_from', 'period_end'])
-        best = g.assign(rank_end=g['period_end'].cummax())
-        best = best[best['period_end'] == best['rank_end']]
-        s = best.groupby('known_from')['shares_outstanding'].last()
-        out[sym] = s.reindex(dates.union(s.index)).sort_index().ffill().reindex(dates)
-    return out
+        g = g[g['period_end'] == g['period_end'].cummax()]
+        last = g.groupby('known_from')[[column, 'period_end']].last()
+        idx = dates.union(last.index)
+        values[sym] = last[column].reindex(idx).ffill().reindex(dates).values
+        ends[sym] = last['period_end'].reindex(idx).ffill().reindex(dates).values
+    if max_age_days is not None:
+        age = ends.apply(lambda col: (col.index - col).dt.days)
+        stale = age > max_age_days
+        values = values.mask(stale)
+        ends = ends.mask(stale)
+    numeric = pd.api.types.is_numeric_dtype(t[column]) if not t.empty else True
+    if numeric:
+        values = values.astype(float)
+    return values, ends
+
+
+def known_from(fundamentals: pd.DataFrame, lag_days: Optional[dict] = None) -> pd.Series:
+    """Date each fundamentals row counts as public (design decision D7).
+
+    ``period_end`` + the 10-K lag for annual figures, else the 10-Q lag. A
+    quarterly row sharing its ``period_end`` with an ``FY`` row of the same
+    stock is the fourth quarter, published (or derived) from the 10-K, so it
+    gets the annual lag too.
+    """
+    lag_days = lag_days or FILING_LAG_DAYS
+    f = fundamentals
+    if f.empty:
+        return pd.Series(pd.NaT, index=f.index, dtype='datetime64[ns]')
+    fy_ends = set(zip(f.loc[f['period_type'] == 'FY', 'symbol'],
+                      f.loc[f['period_type'] == 'FY', 'period_end']))
+    annual = [pt == 'FY' or (sym, pe) in fy_ends
+              for sym, pe, pt in zip(f['symbol'], f['period_end'], f['period_type'])]
+    lag = np.where(annual, lag_days['FY'], lag_days['Q'])
+    return f['period_end'] + pd.to_timedelta(lag, unit='D')
 
 
 def market_caps(prices: pd.DataFrame, shares: pd.DataFrame) -> pd.DataFrame:
@@ -712,3 +779,274 @@ def relative_metrics(data: ComparisonData, benchmark: str = 'universe',
         df[f'excess_{k}_rank'] = percentile_rank(df[f'excess_{k}'])
     df['alpha_rank'] = percentile_rank(df['alpha'])
     return df[RELATIVE_COLUMNS]
+
+
+# ============================================================
+# Valuation multiples (point-in-time TTM fundamentals)
+# ============================================================
+#: Income-statement / cash-flow fields summed to trailing twelve months.
+FLOW_FIELDS = ('revenue', 'net_income', 'free_cash_flow')
+#: Balance-sheet fields taken as at the period end.
+STOCK_FIELDS = ('total_equity', 'total_debt', 'cash_and_equivalents', 'shares_outstanding')
+#: Four consecutive quarters: days from the first to the last period end
+#: (three quarters apart ≈ 273; fiscal calendars drift a little).
+QUARTER_SPAN_DAYS = (240, 310)
+#: A prior-year quarter matches if it ends within this many days of 365 earlier.
+YEAR_MATCH_DAYS = 14
+#: A quarter can be bridged from an annual figure ending at most this long before.
+FY_BRIDGE_MAX_DAYS = 290
+#: A TTM or balance-sheet figure whose period ended longer ago than this isn't used.
+MAX_FUNDAMENTAL_AGE_DAYS = 450
+#: Price multiples (NaN when the denominator is ≤ 0) and yields (kept when negative).
+MULTIPLES = ('pe', 'ps', 'pfcf', 'pb', 'ev_sales')
+YIELDS = ('earnings_yield', 'fcf_yield')
+#: Own-history look-back for medians and percentiles.
+HISTORY_YEARS = 5
+#: Own-history percentiles need at least this many daily values.
+MIN_HISTORY_DAYS = 250
+#: A peer median needs at least this many peers with a value.
+MIN_PEER_VALUES = 3
+
+
+def _dedupe_periods(rows: pd.DataFrame) -> pd.DataFrame:
+    """One row per period_end: the last non-null value of each column."""
+    return rows.sort_values('period_end').groupby('period_end').last()
+
+
+def _ttm_flow(quarters: pd.Series, annual: pd.Series, ends: Iterable) -> list:
+    """TTM value and basis at each period end, for one stock and one field.
+
+    In order of preference:
+
+    1. ``quarters``: the last four consecutive quarters, all present.
+    2. ``annual``: the period end *is* a fiscal year end with a value.
+    3. ``annual+ytd``: the latest annual figure, plus the quarters since, minus
+       the same quarters a year earlier. Prod needs this for cash flow, where
+       10-Qs give only year-to-date figures and so most Q2–Q4 rows are empty.
+
+    Labels (Q1..Q4) are not trusted; quarters are matched by period end.
+    """
+    qv = quarters.sort_index()
+    known = qv.dropna()
+    av = annual.dropna().sort_index()
+    lo, hi = QUARTER_SPAN_DAYS
+    out = []
+    for end in ends:
+        val, basis = np.nan, None
+        if end in qv.index:
+            last4 = qv.loc[:end].iloc[-4:]
+            span = (last4.index[-1] - last4.index[0]).days if len(last4) == 4 else -1
+            if len(last4) == 4 and last4.notna().all() and lo <= span <= hi:
+                val, basis = float(last4.sum()), 'quarters'
+        if basis is None and end in av.index:
+            val, basis = float(av[end]), 'annual'
+        if basis is None and end in qv.index:
+            prior = av.loc[:end - pd.Timedelta(days=1)]
+            if not prior.empty and (end - prior.index[-1]).days <= FY_BRIDGE_MAX_DAYS:
+                fy_end = prior.index[-1]
+                since = qv.loc[(qv.index > fy_end) & (qv.index <= end)]
+                if not since.empty and since.notna().all():
+                    year_ago = []
+                    for e in since.index:
+                        gap = abs(known.index - (e - pd.Timedelta(days=365)))
+                        ok = gap <= pd.Timedelta(days=YEAR_MATCH_DAYS)
+                        if not ok.any():
+                            break
+                        year_ago.append(known.iloc[int(np.argmin(gap))])
+                    else:
+                        val = float(prior.iloc[-1] + since.sum() - sum(year_ago))
+                        basis = 'annual+ytd'
+        out.append((val, basis))
+    return out
+
+
+TTM_COLUMNS = (['symbol', 'period_end', 'known_from']
+               + list(FLOW_FIELDS) + [f'{f}_basis' for f in FLOW_FIELDS]
+               + list(STOCK_FIELDS))
+
+
+def ttm_table(fundamentals: pd.DataFrame) -> pd.DataFrame:
+    """Trailing-twelve-month flows and period-end balances, per stock and period.
+
+    One row per distinct ``period_end`` (quarter or fiscal year), with
+    ``known_from`` per design decision D7 and a ``<field>_basis`` saying how
+    each TTM flow was built (see ``_ttm_flow``). ``free_cash_flow`` falls back
+    to operating cash flow − capex where only those are stored.
+    """
+    if fundamentals.empty:
+        return pd.DataFrame(columns=TTM_COLUMNS)
+    f = fundamentals.copy()
+    if {'operating_cash_flow', 'capex'} <= set(f.columns):
+        f['free_cash_flow'] = f['free_cash_flow'].fillna(
+            f['operating_cash_flow'] - f['capex'])
+    f['known_from'] = known_from(f)
+    for c in FLOW_FIELDS + STOCK_FIELDS:
+        if c not in f.columns:
+            f[c] = np.nan
+    rows = []
+    for sym, g in f.groupby('symbol'):
+        is_fy = g['period_type'] == 'FY'
+        q = _dedupe_periods(g[~is_fy])
+        a = _dedupe_periods(g[is_fy])
+        allp = _dedupe_periods(g)
+        ends = list(allp.index)
+        kf = g.groupby('period_end')['known_from'].max()
+        table = pd.DataFrame({'symbol': sym, 'period_end': ends,
+                              'known_from': kf.reindex(ends).values})
+        for field_ in FLOW_FIELDS:
+            res = _ttm_flow(q[field_] if field_ in q else pd.Series(dtype=float),
+                            a[field_] if field_ in a else pd.Series(dtype=float), ends)
+            table[field_] = [v for v, _ in res]
+            table[f'{field_}_basis'] = [b for _, b in res]
+        for field_ in STOCK_FIELDS:
+            table[field_] = allp[field_].reindex(ends).values
+        rows.append(table)
+    return pd.concat(rows, ignore_index=True)[TTM_COLUMNS]
+
+
+def multiples_panels(data: ComparisonData) -> dict:
+    """Daily point-in-time valuation panels (date × symbol), cached on ``data``.
+
+    Keys: ``market_cap``, ``MULTIPLES`` (``pe`` = market cap / TTM net income,
+    ``ps``, ``pfcf``, ``pb`` = market cap / equity, ``ev_sales`` with EV =
+    market cap + debt − cash), ``YIELDS`` (TTM net income or FCF / market cap),
+    the TTM inputs (``revenue``, ``net_income``, ``free_cash_flow``), and
+    ``fundamentals_end`` / ``fcf_basis`` for staleness and provenance.
+
+    Every input counts only from its ``known_from`` date (no look-ahead), and
+    only while its period ended within ``MAX_FUNDAMENTAL_AGE_DAYS``. Multiples
+    with a non-positive denominator (losses, negative equity or EV) are NaN;
+    the yields keep negative values. Each balance-sheet field uses its latest
+    known value (within the age limit), so a quarter that omits debt falls back
+    to the previous debt figure; with no debt figure at all EV is NaN rather
+    than computed with zero debt.
+    """
+    if 'multiples' in data._cache:
+        return data._cache['multiples']
+    prices = data.prices
+    dates, syms = prices.index, prices.columns
+    table = ttm_table(data.fundamentals)
+    p = {}
+    for field_ in FLOW_FIELDS + STOCK_FIELDS:
+        p[field_], ends = asof_panel(table, field_, dates, syms, MAX_FUNDAMENTAL_AGE_DAYS)
+        if field_ == 'net_income':
+            p['fundamentals_end'] = ends
+    p['fcf_basis'], _ = asof_panel(table.dropna(subset=['free_cash_flow']),
+                                   'free_cash_flow_basis', dates, syms,
+                                   MAX_FUNDAMENTAL_AGE_DAYS)
+
+    def positive(x):
+        return x.where(x > 0)
+
+    mcap = positive(prices * p['shares_outstanding'])
+    ev = positive(mcap + p['total_debt'] - p['cash_and_equivalents'])
+    panels = {
+        'market_cap': mcap,
+        'pe': mcap / positive(p['net_income']),
+        'ps': mcap / positive(p['revenue']),
+        'pfcf': mcap / positive(p['free_cash_flow']),
+        'pb': mcap / positive(p['total_equity']),
+        'ev_sales': ev / positive(p['revenue']),
+        'earnings_yield': p['net_income'] / mcap,
+        'fcf_yield': p['free_cash_flow'] / mcap,
+        'revenue': p['revenue'],
+        'net_income': p['net_income'],
+        'free_cash_flow': p['free_cash_flow'],
+        'fundamentals_end': p['fundamentals_end'],
+        'fcf_basis': p['fcf_basis'],
+    }
+    data._cache['multiples'] = panels
+    return panels
+
+
+def _peer_median(values: pd.Series, peers: Iterable[str]) -> float:
+    v = values.reindex(list(peers)).dropna()
+    return float(v.median()) if len(v) >= MIN_PEER_VALUES else float('nan')
+
+
+MULTIPLE_COLUMNS = (
+    ['symbol', 'as_of', 'peer_level', 'peer_group', 'market_cap']
+    + [c for m in MULTIPLES for c in (m, f'{m}_5y_median', f'{m}_5y_percentile',
+                                     f'{m}_peer_median', f'{m}_vs_peers',
+                                     f'{m}_vs_history')]
+    + [c for y in YIELDS for c in (y, f'{y}_peer_median', f'{y}_5y_median')]
+    + ['revenue_ttm', 'net_income_ttm', 'fcf_ttm', 'fcf_basis',
+       'fundamentals_end', 'fundamentals_age_days']
+)
+
+
+def multiples_snapshot(data: ComparisonData, as_of=None,
+                       history_years: int = HISTORY_YEARS,
+                       peer_groups: Optional[pd.DataFrame] = None) -> pd.DataFrame:
+    """One row per stock: each multiple now, against peers and its own history.
+
+    ``<m>_vs_peers`` = multiple ÷ peer median − 1 (negative = cheaper than
+    peers); ``<m>_vs_history`` = multiple ÷ own ``history_years`` median − 1;
+    ``<m>_5y_percentile`` = share of the stock's own daily history at or below
+    today's value (low = cheap vs itself). Peers are the resolved peer group,
+    the stock left out (D2); a peer median needs ``MIN_PEER_VALUES`` values.
+    ``as_of`` defaults to the latest close.
+    """
+    panels = multiples_panels(data)
+    idx = data.prices.index
+    if len(idx) == 0:
+        return pd.DataFrame(columns=MULTIPLE_COLUMNS)
+    as_of = pd.Timestamp(as_of) if as_of is not None else idx.max()
+    day = idx[idx <= as_of].max()
+    start = day - pd.DateOffset(years=history_years)
+    if peer_groups is None:
+        peer_groups = resolve_peer_groups(data.tags, data.prices.columns)
+    groups = peer_groups.set_index('symbol')
+    rows = []
+    for sym in data.prices.columns:
+        g = groups.loc[sym] if sym in groups.index else None
+        peers = g['peers'] if g is not None else ()
+        row = {'symbol': sym, 'as_of': day,
+               'peer_level': g['level'] if g is not None else None,
+               'peer_group': g['group'] if g is not None else None,
+               'market_cap': panels['market_cap'].at[day, sym]}
+        for m in MULTIPLES + YIELDS:
+            cur = panels[m].at[day, sym]
+            hist = panels[m][sym].loc[(panels[m].index > start) & (panels[m].index <= day)].dropna()
+            med = float(hist.median()) if len(hist) >= MIN_HISTORY_DAYS else float('nan')
+            peer_med = _peer_median(panels[m].loc[day], peers)
+            row[m] = cur
+            row[f'{m}_5y_median'] = med
+            row[f'{m}_peer_median'] = peer_med
+            if m in MULTIPLES:
+                row[f'{m}_5y_percentile'] = (float((hist <= cur).mean())
+                                             if len(hist) >= MIN_HISTORY_DAYS and pd.notna(cur)
+                                             else float('nan'))
+                row[f'{m}_vs_peers'] = cur / peer_med - 1.0
+                row[f'{m}_vs_history'] = cur / med - 1.0
+        end = panels['fundamentals_end'].at[day, sym]
+        row.update({
+            'revenue_ttm': panels['revenue'].at[day, sym],
+            'net_income_ttm': panels['net_income'].at[day, sym],
+            'fcf_ttm': panels['free_cash_flow'].at[day, sym],
+            'fcf_basis': panels['fcf_basis'].at[day, sym],
+            'fundamentals_end': end,
+            'fundamentals_age_days': (day - end).days if pd.notna(end) else np.nan,
+        })
+        rows.append(row)
+    return pd.DataFrame(rows)[MULTIPLE_COLUMNS]
+
+
+def multiple_history(data: ComparisonData, symbol: str, multiple: str = 'pe',
+                     peer_groups: Optional[pd.DataFrame] = None) -> pd.DataFrame:
+    """One stock's daily multiple beside its peer median (for charts).
+
+    Columns ``stock`` and ``peer_median`` (NaN on days with fewer than
+    ``MIN_PEER_VALUES`` peer values).
+    """
+    if multiple not in MULTIPLES + YIELDS:
+        raise ValueError(f"multiple must be one of {MULTIPLES + YIELDS}")
+    panel = multiples_panels(data)[multiple]
+    if symbol not in panel.columns:
+        raise KeyError(f"{symbol!r} has no prices in watchlist {data.list_name!r}")
+    if peer_groups is None:
+        peer_groups = resolve_peer_groups(data.tags, data.prices.columns)
+    peers = [p for p in peer_groups.set_index('symbol').loc[symbol, 'peers']
+             if p in panel.columns]
+    pm = panel[peers].median(axis=1).where(panel[peers].notna().sum(axis=1) >= MIN_PEER_VALUES)
+    return pd.DataFrame({'stock': panel[symbol], 'peer_median': pm})
