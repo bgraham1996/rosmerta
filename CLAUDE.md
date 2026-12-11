@@ -167,6 +167,15 @@ members) and peer averages always leave the stock itself out. `benchmark_returns
 beside SPY/XLV, the universe and its peers. `suspect_moves` lists implausible single-day moves
 (nothing is filtered silently). Tested in `tests/test_market_comparison.py`.
 
+The "asset" side lives in the same module: `relative_metrics(data, benchmark='universe'|'peers'|
+'SPY'|…, as_of=None)` returns one row per stock (`RELATIVE_COLUMNS`): excess return over
+1m/3m/6m/1y/3y (`window_return` is half-open `(start, as_of]` and NaN when the history doesn't
+cover the window), 1-year relative-strength percentile, and beta / annualised alpha /
+correlation / R² / volatility ratio / up-down capture from **weekly** returns over 2 years
+(NaN under 52 weeks), drawdowns vs the benchmark, plus `*_rank` cross-sectional percentiles.
+Series helpers for charts: `relative_strength`, `rolling_beta`. `as_of` defaults to the latest
+close. Tested in `tests/test_relative_metrics.py`.
+
 ### `indicators.py` — indicator registry
 
 Indicators register via the `@register("name")` decorator into `_REGISTRY`; `Indicator(name,

@@ -1,27 +1,32 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: Planned
+Status: In Progress
 Priority: 🔴
 Bucket: analysis
 Cycle: "4"
 DependsOn: Benchmark and peer-average series
-StartDate: 
+StartDate: 2026-12-11
 EndDate: 
 tags: 
 ---
 > [!info] Child of [[Price Models and Market Comparison]] (item 2). Added 2026-12-11 mid-[[Cycle 4]].
 
+> [!todo] **2026-12-11: code complete, awaiting bg's review** (branch `worktree-relative-metrics`, on top of `worktree-benchmark-peer-series`). `market_comparison.relative_metrics` + series helpers; `tests/test_relative_metrics.py` (13 tests; suite 292 passing). Smoke-run read-only on prod `core` (as of 2026-11-12) against `universe` and `peers`: 97 rows in 0.5 s each. Only stocks with under a year (2) or under three years (3) of history get NaNs. Median beta vs universe 0.90, KO beta 0.26 with down-capture 0.10, PFE −13 pts vs universe over 1y.
+> **Not yet run against SPY/XLV**: their prices aren't stored (see [[Benchmark and peer-average series]]); the code takes `benchmark='SPY'` as soon as they are.
+> **Caution when reading results:** prod outliers dominate the top and bottom of the tables. MRNA's stored price goes ×10 in the year (+178% on 2026-08-19), and CTVA has the unadjusted drop on 2026-07-17. NVDA's −133 pts vs peers is real per the stored prices (NVDA −12%; peers MU ×3.3, AMD ×2.5).
+
 # Summary
 Measure each stock's price behaviour **relative to** a chosen benchmark (index ETF, universe, or peer group), so "it's up 12%" becomes "it's up 12% while its peers are up 20%". This is the core market-vs-asset comparison on the movement side.
 
 # Development Plan
-- [ ] **Relative strength line**: price ÷ benchmark, rebased to 100 at the window start, with its slope / percentile over the window.
-- [ ] **Excess return** over 1m / 3m / 6m / 1y / 3y windows, and its percentile rank across the universe (uses the [[Goals-Oriented Stats Layer]] rank plumbing).
-- [ ] **Beta, alpha (annualised), correlation, R²** from weekly returns over a rolling 2-year window (window per D4).
-- [ ] **Volatility ratio**, **max drawdown vs benchmark drawdown**, and **up/down capture** (how much of the benchmark's up and down weeks the stock takes).
-- [ ] One `relative_metrics(prices, benchmark, as_of)` → one row per stock (like `dividend_analysis.METRIC_COLUMNS`), plus series functions for the charts.
-- [ ] Tests on synthetic series with known answers (a stock = 2× benchmark has beta 2 and zero alpha, and so on).
+- [x] **Relative strength line**: `relative_strength(stock, bench, start, end)`, at 100 at the window start; the table reports its 1-year percentile (`rs_percentile_1y`, 1.0 = at its 1-year high).
+- [x] **Excess return** over 1m / 3m / 6m / 1y / 3y windows (`window_return`, NaN when the history doesn't cover the window), plus `*_rank` percentile ranks across the watchlist. The rank helper (`percentile_rank`) was built here; [[Goals-Oriented Stats Layer]] can reuse it.
+- [x] **Beta, alpha (annualised), correlation, R²** from weekly returns over 2 years (D4), NaN under 52 weeks; `rolling_beta` for charts.
+- [x] **Volatility ratio**, **max drawdown vs benchmark drawdown**, and **up/down capture**.
+- [x] `relative_metrics(data, benchmark, as_of)` → one row per stock (`RELATIVE_COLUMNS`); the benchmark is `universe` / `peers` (stock left out) or a stored ETF.
+- [x] Tests on synthetic series with known answers: 2× benchmark → beta 2, capture 2, correlation 1; a constant daily edge → beta 1 and the expected alpha; short or stale histories → NaN.
+- [ ] Run against SPY/XLV once their prices are fetched, then bg reviews and marks Done.
 
 # Dependencies
 ##### Depends on
