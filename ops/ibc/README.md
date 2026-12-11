@@ -54,7 +54,7 @@ exit 0 = logged in, 1 = not running, 2 = running but not logged in).
    first run IBC renames `~/Applications/IB Gateway 10.51/IB Gateway 10.51.app` to
    `IB Gateway 10.51-1.app`. That's deliberate, so the Gateway can't restart itself
    outside IBC. To go back to the desktop app, rename it back.
-5. 🔐 **launchd.** `cp ops/ibc/com.rosmerta.ibgateway.plist.example
+5. ✅ **launchd** (installed 2026-12-11; loads at the next login). `cp ops/ibc/com.rosmerta.ibgateway.plist.example
    ~/Library/LaunchAgents/com.rosmerta.ibgateway.plist`, fix the paths in it
    (`/Users/bengraham/ibc` if IBC is elsewhere), then
    `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.rosmerta.ibgateway.plist`.

@@ -24,9 +24,9 @@ tags:
 >   - IBC's log shows 2FA approved, auto-restart 23:45, API port 4001, the read-only API checkbox on, incoming connections rejected, and the first Sunday cold restart at 2026-12-13 13:00.
 >   - IBC renamed the app to `IB Gateway 10.51-1.app` as expected.
 >   - The existing fetcher works unchanged: `fetch price SPY --no-db` → 14 hourly bars; fetcher connect ≈1.5 s. The first call after login logged two harmless order-sync timeouts; later connects had none.
-> - **Still needs bg:**
->   1. OK to install the launch agent. Until then IBC only runs while the terminal that started it stays open.
->   2. Decide when the Mac must be awake.
+> - **Launch agent installed 2026-12-11** (bg's OK): `~/Library/LaunchAgents/com.rosmerta.ibgateway.plist` (lint OK). It is deliberately **not loaded now**, so it starts IBC at bg's next login; loading it now would start a second Gateway and a 2FA prompt. Undo: `launchctl bootout gui/$(id -u)/com.rosmerta.ibgateway` and delete the file.
+> - **Wake:** bg chose a weekday wake at **22:30**. It needs admin (`sudo pmset repeat wake MTWRF 22:30:00`), so bg runs it; see [[Scheduled data refresh]].
+> - **Left to close this item:** after the next login, `gateway status` shows the agent-started Gateway is logged in; after Sunday 13 Dec 13:00, it shows the cold restart went through.
 > [!info] Scheduled into [[Cycle 4]] on 2026-11-18 as the prerequisite for [[Scheduled data refresh]]: the manual Gateway login is what blocks unattended jobs.
 
 > [!note] Your item — drafted from the title. Edit freely. Migrated to the new schema + Cycle 2.
@@ -37,8 +37,9 @@ Run the IB **Gateway headless** (no manual desktop login) so scheduled/automated
 # Development Plan
 - [x] Evaluate IBC for automated login and IB's 2FA / session handling. IBC can type the credentials and restart daily, but can't approve 2FA, so a live login means a weekly tap. Details in `project/design/headless-ib.md`.
 - [x] Health check for the scheduler and for verifying the setup: `rosmerta gateway status [-q]`.
-- [ ] Supervise and auto-restart: launchd template written (`ops/ibc/com.rosmerta.ibgateway.plist.example`); **bg installs it**. Containerising is deferred (design D1: native on the Mac first).
-- [ ] Credentials out of the repo: `~/ibc/config.ini`, chmod 600, **typed in by bg**; `.gitignore` guards the repo.
+- [x] Supervise and auto-restart: launch agent installed (2026-12-11); it takes effect at the next login. IBC does the daily restart and the Sunday cold restart. Containerising is deferred (design D1: native on the Mac first).
+- [x] Credentials out of the repo: `~/ibc/config.ini`, chmod 600, typed in by bg; `.gitignore` guards the repo.
+- [ ] Confirm after the next login (agent start) and after Sunday 13 Dec 13:00 (cold restart) with `rosmerta gateway status`.
 - [x] Install and configure IBC 3.24.2 in `~/ibc` (2026-12-11, with bg's permission). Credentials are left blank for bg.
 - [x] Run `~/ibc/gatewaystartmacos.sh -inline` by hand once and approve 2FA (bg, 2026-12-11).
 - [x] Confirm the existing fetchers connect unchanged to the headless endpoint: `gateway status` OK and `fetch price SPY --no-db` returned 14 bars (2026-12-11).
