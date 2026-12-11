@@ -30,31 +30,40 @@ exit 0 = logged in, 1 = not running, 2 = running but not logged in).
   (with 2FA) about once a week. So "headless" here means **one phone tap a
   week**, not zero, unless the jobs move to a paper login.
 
-## Steps (bg does the ones marked 🔐; nothing here has been run yet)
+## Steps (bg does the ones marked 🔐)
 
-1. 🔐 **Install IBC.** Download the latest macOS release zip from
-   <https://github.com/IbcAlpha/IBC/releases> and unzip it to `~/ibc` (or `/opt/ibc`).
-   Then make the scripts executable: `chmod +x ~/ibc/*.sh ~/ibc/scripts/*.sh`.
-2. **Point IBC at this Gateway.** In `~/ibc/gatewaystartmacos.sh` set:
-   `TWS_MAJOR_VRSN=1051`, `IBC_INI=~/ibc/config.ini`, `IBC_PATH=~/ibc`,
-   `TWS_PATH=~/Applications`, `LOG_PATH=~/ibc/logs`, `TRADING_MODE=live`,
-   `TWOFA_TIMEOUT_ACTION=restart`.
-3. 🔐 **Config.** Copy IBC's shipped `config.ini` to `~/ibc/config.ini`, run
-   `chmod 600 ~/ibc/config.ini`, type your IB username and password into
-   `IbLoginId` / `IbPassword` yourself, then apply every setting from
-   `config.settings.ini`. IBC's shipped file is the reference for setting
-   names; if one is missing in your version, check its comments.
-4. **Try it by hand first.** Quit the desktop Gateway, run
+1. ✅ **Install IBC** (done 2026-12-11, with bg's permission). IBC **3.24.2** came from
+   <https://github.com/IbcAlpha/IBC/releases/tag/3.24.2> (`IBCMacos-3.24.2.zip`,
+   284,543 bytes, SHA-256 `2449ef36d758ea56c6ca15fc6b6c4cbe626c8f0a95e36f6455c717ee390add93`;
+   GitHub publishes no checksum to compare against). It was unzipped to `~/ibc`, with
+   the scripts made executable.
+2. ✅ **Point IBC at this Gateway** (done). In `~/ibc/gatewaystartmacos.sh`:
+   `TWS_MAJOR_VRSN=10.51` (on macOS the version **includes the period**),
+   `TRADING_MODE=live`, `TWOFA_TIMEOUT_ACTION=restart`, `IBC_PATH=~/ibc`. The rest
+   were already right (`IBC_INI=~/ibc/config.ini`, `TWS_PATH=~/Applications`,
+   `LOG_PATH=~/ibc/logs`).
+3. **Config.** Done except the credentials. `~/ibc/config.ini` (chmod 600) has every
+   setting from `config.settings.ini`; IBC's original is kept as
+   `~/ibc/config.ini.shipped`. The shipped file came with IBKR's public demo login
+   (`edemo` / `demouser`), which has been blanked.
+   🔐 **bg:** open `~/ibc/config.ini` and type your username and password into
+   `IbLoginId=` and `IbPassword=` (lines 83 and 88). Nobody else touches these.
+4. 🔐 **Try it by hand first.** Quit the desktop Gateway, run
    `~/ibc/gatewaystartmacos.sh -inline`, approve the IBKR Mobile prompt, then
-   `rosmerta gateway status` → expect `live (1 account)`.
+   `rosmerta gateway status` → expect `live (1 account)`. **Note:** on its
+   first run IBC renames `~/Applications/IB Gateway 10.51/IB Gateway 10.51.app` to
+   `IB Gateway 10.51-1.app`. That's deliberate, so the Gateway can't restart itself
+   outside IBC. To go back to the desktop app, rename it back.
 5. 🔐 **launchd.** `cp ops/ibc/com.rosmerta.ibgateway.plist.example
    ~/Library/LaunchAgents/com.rosmerta.ibgateway.plist`, fix the paths in it
    (`/Users/bengraham/ibc` if IBC is elsewhere), then
    `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.rosmerta.ibgateway.plist`.
    Undo with `launchctl bootout gui/$(id -u)/com.rosmerta.ibgateway`.
-6. **Weekly:** approve the 2FA push when it comes (the first restart after IBKR's
-   weekly reset). `rosmerta gateway status -q` in the scheduled jobs reports
-   `DOWN ... API handshake failed` until you do.
+6. **Weekly:** approve the 2FA push on **Sunday at 13:00 UK time**
+   (`ColdRestartTime=13:00`). That's when IBC does the full re-login IBKR requires
+   each week; 13:00 is always after 01:00 US/Eastern. Every other day the 23:45
+   auto-restart needs no tap. If you miss it, `rosmerta gateway status -q` in the
+   scheduled jobs reports `DOWN ... API handshake failed` until you approve.
 
 ## Things to keep in mind
 

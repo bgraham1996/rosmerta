@@ -1,6 +1,9 @@
 # Headless IB Gateway — design
 
-Status: **proposed, awaiting bg's decisions** (2026-12-11). Board item: `Headless IB`.
+Status: **D2 decided by bg 2026-12-11: stay on the live login.** IBC 3.24.2 was
+installed to `~/ibc` the same day with bg's permission and configured, apart from the
+credentials. D1, D3 and D4 are as proposed unless bg says otherwise. Board item:
+`Headless IB`.
 Runbook and templates: `ops/ibc/`.
 
 ## Why
@@ -44,8 +47,9 @@ is always on, which is better for unattended jobs, but moving there means Docker
 with `Move PostgreSQL Local`. Revisit if the Mac being asleep turns out to be the
 weak point.
 
-**D2 — Live or paper login.** *Proposed: stay on the live login, with a
-read-only API.* It's what works today and what the fetchers use. The cost is the
+**D2 — Live or paper login.** ✅ *Decided: stay on the live login, with a
+read-only API. The weekly full login is pinned to Sunday 13:00 UK time
+(`ColdRestartTime`).* It's what works today and what the fetchers use. The cost is the
 weekly 2FA tap. The alternative is a paper login with market data shared from the live
 account: no taps, but bg has to check that the paper user's data is real-time and
 covers the same symbols.
@@ -63,10 +67,8 @@ never spams 2FA prompts).
 
 ## Questions for bg
 
-1. Keep the **live** login (weekly 2FA tap), or set up a **paper** login with
-   shared market data (no taps)?
-2. OK to install **IBC** from its GitHub releases into `~/ibc`? This is a download,
-   so bg does it or approves it.
+1. ~~Live or paper?~~ **Live** (bg, 2026-12-11).
+2. ~~Install IBC?~~ **Approved and done**: 3.24.2 in `~/ibc`.
 3. Credentials in **`~/ibc/config.ini`** (proposed), or the Keychain, or keep logging
    in by hand?
 4. When should the Mac be **awake** for the scheduled refresh (e.g. a `pmset` wake on
