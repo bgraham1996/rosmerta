@@ -28,12 +28,14 @@ tags:
 >   - Trades: one Flex attempt, 0 new, 39 already stored.
 >   - Staleness: **`core` still stale because of one ticker**, **TECH**. IB now answers `Error 200: No security definition` for it (most likely a ticker change, acquisition or delisting after 2026-11-12). Needs bg: update the symbol or retire it from `core`.
 >   - A small bug was found and fixed: a trades success in the current run now counts as fresh.
+> - **2026-12-13:**
+>   - bg retired **TECH from `core`**, applied with `db/db_scripts/retire_tech_from_core.sql`. One row removed; the restore statement is in the script. TECH keeps its price history and its `dividends` membership.
+>   - `core` now has 96 members, and `refresh status` reports everything fresh: `core` and `benchmarks` to 2026-12-10, trades refreshed 2026-12-11.
+>   - bg chose to merge the branches to `main` locally.
 > - **To finish:**
->   1. Merge the branches to `main` (the agent runs the main checkout).
->   2. bg runs `sudo pmset repeat wake MTWRF 22:30:00`. `pmset -g sched` was still empty at 13:20.
->   3. bg OKs installing the refresh agent.
->   4. Resolve TECH.
->   5. After a week of clean runs, add weekly fundamentals and daily futures.
+>   1. bg runs `sudo pmset repeat wake MTWRF 22:30:00`. `pmset -g sched` was still empty on 2026-12-13.
+>   2. bg OKs installing the refresh agent (now that `main` has the code).
+>   3. After a week of clean runs, add weekly fundamentals and daily futures.
 
 # Summary
 Every data refresh is a manual command today, and nothing is scheduled: no cron job and no launchd agent. Before [[Cycle 3]], prod prices stopped at 2026-07-17 and trades at 2026-07-24, and nothing noticed for four months. Run the refreshes on a timer and flag any that didn't happen.

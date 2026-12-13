@@ -39,7 +39,8 @@ Run the IB **Gateway headless** (no manual desktop login) so scheduled/automated
 - [x] Health check for the scheduler and for verifying the setup: `rosmerta gateway status [-q]`.
 - [x] Supervise and auto-restart: launch agent installed (2026-12-11); it takes effect at the next login. IBC does the daily restart and the Sunday cold restart. Containerising is deferred (design D1: native on the Mac first).
 - [x] Credentials out of the repo: `~/ibc/config.ini`, chmod 600, typed in by bg; `.gitignore` guards the repo.
-- [ ] Confirm after the next login (agent start) and after Sunday 13 Dec 13:00 (cold restart) with `rosmerta gateway status`.
+- [x] Confirm the Sunday cold restart: IBC's log shows it closed and reloaded the Gateway at 2026-12-13 13:00 (bg approved 2FA), plus the 23:45 auto-restart. `gateway status` on 2026-12-13 at 23:46 was OK (live). The next cold restart is 2026-12-20 13:00.
+- [ ] Confirm the launch agent after bg's next login (IBC is still the terminal-started instance).
 - [x] Install and configure IBC 3.24.2 in `~/ibc` (2026-12-11, with bg's permission). Credentials are left blank for bg.
 - [x] Run `~/ibc/gatewaystartmacos.sh -inline` by hand once and approve 2FA (bg, 2026-12-11).
 - [x] Confirm the existing fetchers connect unchanged to the headless endpoint: `gateway status` OK and `fetch price SPY --no-db` returned 14 bars (2026-12-11).
