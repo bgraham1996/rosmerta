@@ -253,6 +253,24 @@ class Asset:
         self._stats_cache = None
         return True
 
+    def get_daily_closes(self):
+        """Last close of each UTC day from the price cache (any intraday or
+        daily timeframe). Requires ``get_prices`` first."""
+        if self._prices_cache is None:
+            raise ValueError(f"No price data for {self.asset_id}")
+        if self.timeframe in ('weekly', 'monthly'):
+            raise ValueError(f"Daily closes need a daily or finer timeframe, not {self.timeframe!r}")
+        from price_stats import daily_closes_from_bars
+        return daily_closes_from_bars(self._prices_cache)
+
+    def get_price_stats(self, as_of=None):
+        """Goals-oriented price stats (``price_stats.STAT_COLUMNS``) as a dict:
+        52-week range, YTD, typical weekly/monthly moves, volatility,
+        drawdowns, 20-day move distribution and trend. Not cached: it is
+        cheap and depends on ``as_of``. Requires ``get_prices`` first."""
+        from price_stats import stock_stats
+        return stock_stats(self.get_daily_closes(), as_of=as_of, symbol=self.ticker)
+
     def get_dividends(self, conn):
         """Load (and cache) dividend rows whose ex-date falls in the window."""
         if self._dividends_cache is None:
@@ -515,6 +533,22 @@ class Market:
             stats['std'] = values.std(axis=1)
             self._market_stats[agg_option] = stats
         return self._market_stats[agg_option]
+
+    def get_stats_table(self, as_of=None):
+        """One row of goals-oriented price stats per asset, with
+        cross-sectional percentile ranks (``price_stats.stats_table``), and the
+        watchlist breadth summary as ``table.attrs['breadth']``.
+
+        Uses each asset's price cache (call ``populate_assets`` first); assets
+        with no bars get an all-NaN row."""
+        import pandas as pd
+        from price_stats import breadth, stats_table
+        closes = {sym: asset.get_daily_closes() for sym, asset in self.assets.items()
+                  if asset is not None and asset._prices_cache is not None}
+        panel = pd.DataFrame(closes)
+        table = stats_table(panel, as_of=as_of)
+        table.attrs['breadth'] = breadth(table)
+        return table
 
     def add_indicators(self, conn, indicator, source='close'):
         """Apply an indicator to every asset in the market.

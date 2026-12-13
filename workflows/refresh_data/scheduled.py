@@ -1,0 +1,336 @@
+"""Scheduled data refresh: one unattended run, logged, with a staleness check.
+
+Run by launchd on weekdays after the US close (``ops/launchd/``), or by hand as
+``rosmerta refresh run``. One run does, in order:
+
+1. **Gateway pre-flight**: ``price_retrival.gateway.gateway_status``. If the
+   Gateway isn't up and logged in (e.g. the weekly 2FA tap is overdue), the
+   price step is **skipped**, not retried.
+2. **Prices**: ``update_core.main`` for each watchlist (``core`` and
+   ``benchmarks`` by default), incremental from each ticker's last bar.
+3. **Trades**: **one** Flex attempt (no Gateway needed). Never loop: repeated
+   SendRequests caused the 2026-11-12 lockout. ``IBTradesFetcher`` already
+   waits out IB's soft throttle a couple of times internally; if it still
+   fails, the next scheduled run tries again.
+4. **Staleness**: the age of the newest data, judged against thresholds, so a
+   missed run is visible in the log and in ``rosmerta refresh status``.
+
+Every run appends one JSON line to ``RUN_LOG`` (default
+``~/Library/Logs/rosmerta/refresh.jsonl``) and prints a readable summary
+(launchd sends stdout to ``refresh.out.log`` next to it). The exit code is 0
+when every step that ran succeeded and nothing is stale, else 1.
+
+The steps are injectable (``run(..., steps=...)``) so the orchestration is
+unit-tested without IB, Flex or the DB.
+"""
+from __future__ import annotations
+
+import json
+import os
+import time
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
+from typing import Callable, Optional
+
+import numpy as np
+
+#: Watchlists refreshed by default.
+DEFAULT_LISTS = ('core', 'benchmarks')
+#: Run log (JSON lines). Override with the ROSMERTA_LOG_DIR environment variable.
+LOG_DIR = Path(os.environ.get('ROSMERTA_LOG_DIR', Path.home() / 'Library' / 'Logs' / 'rosmerta'))
+RUN_LOG = LOG_DIR / 'refresh.jsonl'
+
+#: Staleness thresholds. Prices: business days since a list's *oldest* last bar
+#: (so one ticker stuck behind is caught). Fundamentals: calendar days since the
+#: last successful EDGAR fetch (informational until a weekly fundamentals job
+#: is scheduled). Trades: calendar days since the last successful trades step
+#: in the run log (the newest trade itself depends on bg trading, so it is
+#: only reported, never judged).
+PRICE_MAX_BUSINESS_DAYS = 2
+FUNDAMENTALS_MAX_DAYS = 45
+TRADES_REFRESH_MAX_DAYS = 4
+
+OK, SKIPPED, ERROR = 'ok', 'skipped', 'error'
+
+
+@dataclass
+class StepResult:
+    name: str
+    status: str
+    detail: str = ''
+    counts: dict = field(default_factory=dict)
+    seconds: float = 0.0
+
+
+# ============================================================
+# Staleness (pure evaluation + a read-only loader)
+# ============================================================
+def business_days_between(earlier: date, later: date) -> int:
+    """Weekdays after ``earlier`` up to and including ``later`` (0 if same day)."""
+    if earlier >= later:
+        return 0
+    day = timedelta(days=1)
+    return int(np.busday_count(earlier + day, later + day))
+
+
+def evaluate_staleness(facts: dict, today: date,
+                       price_max_bdays: int = PRICE_MAX_BUSINESS_DAYS,
+                       fundamentals_max_days: int = FUNDAMENTALS_MAX_DAYS,
+                       trades_max_days: int = TRADES_REFRESH_MAX_DAYS) -> dict:
+    """Judge freshness from ``facts`` (see ``load_staleness_facts``).
+
+    Returns ``{'checks': [{name, value, age, limit, stale, note}], 'stale': bool}``.
+    The prices age counts weekdays only, so a Monday run isn't stale because of the
+    weekend. US holidays aren't known here, so the day after one can read one day
+    old.
+    """
+    checks = []
+    for lst, info in sorted(facts.get('prices', {}).items()):
+        oldest, newest, n, behind = (info.get('oldest_last_bar'), info.get('newest_last_bar'),
+                                     info.get('tickers', 0), info.get('tickers_behind', 0))
+        if oldest is None:
+            checks.append({'name': f'prices:{lst}', 'value': None, 'age': None,
+                           'limit': price_max_bdays, 'stale': True, 'note': 'no bars stored'})
+            continue
+        age = business_days_between(oldest.date(), today)
+        note = f'{n} tickers; newest {newest:%Y-%m-%d}'
+        if behind:
+            note += f'; {behind} behind the newest'
+        checks.append({'name': f'prices:{lst}', 'value': f'{oldest:%Y-%m-%d}', 'age': age,
+                       'limit': price_max_bdays, 'stale': age > price_max_bdays,
+                       'note': note})
+    f = facts.get('fundamentals_last_success')
+    if f is not None:
+        age = (today - f.date()).days
+        checks.append({'name': 'fundamentals', 'value': f'{f:%Y-%m-%d}', 'age': age,
+                       'limit': fundamentals_max_days, 'stale': age > fundamentals_max_days,
+                       'note': 'last successful EDGAR fetch (no scheduled job yet)'})
+    t = facts.get('trades_last_refresh')
+    newest_trade = facts.get('newest_trade')
+    trade_note = f'newest trade {newest_trade:%Y-%m-%d}' if newest_trade else 'no trades stored'
+    if t is not None:
+        age = (today - t.date()).days
+        checks.append({'name': 'trades', 'value': f'{t:%Y-%m-%d}', 'age': age,
+                       'limit': trades_max_days, 'stale': age > trades_max_days,
+                       'note': f'last successful trades step; {trade_note}'})
+    else:
+        checks.append({'name': 'trades', 'value': None, 'age': None, 'limit': trades_max_days,
+                       'stale': False, 'note': f'no scheduled trades run logged yet; {trade_note}'})
+    return {'checks': checks, 'stale': any(c['stale'] for c in checks)}
+
+
+_LAST_BARS_SQL = """
+SELECT wm.list_name, COUNT(*), MIN(x.last_bar), MAX(x.last_bar),
+       COUNT(*) FILTER (WHERE x.last_bar < (SELECT MAX(p2.timestamp) FROM price_bars p2
+                                            JOIN watchlist_members w2 ON w2.stock_id = p2.stock_id
+                                            WHERE w2.list_name = wm.list_name
+                                              AND p2.bar_size = '1 hour')
+                                      - INTERVAL '1 day')
+FROM (SELECT stock_id, MAX(timestamp) AS last_bar
+      FROM price_bars WHERE bar_size = '1 hour' GROUP BY stock_id) x
+JOIN watchlist_members wm ON wm.stock_id = x.stock_id
+JOIN stocks s ON s.stock_id = x.stock_id AND s.is_active
+WHERE wm.list_name = ANY(%s)
+GROUP BY wm.list_name
+"""
+
+
+def load_staleness_facts(conn, lists=DEFAULT_LISTS, run_log: Path = None) -> dict:
+    """Read-only facts for ``evaluate_staleness`` from the DB and the run log."""
+    facts = {'prices': {}}
+    with conn.cursor() as cur:
+        cur.execute(_LAST_BARS_SQL, (list(lists),))
+        for lst, n, oldest, newest, behind in cur.fetchall():
+            facts['prices'][lst] = {'tickers': n, 'oldest_last_bar': oldest,
+                                    'newest_last_bar': newest, 'tickers_behind': behind}
+        cur.execute("SELECT MAX(fetched_at) FROM fetch_log "
+                    "WHERE data_type = 'fundamentals' AND status = 'success'")
+        facts['fundamentals_last_success'] = cur.fetchone()[0]
+        cur.execute("SELECT MAX(trade_datetime) FROM trade")
+        facts['newest_trade'] = cur.fetchone()[0]
+    for lst in lists:
+        facts['prices'].setdefault(lst, {'tickers': 0, 'oldest_last_bar': None})
+    facts['trades_last_refresh'] = last_step_success(run_log or RUN_LOG, 'trades')
+    return facts
+
+
+# ============================================================
+# Run log
+# ============================================================
+def append_run(record: dict, path: Path = None) -> Path:
+    path = Path(path or RUN_LOG)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('a') as fh:
+        fh.write(json.dumps(record, default=str) + '\n')
+    return path
+
+
+def read_runs(path: Path = None, limit: Optional[int] = None) -> list[dict]:
+    """Runs from the log, oldest first; malformed lines are skipped."""
+    path = Path(path or RUN_LOG)
+    if not path.exists():
+        return []
+    runs = []
+    for line in path.read_text().splitlines():
+        try:
+            runs.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return runs[-limit:] if limit else runs
+
+
+def last_step_success(path: Path, step: str) -> Optional[datetime]:
+    """When ``step`` last finished ``ok`` according to the run log."""
+    for run in reversed(read_runs(path)):
+        for s in run.get('steps', []):
+            if s.get('name') == step and s.get('status') == OK:
+                return datetime.fromisoformat(run['finished'])
+    return None
+
+
+# ============================================================
+# Steps (real implementations; tests pass stand-ins)
+# ============================================================
+def step_gateway(host='127.0.0.1', port=4001) -> StepResult:
+    from price_retrival.gateway import gateway_status, summary_line
+    s = gateway_status(host, port)
+    return StepResult('gateway', OK if s['ok'] else ERROR, summary_line(s),
+                      {'account_type': s['account_type'], 'clock_skew_s': s['clock_skew_s']})
+
+
+def step_prices(lists=DEFAULT_LISTS) -> StepResult:
+    from workflows.refresh_data import update_core
+    counts = {'tickers': 0, 'success': 0, 'empty': 0, 'error': 0, 'bars': 0}
+    failed = []
+    for lst in lists:
+        for r in update_core.main(stock_list=lst):
+            counts['tickers'] += 1
+            counts[r.status] = counts.get(r.status, 0) + 1
+            counts['bars'] += r.records or 0
+            if r.status == 'error':
+                failed.append(f'{r.symbol}: {r.error}')
+    status = ERROR if counts['error'] else OK
+    detail = f"{counts['bars']} bars across {counts['tickers']} tickers ({', '.join(lists)})"
+    if failed:
+        detail += '; errors: ' + '; '.join(failed[:5]) + (' …' if len(failed) > 5 else '')
+    return StepResult('prices', status, detail, counts)
+
+
+def step_trades() -> StepResult:
+    """One Flex attempt. Never retried here."""
+    from dotenv import load_dotenv
+    load_dotenv()
+    from db_config import get_db_config
+    from price_retrival.trades_api import IBTradesFetcher
+    token, query = os.getenv('IB_FLEX_TOKEN'), os.getenv('IB_FLEX_TRADES_QUERY_ID')
+    if not token or not query:
+        return StepResult('trades', ERROR, 'IB_FLEX_TOKEN / IB_FLEX_TRADES_QUERY_ID not set')
+    with IBTradesFetcher(token=token, query_id=query, db_config=get_db_config()) as f:
+        df, summary = f.get_trades(save_to_db=True)
+    if df is None:
+        return StepResult('trades', ERROR, 'Flex download failed (see log above); '
+                          'the next scheduled run will try once more')
+    if summary is None:
+        return StepResult('trades', ERROR, f'{len(df)} rows downloaded but the DB save '
+                          'failed and was rolled back')
+    return StepResult('trades', OK, f"{summary['inserted']} new, "
+                      f"{summary['skipped_duplicate']} already stored", dict(summary))
+
+
+def step_staleness(lists=DEFAULT_LISTS, today: Optional[date] = None) -> tuple[StepResult, dict]:
+    import psycopg2
+    from db_config import get_db_config
+    conn = psycopg2.connect(**get_db_config(), connect_timeout=10)
+    try:
+        conn.set_session(readonly=True)
+        facts = load_staleness_facts(conn, lists)
+    finally:
+        conn.close()
+    report = evaluate_staleness(facts, today or date.today())
+    stale = [c['name'] for c in report['checks'] if c['stale']]
+    return (StepResult('staleness', ERROR if stale else OK,
+                       'stale: ' + ', '.join(stale) if stale else 'all fresh'), report)
+
+
+# ============================================================
+# Orchestration
+# ============================================================
+def credit_trades_refresh(report: dict, when: datetime) -> dict:
+    """Mark the trades check fresh as of ``when`` (this run's trades step
+    succeeded, but the run log is only written after the staleness check)."""
+    checks = []
+    for c in report['checks']:
+        if c['name'] == 'trades':
+            note = c['note'].split('; ', 1)[-1] if '; ' in c['note'] else c['note']
+            c = {**c, 'value': f'{when:%Y-%m-%d}', 'age': 0, 'stale': False,
+                 'note': f'trades step succeeded in this run; {note}'}
+        checks.append(c)
+    return {'checks': checks, 'stale': any(c['stale'] for c in checks)}
+def _timed(fn: Callable, *args, **kwargs):
+    t = time.monotonic()
+    try:
+        out = fn(*args, **kwargs)
+    except Exception as exc:  # noqa: BLE001 - a scheduled run logs and carries on
+        name = getattr(fn, 'step_name', fn.__name__.replace('step_', ''))
+        out = StepResult(name, ERROR, f'{type(exc).__name__}: {exc}')
+    res, extra = (out if isinstance(out, tuple) else (out, None))
+    res.seconds = round(time.monotonic() - t, 1)
+    return res, extra
+
+
+def run(lists=DEFAULT_LISTS, prices: bool = True, trades: bool = True,
+        steps: Optional[dict] = None, log_path: Optional[Path] = None,
+        now: Optional[Callable[[], datetime]] = None) -> dict:
+    """One scheduled refresh. Returns the run record (also appended to the log).
+
+    ``steps`` overrides any of ``gateway``, ``prices``, ``trades``,
+    ``staleness`` (callables matching ``step_*``), for tests.
+    """
+    steps = {'gateway': step_gateway, 'prices': step_prices, 'trades': step_trades,
+             'staleness': step_staleness, **(steps or {})}
+    now = now or (lambda: datetime.now(timezone.utc))
+    record = {'started': now().isoformat(), 'lists': list(lists), 'steps': []}
+
+    if prices:
+        gw, _ = _timed(steps['gateway'])
+        record['steps'].append(vars(gw))
+        if gw.status == OK:
+            res, _ = _timed(steps['prices'], lists)
+        else:
+            res = StepResult('prices', SKIPPED, f'Gateway not ready: {gw.detail}')
+        record['steps'].append(vars(res))
+    if trades:
+        res, _ = _timed(steps['trades'])
+        record['steps'].append(vars(res))
+    res, report = _timed(steps['staleness'], lists)
+    finished = now()
+    trades_step = next((s for s in record['steps'] if s['name'] == 'trades'), None)
+    if report and trades_step and trades_step['status'] == OK:
+        # The run log doesn't hold this run yet, so credit its trades step here.
+        report = credit_trades_refresh(report, finished)
+        stale = [c['name'] for c in report['checks'] if c['stale']]
+        res.status = ERROR if stale else OK
+        res.detail = 'stale: ' + ', '.join(stale) if stale else 'all fresh'
+    record['steps'].append(vars(res))
+    record['staleness'] = report
+    record['finished'] = finished.isoformat()
+    record['ok'] = all(s['status'] in (OK,) for s in record['steps'])
+    record['exit_code'] = 0 if record['ok'] else 1
+    append_run(record, log_path)
+    return record
+
+
+def format_run(record: dict) -> str:
+    """Readable multi-line summary of a run record."""
+    lines = [f"Refresh {record['started'][:19]} → {record['finished'][11:19]} UTC "
+             f"({', '.join(record['lists'])}): {'OK' if record['ok'] else 'PROBLEMS'}"]
+    for s in record['steps']:
+        mark = {OK: '✓', SKIPPED: '–', ERROR: '✗'}.get(s['status'], '?')
+        lines.append(f"  {mark} {s['name']:<10} {s['detail']} ({s['seconds']}s)")
+    for c in (record.get('staleness') or {}).get('checks', []):
+        flag = 'STALE' if c['stale'] else 'fresh'
+        age = '—' if c['age'] is None else c['age']
+        lines.append(f"    {flag:<5} {c['name']:<16} {c['value'] or '—'} (age {age}, "
+                     f"limit {c['limit']}) {c['note']}")
+    return '\n'.join(lines)

@@ -1,0 +1,187 @@
+"""Scheduled data refresh orchestration (``workflows.refresh_data.scheduled``).
+
+No IB, Flex or DB: every step is a stand-in, and the run log goes to tmp_path.
+"""
+from datetime import date, datetime, timezone
+
+import pytest
+
+from workflows.refresh_data import scheduled as sr
+
+
+def _ts(s):
+    return datetime.fromisoformat(s).replace(tzinfo=timezone.utc)
+
+
+# ------------------------------------------------------------- staleness
+def test_business_days_between_skips_weekends():
+    fri, mon, tue = date(2026, 12, 4), date(2026, 12, 7), date(2026, 12, 8)
+    assert sr.business_days_between(fri, mon) == 1
+    assert sr.business_days_between(fri, tue) == 2
+    assert sr.business_days_between(mon, mon) == 0
+    assert sr.business_days_between(tue, mon) == 0
+
+
+def _facts(**over):
+    f = {'prices': {'core': {'tickers': 97, 'oldest_last_bar': _ts('2026-12-10 21:00'),
+                             'newest_last_bar': _ts('2026-12-10 21:00'), 'tickers_behind': 0}},
+         'fundamentals_last_success': _ts('2026-11-17 22:46'),
+         'newest_trade': _ts('2026-11-04 20:25'),
+         'trades_last_refresh': _ts('2026-12-10 22:40')}
+    f.update(over)
+    return f
+
+
+def test_fresh_data():
+    r = sr.evaluate_staleness(_facts(), date(2026, 12, 11))
+    assert not r['stale']
+    names = {c['name']: c for c in r['checks']}
+    assert names['prices:core']['age'] == 1 and 'newest trade 2026-11-04' in names['trades']['note']
+
+
+def test_prices_stale_after_two_missed_weekdays_but_not_over_a_weekend():
+    f = _facts()
+    f['prices']['core']['oldest_last_bar'] = _ts('2026-12-04 21:00')       # Friday
+    assert not sr.evaluate_staleness(f, date(2026, 12, 7))['stale']        # Monday
+    assert sr.evaluate_staleness(f, date(2026, 12, 9))['stale']            # Wednesday
+
+
+def test_one_ticker_behind_counts_and_missing_list_is_stale():
+    f = _facts()
+    f['prices']['core'].update(oldest_last_bar=_ts('2026-11-12 17:00'), tickers_behind=1)
+    f['prices']['benchmarks'] = {'tickers': 0, 'oldest_last_bar': None}
+    r = sr.evaluate_staleness(f, date(2026, 12, 11))
+    by = {c['name']: c for c in r['checks']}
+    assert by['prices:core']['stale'] and '1 behind' in by['prices:core']['note']
+    assert by['prices:benchmarks']['stale'] and by['prices:benchmarks']['note'] == 'no bars stored'
+
+
+def test_trades_and_fundamentals_thresholds():
+    r = sr.evaluate_staleness(_facts(trades_last_refresh=_ts('2026-12-01 22:40'),
+                                     fundamentals_last_success=_ts('2026-10-01 00:00')),
+                              date(2026, 12, 11))
+    by = {c['name']: c for c in r['checks']}
+    assert by['trades']['stale'] and by['fundamentals']['stale']
+    never = sr.evaluate_staleness(_facts(trades_last_refresh=None), date(2026, 12, 11))
+    assert not {c['name']: c for c in never['checks']}['trades']['stale']
+
+
+class _Cur:
+    def __init__(self):
+        self.q = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def execute(self, sql, params=None):
+        self.q.append(sql)
+
+    def fetchall(self):
+        return [('core', 97, _ts('2026-11-12 17:00'), _ts('2026-11-12 17:00'), 0)]
+
+    def fetchone(self):
+        return (_ts('2026-11-17 22:46'),) if 'fetch_log' in self.q[-1] else (_ts('2026-11-04'),)
+
+
+class _Conn:
+    def cursor(self):
+        return _Cur()
+
+
+def test_load_staleness_facts(tmp_path):
+    f = sr.load_staleness_facts(_Conn(), ('core', 'benchmarks'), run_log=tmp_path / 'none.jsonl')
+    assert f['prices']['core']['tickers'] == 97
+    assert f['prices']['benchmarks']['oldest_last_bar'] is None
+    assert f['fundamentals_last_success'].day == 17 and f['newest_trade'].day == 4
+    assert f['trades_last_refresh'] is None
+
+
+# ---------------------------------------------------------- orchestration
+def _steps(gateway_ok=True, prices_raises=False, calls=None):
+    calls = calls if calls is not None else []
+
+    def gateway():
+        calls.append('gateway')
+        return sr.StepResult('gateway', sr.OK if gateway_ok else sr.ERROR,
+                             'OK' if gateway_ok else 'DOWN: waiting for 2FA')
+
+    def prices(lists):
+        calls.append(('prices', tuple(lists)))
+        if prices_raises:
+            raise RuntimeError('IB pacing violation')
+        return sr.StepResult('prices', sr.OK, '10 bars', {'bars': 10})
+
+    def trades():
+        calls.append('trades')
+        return sr.StepResult('trades', sr.OK, '0 new')
+
+    def staleness(lists):
+        calls.append('staleness')
+        return sr.StepResult('staleness', sr.OK, 'all fresh'), {'checks': [], 'stale': False}
+
+    return {'gateway': gateway, 'prices': prices, 'trades': trades, 'staleness': staleness}
+
+
+def test_run_all_ok_logs_one_line(tmp_path):
+    calls, log = [], tmp_path / 'refresh.jsonl'
+    rec = sr.run(lists=('core',), steps=_steps(calls=calls), log_path=log)
+    assert rec['ok'] and rec['exit_code'] == 0
+    assert calls == ['gateway', ('prices', ('core',)), 'trades', 'staleness']
+    assert [s['name'] for s in sr.read_runs(log)[0]['steps']] == \
+        ['gateway', 'prices', 'trades', 'staleness']
+    assert 'OK' in sr.format_run(rec).splitlines()[0]
+
+
+def test_gateway_down_skips_prices_but_trades_still_run_once(tmp_path):
+    calls = []
+    rec = sr.run(steps=_steps(gateway_ok=False, calls=calls), log_path=tmp_path / 'r.jsonl')
+    by = {s['name']: s for s in rec['steps']}
+    assert by['prices']['status'] == sr.SKIPPED and '2FA' in by['prices']['detail']
+    assert calls.count('trades') == 1 and not any(isinstance(c, tuple) for c in calls)
+    assert rec['exit_code'] == 1
+
+
+def test_a_failing_step_is_recorded_and_the_run_carries_on(tmp_path):
+    rec = sr.run(steps=_steps(prices_raises=True), log_path=tmp_path / 'r.jsonl')
+    by = {s['name']: s for s in rec['steps']}
+    assert by['prices']['status'] == sr.ERROR and 'IB pacing violation' in by['prices']['detail']
+    assert by['trades']['status'] == sr.OK and by['staleness']['status'] == sr.OK
+    assert rec['exit_code'] == 1
+
+
+def test_this_runs_trades_success_counts_as_fresh(tmp_path):
+    steps = _steps()
+    stale_trades = {'checks': [{'name': 'trades', 'value': None, 'age': None, 'limit': 4,
+                                'stale': True, 'note': 'old; newest trade 2026-11-04'}],
+                    'stale': True}
+    steps['staleness'] = lambda lists: (sr.StepResult('staleness', sr.ERROR, 'stale: trades'),
+                                        stale_trades)
+    rec = sr.run(steps=steps, log_path=tmp_path / 'r.jsonl',
+                 now=lambda: _ts('2026-12-11 13:34'))
+    check = rec['staleness']['checks'][0]
+    assert not check['stale'] and check['value'] == '2026-12-11' and check['age'] == 0
+    assert 'newest trade 2026-11-04' in check['note']
+    assert rec['steps'][-1]['status'] == sr.OK and rec['exit_code'] == 0
+
+
+def test_flags_skip_steps(tmp_path):
+    calls = []
+    sr.run(prices=False, trades=False, steps=_steps(calls=calls), log_path=tmp_path / 'r.jsonl')
+    assert calls == ['staleness']
+
+
+def test_run_log_round_trip_and_last_trades_success(tmp_path):
+    log = tmp_path / 'r.jsonl'
+    clock = iter([_ts('2026-12-08 22:35'), _ts('2026-12-08 22:45'),
+                  _ts('2026-12-09 22:35'), _ts('2026-12-09 22:45')])
+    sr.run(steps=_steps(), log_path=log, now=lambda: next(clock))
+    bad = _steps()
+    bad['trades'] = lambda: sr.StepResult('trades', sr.ERROR, 'Flex throttled')
+    sr.run(steps=bad, log_path=log, now=lambda: next(clock))
+    log.write_text(log.read_text() + 'not json\n')
+    assert len(sr.read_runs(log)) == 2 and len(sr.read_runs(log, limit=1)) == 1
+    assert sr.last_step_success(log, 'trades') == _ts('2026-12-08 22:45')
+    assert sr.last_step_success(tmp_path / 'missing.jsonl', 'trades') is None

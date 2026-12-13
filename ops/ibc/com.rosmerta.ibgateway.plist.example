@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  launchd agent: start IB Gateway through IBC when bg logs in.
+
+  Template only: nothing installs it automatically. See ops/ibc/README.md
+  step 5. Copy to ~/Library/LaunchAgents/com.rosmerta.ibgateway.plist, check
+  the paths, then:
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.rosmerta.ibgateway.plist
+  Undo:
+    launchctl bootout gui/$(id -u)/com.rosmerta.ibgateway
+
+  KeepAlive only on an unsuccessful exit (a crash), throttled to 10 minutes:
+  every full login sends a 2FA push, so the Gateway must never be restarted in
+  a tight loop. IBC handles the daily restart itself (AutoRestartTime).
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.rosmerta.ibgateway</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/bengraham/ibc/gatewaystartmacos.sh</string>
+        <string>-inline</string>
+    </array>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+    <key>ThrottleInterval</key>
+    <integer>600</integer>
+
+    <key>StandardOutPath</key>
+    <string>/Users/bengraham/ibc/logs/launchd.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/bengraham/ibc/logs/launchd.err.log</string>
+</dict>
+</plist>

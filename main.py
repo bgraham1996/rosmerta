@@ -428,6 +428,110 @@ def portfolio():
     )
 
 
+# ─── Gateway command group ──────────────────────────────────
+@cli.group()
+def gateway():
+    """IB Gateway checks (headless setup: see ops/ibc/README.md)."""
+    pass
+
+
+@gateway.command('status')
+@click.option('--host', default='127.0.0.1', help='Gateway host (default: 127.0.0.1)')
+@click.option('--port', default=4001, type=int, help='Gateway API port (default: 4001)')
+@click.option('--quiet', '-q', is_flag=True,
+              help='Print one line (for schedulers and logs)')
+def gateway_status_cmd(host, port, quiet):
+    """Is the Gateway running and logged in?
+
+    Exit code 0 = up and logged in, 1 = nothing listening, 2 = listening but
+    the API isn't ready (logged out, or waiting at a login / 2FA prompt).
+    Account ids are never shown, only whether they are paper or live.
+    """
+    import sys
+    from price_retrival.gateway import exit_code, gateway_status, summary_line
+
+    status = gateway_status(host, port)
+    if quiet:
+        click.echo(summary_line(status))
+        sys.exit(exit_code(status))
+
+    table = Table(title=f"IB Gateway {host}:{port}", show_header=False)
+    table.add_column("Check", style="bold")
+    table.add_column("Result")
+    ok, bad = "[green]✓[/green]", "[red]✗[/red]"
+    table.add_row("Port open", ok if status['port_open'] else bad)
+    table.add_row("API session", ok if status['api_ok'] else bad)
+    if status['api_ok']:
+        table.add_row("Login", f"{status['account_type']} "
+                               f"({status['accounts']} account{'s' if status['accounts'] != 1 else ''})")
+        table.add_row("Server version", str(status['server_version']))
+        if status['server_time'] is not None:
+            table.add_row("Server time (UTC)", f"{status['server_time']:%Y-%m-%d %H:%M:%S}")
+            table.add_row("Clock skew", f"{status['clock_skew_s']} s")
+        table.add_row("Connect time", f"{status['latency_ms']} ms")
+    if status['error']:
+        table.add_row("Problem", f"[yellow]{status['error']}[/yellow]")
+    console.print(table)
+    sys.exit(exit_code(status))
+
+
+# ─── Refresh command group ──────────────────────────────────
+@cli.group()
+def refresh():
+    """Scheduled data refresh (run by launchd; see ops/launchd/)."""
+    pass
+
+
+@refresh.command('run')
+@click.option('--lists', default='core,benchmarks',
+              help='Comma-separated watchlists to refresh prices for (default: core,benchmarks)')
+@click.option('--no-prices', is_flag=True, help='Skip the Gateway check and price refresh')
+@click.option('--no-trades', is_flag=True, help='Skip the single Flex trades attempt')
+def refresh_run(lists, no_prices, no_trades):
+    """One refresh: Gateway check → prices → one trades attempt → staleness.
+
+    Appends a JSON line to ~/Library/Logs/rosmerta/refresh.jsonl and exits 0
+    only if every step that ran succeeded and nothing is stale. The Flex
+    trades step is attempted exactly once (no retry loop).
+    """
+    import sys
+    from workflows.refresh_data.scheduled import format_run, run
+
+    names = tuple(x.strip() for x in lists.split(',') if x.strip())
+    record = run(lists=names, prices=not no_prices, trades=not no_trades)
+    click.echo(format_run(record))
+    sys.exit(record['exit_code'])
+
+
+@refresh.command('status')
+@click.option('--lists', default='core,benchmarks', help='Watchlists to check')
+@click.option('--runs', default=5, type=int, help='How many recent runs to list')
+def refresh_status(lists, runs):
+    """Staleness now, and the most recent scheduled runs (read-only)."""
+    import sys
+    from datetime import date
+    from workflows.refresh_data.scheduled import RUN_LOG, read_runs, step_staleness
+
+    names = tuple(x.strip() for x in lists.split(',') if x.strip())
+    res, report = step_staleness(names, date.today())
+    table = Table(title="Data freshness")
+    for col in ("Check", "Latest", "Age", "Limit", "", "Note"):
+        table.add_column(col)
+    for c in report['checks']:
+        table.add_row(c['name'], c['value'] or '—', '—' if c['age'] is None else str(c['age']),
+                      str(c['limit']), "[red]STALE[/red]" if c['stale'] else "[green]fresh[/green]",
+                      c['note'])
+    console.print(table)
+    recent = read_runs(limit=runs)
+    if not recent:
+        console.print(f"[yellow]No runs logged yet[/yellow] ({RUN_LOG})")
+    for r in reversed(recent):
+        steps = ', '.join(f"{s['name']} {s['status']}" for s in r['steps'])
+        style = 'green' if r.get('ok') else 'red'
+        console.print(f"[{style}]{r['started'][:16]}Z[/{style}]  {steps}")
+    sys.exit(1 if report['stale'] else 0)
+
+
 # ─── Bulk command group ─────────────────────────────────────
 @cli.group()
 def bulk():

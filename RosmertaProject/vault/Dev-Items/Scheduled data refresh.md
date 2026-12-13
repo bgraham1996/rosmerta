@@ -1,7 +1,7 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: Planned
+Status: In Progress
 Priority: 🔴
 Bucket: ingestion
 Cycle: "4"
@@ -12,10 +12,39 @@ tags:
 ---
 > [!info] Split out of [[Refresh stale equity prices and trades]] on 2026-11-18, where it was the "decide on a cadence" step. Scheduled into [[Cycle 4]] with [[Headless IB]]: the Gateway's manual login is what has kept this off the board.
 
+> [!info] 2026-12-11: [[Headless IB]] is done apart from confirming over the next login and the first Sunday. The Gateway runs under IBC with a read-only API, and `rosmerta gateway status -q` (exit 0/1/2) is the pre-flight check for the price job.
+> - **bg decided:** the Mac wakes on **weekdays at 22:30** UK time, after the US close at 21:00. Set with `sudo pmset repeat wake MTWRF 22:30:00`, run by bg since it needs admin.
+> - So the price job can run from about 22:35, well clear of IBC's 23:45 daily restart.
+
+> [!todo] **2026-12-11: built and run once for real; install waits on the merge** (branch `worktree-scheduled-refresh`, on top of `worktree-headless-ib`).
+> - **Code:**
+>   - `workflows/refresh_data/scheduled.py` plus `rosmerta refresh run` / `refresh status`: Gateway pre-flight → prices for `core` + `benchmarks` → **one** Flex trades attempt → staleness.
+>   - Each run is logged as JSON lines to `~/Library/Logs/rosmerta/refresh.jsonl`.
+>   - `ops/launchd/com.rosmerta.refresh.plist.example`: weekdays 22:35 under `caffeinate -i`, plus a runbook.
+>   - Tests: `tests/test_scheduled_refresh.py` (12); suite 367 passing.
+> - **First real run** (13:25–13:34 UTC, this branch's code against prod):
+>   - Gateway OK.
+>   - **13,182 bars written across 99 tickers in 8 min, no errors.** 96 of 97 `core` and both benchmarks are now current to 2026-12-10, ending the freeze at 2026-11-12.
+>   - Trades: one Flex attempt, 0 new, 39 already stored.
+>   - Staleness: **`core` still stale because of one ticker**, **TECH**. IB now answers `Error 200: No security definition` for it (most likely a ticker change, acquisition or delisting after 2026-11-12). Needs bg: update the symbol or retire it from `core`.
+>   - A small bug was found and fixed: a trades success in the current run now counts as fresh.
+> - **2026-12-13:**
+>   - bg retired **TECH from `core`**, applied with `db/db_scripts/retire_tech_from_core.sql`. One row removed; the restore statement is in the script. TECH keeps its price history and its `dividends` membership.
+>   - `core` now has 96 members, and `refresh status` reports everything fresh: `core` and `benchmarks` to 2026-12-10, trades refreshed 2026-12-11.
+>   - bg chose to merge the branches to `main` locally.
+> - **To finish:**
+>   1. bg runs `sudo pmset repeat wake MTWRF 22:30:00`. `pmset -g sched` was still empty on 2026-12-13.
+>   2. bg OKs installing the refresh agent (now that `main` has the code).
+>   3. After a week of clean runs, add weekly fundamentals and daily futures.
+
 # Summary
 Every data refresh is a manual command today, and nothing is scheduled: no cron job and no launchd agent. Before [[Cycle 3]], prod prices stopped at 2026-07-17 and trades at 2026-07-24, and nothing noticed for four months. Run the refreshes on a timer and flag any that didn't happen.
 
 # Development Plan
+- [x] `rosmerta refresh run` (orchestrator with Gateway pre-flight, run log, exit code) and `refresh status`. Run once for real on 2026-12-11.
+- [x] Log each run to a file: `~/Library/Logs/rosmerta/refresh.jsonl` (per-step status, counts, errors, staleness).
+- [x] **Staleness check:** `refresh status` and the last step of every run. Prices ≤ 2 business days (judged on a list's oldest ticker), fundamentals ≤ 45 days, trades step ≤ 4 days.
+- [ ] Install the launchd agent (template ready, weekdays 22:35) once merged to main; bg sets the 22:30 `pmset` wake.
 - [ ] **Scheduler:** a launchd job (macOS) on weekdays after the US close. Start with:
   - `workflows/refresh_data/update_core.py` (prices; needs the Gateway)
   - **one** `fetch trades` attempt (Flex; no Gateway). Never retry in a loop: repeated SendRequests caused the 2026-11-12 lockout. If a run fails, wait for the next one.

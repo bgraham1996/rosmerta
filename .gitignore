@@ -12,6 +12,10 @@ wheels/
 
 .env
 
+# IBC credentials live in ~/ibc/config.ini, never here (see ops/ibc/README.md)
+ops/ibc/config.ini
+*.local.ini
+
 db_exports/
 
 

@@ -209,6 +209,18 @@ class FakeDB:
 
 
 @pytest.fixture
+def unit_scale_shares(monkeypatch):
+    """Let hand-built fundamentals use small share counts (e.g. 100).
+
+    ``market_comparison.clean_shares`` drops counts below ``MIN_SHARES`` as
+    placeholders; fixtures that use unit-scale numbers for readable maths opt
+    out of that floor.
+    """
+    import market_comparison
+    monkeypatch.setattr(market_comparison, 'MIN_SHARES', 0)
+
+
+@pytest.fixture
 def utc():
     """Helper to build tz-aware UTC datetimes: ``utc(2024, 1, 2, 10)``."""
     return _utc

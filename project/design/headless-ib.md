@@ -1,0 +1,76 @@
+# Headless IB Gateway — design
+
+Status: **D2 decided by bg 2026-12-11: stay on the live login.** IBC 3.24.2 was
+installed to `~/ibc` the same day with bg's permission and configured, apart from the
+credentials. D1, D3 and D4 are as proposed unless bg says otherwise. Board item:
+`Headless IB`.
+Runbook and templates: `ops/ibc/`.
+
+## Why
+
+Every price refresh needs a logged-in IB Gateway, and today that is a desktop app
+someone has to log into. That is what keeps the `Scheduled data refresh` item off
+the board. Prod prices sat four months stale before Cycle 3, and have been
+frozen at 2026-11-12 since.
+
+## What is true today (checked 2026-12-11)
+
+- IB Gateway **10.51** runs as a desktop app from `~/Applications/IB Gateway 10.51/`,
+  with its bundled Java; there is no system JRE. The API listens on **4001**, with
+  `TrustedIPs=127.0.0.1` in `jts.ini`.
+- **It is a live login**: `rosmerta gateway status` reports `live (1 account)`.
+  The project CLAUDE.md said "paper"; that was wrong and is now corrected.
+- No IBC and no launchd agent for the Gateway exist yet.
+- Built on this branch: `price_retrival/gateway.py` plus `rosmerta gateway status`. It
+  makes a read-only health check (port → API handshake → server time and account
+  type, never account ids) with exit codes 0/1/2 for schedulers.
+
+## The constraint that decides everything: 2FA
+
+IBKR requires **IBKR Mobile 2FA on every full login to a live account**. IBC can
+automate typing the username and password but cannot approve the phone prompt. What it
+*can* do is the Gateway's **daily auto-restart**, which keeps the session without a
+new login, until IBKR forces a full re-authentication about once a week. So a live
+setup is "one phone tap a week", and `gateway status` (exit 2) is how the scheduled
+jobs notice when that tap is overdue.
+
+A **paper** login is usually exempt from 2FA and could run with no taps at all. But
+paper market data is a separate, often delayed feed unless the live account shares
+its subscriptions with the paper user, which IBKR allows from the account settings.
+
+## Decisions (proposed)
+
+**D1 — Where it runs.** *Proposed: on the Mac, natively, with IBC + a launchd
+agent.* The Gateway, its settings and the fetchers are already here. The Ubuntu box
+is always on, which is better for unattended jobs, but moving there means Docker
+(e.g. a community ib-gateway image), a second Gateway install, and coordinating
+with `Move PostgreSQL Local`. Revisit if the Mac being asleep turns out to be the
+weak point.
+
+**D2 — Live or paper login.** ✅ *Decided: stay on the live login, with a
+read-only API. The weekly full login is pinned to Sunday 13:00 UK time
+(`ColdRestartTime`).* It's what works today and what the fetchers use. The cost is the
+weekly 2FA tap. The alternative is a paper login with market data shared from the live
+account: no taps, but bg has to check that the paper user's data is real-time and
+covers the same symbols.
+
+**D3 — Credentials.** *Proposed: IBC's standard `~/ibc/config.ini`, `chmod 600`,
+outside the repo, typed in by bg.* Alternatives: the macOS Keychain plus a wrapper
+script that passes them to IBC on start (more moving parts, and IBC's command-line
+form shows them in the process list), or no stored password with bg logging in by hand
+weekly (IBC then only handles restarts).
+
+**D4 — Safety settings.** *Proposed: `ReadOnlyApi=yes`, API only from 127.0.0.1
+(`AcceptIncomingConnectionAction=reject`), no IBC command server, daily restart at
+23:45 local, and launchd relaunch only on a crash, throttled to 10 minutes* (so it
+never spams 2FA prompts).
+
+## Questions for bg
+
+1. ~~Live or paper?~~ **Live** (bg, 2026-12-11).
+2. ~~Install IBC?~~ **Approved and done**: 3.24.2 in `~/ibc`.
+3. Credentials in **`~/ibc/config.ini`** (proposed), or the Keychain, or keep logging
+   in by hand?
+4. When should the Mac be **awake** for the scheduled refresh (e.g. a `pmset` wake on
+   weekdays at 22:30)? This belongs to `Scheduled data refresh`, but it decides whether
+   D1 holds.

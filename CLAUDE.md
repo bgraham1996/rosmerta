@@ -57,8 +57,11 @@ The README documents an `rosmerta ...` entry point via `pip install -e .`, but t
   `no_db=True`. Defaults point at a LAN Postgres (`10.0.0.1:5432/stocks`).
 - `email` — required User-Agent for the SEC EDGAR API (SEC mandates a contact email; 10 req/s limit).
 
-Interactive Brokers: a TWS/IB **Gateway** must be reachable at `127.0.0.1:4001` (paper). The
-gateway runs on the Mac; the DB typically lives on a separate Ubuntu box.
+Interactive Brokers: a TWS/IB **Gateway** must be reachable at `127.0.0.1:4001`. It is a **live**
+login, not paper (checked 2026-12-11 with `gateway status`); nothing in rosmerta places orders.
+The gateway runs on the Mac (Gateway 10.51 in `~/Applications`); the DB typically lives on a
+separate Ubuntu box. The headless setup (IBC + launchd; credentials only in `~/ibc/config.ini`,
+never in the repo) is documented in `ops/ibc/README.md` and `project/design/headless-ib.md`.
 
 ## CLI surface (`main.py`)
 
@@ -69,6 +72,21 @@ All commands accept `--no-db` (skip persistence) where persistence applies. Comm
 - `fetch dividends <TICKER> [-s -e]` — dividend ex-dates + amounts from IB, derived from daily
   adjusted vs unadjusted closes (default last 10 years; needs IB Gateway).
 - `portfolio` — current IB positions with P&L (no DB).
+- `gateway status [-q]` — read-only Gateway health check (`price_retrival/gateway.py`): port,
+  API handshake, server time/skew, paper vs live (account ids never shown). Exit 0 = logged in,
+  1 = not running, 2 = running but not logged in (e.g. waiting for 2FA). `-q` prints one line
+  for schedulers.
+- `refresh run [--lists core,benchmarks] [--no-prices] [--no-trades]` — the scheduled refresh
+  (`workflows/refresh_data/scheduled.py`). The steps run in order:
+  1. Gateway pre-flight; prices are skipped, not retried, if it's down.
+  2. Incremental prices per list via `update_core.main`.
+  3. **Exactly one** Flex trades attempt; never loop it.
+  4. A staleness check.
+
+  Each run appends a JSON line to `~/Library/Logs/rosmerta/refresh.jsonl` (override with
+  `ROSMERTA_LOG_DIR`) and exits 0 only if everything succeeded and nothing is stale.
+  `refresh status` is the read-only freshness table plus recent runs. launchd runs it on
+  weekdays at 22:35 UK (`ops/launchd/`, after a 22:30 `pmset` wake) from the **main checkout**.
 - `bulk price|fundamentals|dividends --list <WATCHLIST>` — iterate a watchlist. Supports
   `--dry-run`; `bulk fundamentals` adds freshness skipping (`--max-age`, `--force`).
 - `dashboard` — launch Dash.
@@ -150,6 +168,96 @@ DataFrames. Two rules worth knowing: only `regular` dividends count towards yiel
 and growth/streaks use a **year-end run rate** (last *n* payments up to 31 Dec), not calendar
 totals, so a December payment slipping into January isn't read as a cut.
 
+### `market_comparison.py` — benchmarks and peer averages (read-only)
+
+The "market" side of market-vs-asset comparison (design: `project/design/price-models.md`).
+Same two layers as `dividend_analysis`: `load_comparison_data(conn, list_name='core')` loads
+members, daily closes, benchmark-ETF closes, `industry`/`sector` tags and fundamentals (reusing
+`dividend_analysis` loaders; 15-minute cache, `clear_cache()`), and everything else is a pure
+function on DataFrames. Benchmark ETFs (SPY, XLV) live in their own **`benchmarks` watchlist,
+never `core`** (seeded in prod 2026-12-11 via `db/db_scripts/benchmarks_watchlist.sql`; refresh
+with `bulk price --list benchmarks`). Averages (`average_returns`: `equal` / `median` / `cap`, cap
+weights from the *previous* day's market cap with shares counted after a filing lag) are taken
+per day over members that have a return, so short-history stocks join when their data starts.
+`resolve_peer_groups` picks industry → sector → universe (a group needs ≥ `MIN_GROUP_SIZE` = 5
+members) and peer averages always leave the stock itself out. `benchmark_returns` /
+`benchmark_indices` give every benchmark side by side; `stock_vs_benchmarks` gives one stock
+beside SPY/XLV, the universe and its peers. `suspect_moves` lists implausible single-day moves
+(nothing is filtered silently). Tested in `tests/test_market_comparison.py`.
+
+The "asset" side lives in the same module: `relative_metrics(data, benchmark='universe'|'peers'|
+'SPY'|…, as_of=None)` returns one row per stock (`RELATIVE_COLUMNS`): excess return over
+1m/3m/6m/1y/3y (`window_return` is half-open `(start, as_of]` and NaN when the history doesn't
+cover the window), 1-year relative-strength percentile, and beta / annualised alpha /
+correlation / R² / volatility ratio / up-down capture from **weekly** returns over 2 years
+(NaN under 52 weeks), drawdowns vs the benchmark, plus `*_rank` cross-sectional percentiles.
+Series helpers for charts: `relative_strength`, `rolling_beta`. `as_of` defaults to the latest
+close. Tested in `tests/test_relative_metrics.py`.
+
+Valuation multiples (same module): `ttm_table(fundamentals)` builds TTM revenue / net income / FCF
+per period end. It **ignores the Q1–Q4 labels** (EDGAR labels drift, e.g. KO) and matches
+quarters by `period_end`; when four consecutive quarters aren't all present, it falls back to
+annual, then annual + quarters since − the same quarters a year earlier. Prod needs that
+fallback for cash flow: 10-Qs only give YTD cash flow, so most Q2–Q4 cash-flow rows are empty.
+`known_from` applies the D7 filing lag (45 days; 75 for FY and FY-coincident Q4).
+`asof_panel` makes any fundamentals column point-in-time (newest period wins, max age 450
+days). `multiples_panels(data)` gives daily `pe`/`ps`/`pfcf`/`pb`/`ev_sales` (NaN for non-positive
+denominators) and `earnings_yield`/`fcf_yield`; `multiples_snapshot(data, as_of)` gives one row
+per stock vs its peer median (leave-one-out, ≥ 3 values) and its own 5-year history;
+`multiple_history` is for charts. Tested in `tests/test_valuation_multiples.py`.
+Share counts go through `clean_shares` first. Stored counts mix split bases while IB prices are
+split-adjusted: GOOGL's Q1-2022 row is pre-split, and NVDA's 2021 rows predate its 10:1 split.
+`clean_shares` rescales earlier rows at jumps matching a split ratio and drops placeholders
+(< 1M, e.g. GEHC/VTRS rows of exactly 100) and counts > 3× off the stock's median. Test fixtures
+using unit-scale share counts must request the `unit_scale_shares` fixture.
+
+### `price_stats.py` — goals-oriented price stats (read-only)
+
+Pure functions on daily closes (the 2026-04-24 "goals, not just features" ask):
+- `stock_stats(closes, as_of)` gives `STAT_COLUMNS`: the 52-week high/low/average and position
+  in range (needs 350+ days of history); YTD return from the previous year's last close, with
+  YTD high and low; average absolute weekly and monthly moves and share of up weeks over a year;
+  annualised volatility over 1m/3m/1y, plus the 3-month figure's percentile vs its own 5 years;
+  drawdown from the highest close and max drawdown over a year; the 20-trading-day move
+  distribution over 5 years (formalising `workflows/macro_stats/running_20d_returns`, which is
+  left as is); and whether the price is above its 200-day average.
+- `stats_table(panel)` adds `<col>_rank` percentiles; `breadth(table)` gives watchlist goal
+  numbers (near 52w high/low, above 200d, up YTD, medians); `with_dividend_stats` joins
+  `dividend_analysis` metrics.
+
+`Asset.get_daily_closes` / `Asset.get_price_stats` and `Market.get_stats_table` (breadth in
+`.attrs['breadth']`) wrap it for the analysis classes. These need `get_prices` /
+`populate_assets` first, and a daily or finer timeframe. The Market vs Asset view's **Stats** tab
+shows the table under a breadth strip. Tested in `tests/test_price_stats.py`.
+
+### `fair_value.py` — fair-value price model (read-only)
+
+Builds on `market_comparison`. Each of six methods gives an implied price = price × reference
+multiple ÷ current multiple, for P/E, P/S and P/FCF against (a) the leave-one-out peer median,
+only when the peer group is a real industry/sector (not the universe fallback), and (b) the stock's
+own trailing 5-year median. The DCF is deferred (design D5). `fair_value_panels(data)` gives the
+daily band (`low`/`mid`/`high` = IQR and median of valid methods, needing ≥ 2 methods from
+≥ 2 different multiples) and `upside`; `fair_value_snapshot(data, as_of)` gives one row per
+stock; `fair_value_history` is for charts. All inputs are point-in-time, so
+`fair_value_backtest` (month-end ranks by upside, bar-count forward returns minus the
+cross-section mean, quintiles + Spearman IC) is look-ahead-free. **On prod 2020–2026 it found no
+edge** (IC ≈ 0 at 1/3 months, slightly negative at 6), so treat the band as valuation context, not
+a timing signal. Tested in `tests/test_fair_value.py`.
+
+### `price_ranges.py` — price-movement range model (read-only)
+
+Statistical, no ML (design D6). `range_snapshot(data, as_of, benchmark='SPY')` returns one row per
+stock (`RANGE_COLUMNS`):
+- 1m/3m/6m p10–p90 prices from a seeded moving-block bootstrap (4-week blocks) of the last 156
+  weekly returns. Not demeaned, so the centre carries past drift; read the width.
+- `stretch_50/200`: log distance from the moving average in units of σ_daily(prev. close) ×
+  √(n/3), with its own 5-year percentile.
+- `market_share_3m`: 1 − (residual width ÷ total width)², with residuals = stock − β × benchmark.
+- `calibration_3m`: share of past 3-month outcomes inside a 10–90 band built only from earlier
+  data. On prod it averaged 0.795.
+
+`range_cone` gives dated percentile paths for charts. Tested in `tests/test_price_ranges.py`.
+
 ### `indicators.py` — indicator registry
 
 Indicators register via the `@register("name")` decorator into `_REGISTRY`; `Indicator(name,
@@ -166,7 +274,20 @@ view. Views subclass `base.View`, self-register with `@register_view("key")` (re
 the package is what triggers registration). `theme.py`, `figures/` (Plotly figure builders), and
 `assets/style.css` support the views.
 
-Views: `asset_deep_dive`, `watchlist_overview`, `dividend_returns`, `placeholder`.
+Views: `asset_deep_dive`, `watchlist_overview`, `dividend_returns`, `market_vs_asset`, `placeholder`.
+
+`market_vs_asset` (watchlist + benchmark: SPY / XLV / watchlist average / peer group) has four tabs
+(the fourth, **Stats**, is described under `price_stats.py` above):
+- **Screener**: an AG Grid joining `relative_metrics`, `multiples_snapshot`, `fair_value_snapshot`
+  and `range_snapshot` (`screener_table`). It's cached per (watchlist, benchmark) while the
+  `market_comparison` data cache holds; the cold load is ~11 s on prod.
+- **Stock**: a stat strip; the stock vs SPY/XLV/universe/peers rebased, plus its
+  relative-strength line; price with the fair-value band and the 3-month cone; a multiple vs its
+  peer median.
+- **Peers**: the resolved peer group.
+
+It reuses the dividend view's grid helpers and `_connect`; its figures are in
+`dashboards/figures/market_vs_asset.py`, and it's tested in `tests/test_market_vs_asset_view.py`.
 `dividend_returns` is a tabbed view over `dividend_analysis`: **Screener** (AG Grid; row click
 opens the Stock tab via the `dividend_returns--selected-symbol` store) and **Stock** (drill-down:
 stat strip + payment history, yield-vs-5y-range and price-with-ex-dates figures from
@@ -217,7 +338,8 @@ There are two distinct kinds of tests, kept separate on purpose:
 - **`tests/` — the automated pytest suite** (`uv run pytest`). DB-free and network-free: it
   covers the indicator registry (`indicators.py`), OHLCV resampling (`utils/bars.py`), the
   `Asset`/`Market` analysis computations (`data_models/`), the dividend metrics
-  (`dividend_analysis.py`), and the futures storage/registry
+  (`dividend_analysis.py`), the benchmark/peer averages (`market_comparison.py`), and the
+  futures storage/registry
   layer (`test_futures.py` → `price_retrival/ohlcv_store.py` + `futures.py`). `tests/conftest.py`
   provides a `FakeConnection`/`FakeDB` that stands in for psycopg2. It began as read-only (the
   analysis layer only reads) and now also models the futures **write path** — stock upserts,
