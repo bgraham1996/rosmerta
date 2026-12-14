@@ -1,12 +1,12 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: Planned
+Status: In Progress
 Priority: 🔴
 Bucket: portfolio
 Cycle: "4"
 DependsOn: Flex Trade Timezone Fix, Refresh stale equity prices and trades, Dividends source and fetcher fixes
-StartDate: 
+StartDate: 2026-12-14
 EndDate: 
 tags: 
 ---
@@ -19,17 +19,30 @@ tags:
 > [!info] Carried forward — headline [[V1001]] scope that didn't ship; scheduled into [[Cycle 3]] / [[V1002]]. Design: `project/design/portfolio-analytics.md`.
 
 
+> [!todo] **2026-12-14: phases 1–2 built** (branch `worktree-portfolio-analytics`), using the design's recommended defaults: FIFO (D1), derive in memory (D2), unmatched sells reported (D3, runtime net), gross (D4), latest `1 hour` close (D5), entitled dividends (D6).
+> - **Code:** `data_models/portfolio.py` (`fifo_match`, `attach_dividends`, `holdings`, `realized_summary`, `performance_stats`, `reconcile`, class `Portfolio`) and `rosmerta portfolio --db [--reconcile] [--as-of]`. Tests: `tests/test_portfolio.py` (12, covering every case the design lists); suite 380 passing.
+> - **Prod (read-only, 2026-12-14):** 39 trades → realised **+697.41 gross** over 20 slices (19W/1L, median hold 49 days, best PFE +20.2%), entitled dividends 55.29, open BNTX 10 (−135.80) / SMR 2 (−11.54) / OKLO 32 (no price). This reproduces the 2026-11-18 probe exactly.
+> - **Reconcile vs live IB:** BNTX and OKLO match. **IB holds 15 more SMR, plus ABT 4 and ADSK 14 that the trades don't explain.** Together with the 4 orphan sells (KO 7, PFE 5, ADSK 4, DOMO 20), this is the pre-2026 history D3 is about.
+> - **Needs bg (IB portal, Flex query 1571459):**
+>   1. Widen the period (D3A).
+>   2. Add `ibCommission` (D4).
+>   3. Add Cash Transactions (D6).
+>
+>   Then re-run `fetch trades` once (idempotent on `ib_trade_id`) and `portfolio --db --reconcile`.
+> - **Proposed next:** a `holdings` watchlist so OKLO gets prices (D5; a DB write, needs bg's OK); the Dash view (phase 4).
+
 # Feature Summary
 Now that executed trades land in `transaction` + `trade` (via `fetch trades`), build the **portfolio analytics layer**: realized/unrealized P&L, open positions, cost basis, holding periods, and per-trade outcomes. This is the payoff of the IB Flex work — turning raw executions into the position/performance picture the `position` table was designed for. Trader is **long-only** (buy then sell, never short), so position matching can assume that.
 
 # Development Plan
 - [x] **Design first** → `project/design/portfolio-analytics.md`: FIFO, derive-in-memory, opening positions, gross-then-net fees, price source. Decisions 3 and 4 need portal changes from you.
-- [ ] Populate the `position` table from `trade` rows (open/close matching; `asset_status` holding/closed).
-- [ ] A read-only `Portfolio`/`Positions` analysis class mirroring `data_models.Asset`/`Market` (reads DB, computes, lazy-caches).
-- [ ] Metrics: realized P&L per closed position, current holdings + unrealized P&L (latest `1 hour` close from `price_bars`), holding-period distribution, win rate, avg gain/loss.
-- [ ] Dividend income per lot (shares open the day before each ex-date × amount) and total return (design Decision 6).
-- [ ] Surface via a Dash view (`dashboards/views/`) and/or expand the `portfolio` CLI command.
-- [ ] Tests against the FakeDB in `tests/`.
+- [ ] (Optional, phase 4; D2 says derive in memory) Populate the `position` table from `trade` rows (open/close matching; `asset_status` holding/closed).
+- [x] A read-only `Portfolio`/`Positions` analysis class mirroring `data_models.Asset`/`Market` (reads DB, computes, lazy-caches).
+- [x] Metrics: realized P&L per closed position, current holdings + unrealized P&L (latest `1 hour` close from `price_bars`), holding-period distribution, win rate, avg gain/loss.
+- [x] Dividend income per lot (shares open the day before each ex-date × amount) and total return (design Decision 6).
+- [x] Expand the `portfolio` CLI command: `portfolio --db [--reconcile]` (2026-12-14).
+- [ ] Surface via a Dash view (`dashboards/views/`; phase 4).
+- [x] Tests: `tests/test_portfolio.py` (pure + stub connection).
 
 # Dependencies
 ##### Depends on
