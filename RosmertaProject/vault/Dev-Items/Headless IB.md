@@ -1,7 +1,7 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: Blocked
+Status: In Progress
 Priority: 🔴
 Bucket: ingestion
 Cycle: "4"
@@ -10,6 +10,8 @@ StartDate: 2026-12-11
 EndDate: 
 tags: 
 ---
+> [!info] **2026-12-14: no longer blocked.** IBC runs the Gateway and the 13 Dec Sunday cold restart worked. Left: confirm the launch agent takes over at bg's next login, then mark Done.
+
 > [!warning] **2026-12-11: groundwork done, blocked on bg** (branch `worktree-headless-ib`, on top of `worktree-stats-layer`).
 > - **Found:** the Gateway on 4001 is a **live** login, not paper as the docs said (`gateway status`: `live (1 account)`). Live logins need IBKR Mobile 2FA on every full login, so the realistic target is a daily IBC auto-restart plus **one phone tap a week**, not zero.
 > - **Built:**
