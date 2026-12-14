@@ -3,9 +3,9 @@ StartDate: 2026-12-09
 EndDate: 2026-12-22
 Version: "[[V1003]]"
 Priority: 🔴
-Status: ⚪ Planned
+Status: 🟡 In Progress
 Dev Status:
-DevStatus: Planned
+DevStatus: In Progress
 Cycle: "4"
 ReviewCount: "0"
 ---
@@ -32,9 +32,22 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 
 > [!info] Suggested order: reorg (an hour; clears the syntax error) → Headless IB → scheduler, then portfolio analytics while the scheduler beds in → incremental fetch → schema. If time runs short, the schema reconcile moves out first, then incremental fetch.
 
+> [!summary] **Status 2026-12-14** (day 6 of 14)
+> - **Unattended refresh: working.**
+>   - IBC runs the Gateway (live login, read-only API). The Sunday cold restart worked on 2026-12-13.
+>   - The refresh launch agent is installed. Its kickstart test passed (exit 0, all fresh); the first scheduled 22:35 run is 2026-12-14.
+>   - The `holdings` watchlist is refreshed too.
+> - **Portfolio analytics: built.** FIFO engine, `portfolio --db --reconcile`, `holdings` watchlist and the Dash view (phases 1, 2 and 4). Phase 3 needs the Flex changes below.
+> - **Price models epic: all 7 items code complete**, awaiting bg's review.
+> - **Not started:** [[Incremental Fetch and Dedup]] and [[Reconcile DB schema - init migrations and scripts]]. These are the cut order if time runs short; [[Cycle 5]] already holds the composite score.
+> - All of it is merged to `main` locally (30 commits ahead of `origin/main`; GitHub SSH failing, so not pushed). 387 tests pass.
+
 > [!warning] Needs bg
-> - [[Headless IB]]: IB credentials for IBC (kept out of the repo) and a decision on how 2FA / the weekly re-auth is handled.
-> - [[Trades and Portfolio Analytics]]: confirm design decisions 1–6 in `project/design/portfolio-analytics.md`. Decisions 3 and 4 need Flex query changes in the IB portal (pre-2026 history for opening positions; a commission field).
+> - **`sudo pmset repeat wake MTWRF 22:30:00`.** Not set yet; without it the 22:35 refresh only runs if the Mac is awake.
+> - **IB portal, Flex query 1571459:** widen the period, add `ibCommission`, add Cash Transactions (portfolio D3/D4/D6). Reconcile shows SMR +15, ABT 4 and ADSK 14 held from before the history starts.
+> - **Browser checks** of the Market vs Asset and Portfolio views (`uv run main.py dashboard`).
+> - **Reviews to mark Done:** the 7 price-model items; Scheduled data refresh after a few clean nightly runs; Headless IB after the launch agent takes over at the next login.
+> - ~~Headless IB credentials + 2FA decision~~ (done 2026-12-11: live login, weekly tap Sunday 13:00). ~~Portfolio design decisions~~ (recommended defaults applied 2026-12-14; D3/D4/D6 completion waits on the Flex changes).
 
 ## Unattended refresh:
 - [ ] [[Headless IB]] 🔴: IBC auto-login and restart for the Gateway; prerequisite for the scheduler.
