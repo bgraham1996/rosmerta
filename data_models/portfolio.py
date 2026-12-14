@@ -199,6 +199,9 @@ def realized_summary(closed: pd.DataFrame, by: str = 'symbol') -> pd.DataFrame:
     """Gross realized P&L (and dividends, when attached) by ``symbol``, ``month`` or ``total``."""
     if by not in ('symbol', 'month', 'total'):
         raise ValueError("by must be 'symbol', 'month' or 'total'")
+    if closed.empty:   # e.g. an as_of before the first sell
+        return pd.DataFrame(columns=[by, 'slices', 'shares', 'cost', 'realized', 'dividends',
+                                     'return_pct', 'total_return_pct'])
     c = closed.copy()
     if 'dividends' not in c:
         c['dividends'] = 0.0
@@ -206,7 +209,7 @@ def realized_summary(closed: pd.DataFrame, by: str = 'symbol') -> pd.DataFrame:
     if by == 'total':
         c['key'] = 'total'
     elif by == 'month':
-        c['key'] = c['close_dt'].dt.tz_convert('UTC').dt.strftime('%Y-%m')
+        c['key'] = pd.to_datetime(c['close_dt'], utc=True).dt.strftime('%Y-%m')
     else:
         c['key'] = c['symbol']
     out = c.groupby('key').agg(slices=('qty', 'size'), shares=('qty', 'sum'),
