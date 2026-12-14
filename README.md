@@ -151,6 +151,7 @@ uv run main.py dashboard --debug
 
 ### Operations
 - `gateway status [-q]` - Read-only IB Gateway health check
+- `gateway stop` / `gateway start` - Stop the Gateway to use IBKR Mobile, start it again (2FA)
 - `refresh run` / `refresh status` - Scheduled data refresh and its freshness report
 
 ### Bulk Operations

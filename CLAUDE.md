@@ -83,6 +83,13 @@ All commands accept `--no-db` (skip persistence) where persistence applies. Comm
   API handshake, server time/skew, paper vs live (account ids never shown). Exit 0 = logged in,
   1 = not running, 2 = running but not logged in (e.g. waiting for 2FA). `-q` prints one line
   for schedulers.
+- `gateway stop` / `gateway start [--no-wait] [--timeout]` — stop the headless Gateway (e.g. to
+  use IBKR Mobile: one login at a time on a live account) and start it again
+  (`price_retrival/gateway_control.py`). Stop uses `launchctl bootout` when the agent is loaded
+  (killing the process would read as a crash and launchd would relaunch it), else kills IBC's
+  wrapper scripts **before** the JVM, because `ibcstart.sh` relaunches the JVM when it finds an
+  autorestart file. Start bootstraps/kickstarts the agent if its plist is installed, else runs
+  `~/ibc/gatewaystartmacos.sh -inline`; both mean a full login, so 2FA on the phone.
 - `refresh run [--lists core,benchmarks,holdings] [--no-prices] [--no-trades]` — the scheduled refresh
   (`workflows/refresh_data/scheduled.py`). The steps run in order:
   1. Gateway pre-flight; prices are skipped, not retried, if it's down.

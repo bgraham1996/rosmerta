@@ -65,6 +65,20 @@ exit 0 = logged in, 1 = not running, 2 = running but not logged in).
    auto-restart needs no tap. If you miss it, `rosmerta gateway status -q` in the
    scheduled jobs reports `DOWN ... API handshake failed` until you approve.
 
+## Using IBKR Mobile or the website
+
+IBKR allows one login at a time on a live account, and IBC is set to take the session back
+(`ExistingSessionDetectedAction=primary`), so stop the Gateway first:
+
+```bash
+rosmerta gateway stop      # launchd agent → bootout; started by hand → kills IBC's scripts, then the JVM
+rosmerta gateway start     # loads the agent (or runs the IBC script); approve 2FA; waits for the login
+```
+
+Don't just `pkill` the Java process: under launchd that looks like a crash (relaunch after 10
+minutes), and by hand `ibcstart.sh` relaunches it if an autorestart file exists. While it's
+stopped, the 22:35 refresh skips prices (the Flex trades step still runs) and records a failed run.
+
 ## Things to keep in mind
 
 - **Read-only API** (`ReadOnlyApi=yes`) is set because the account is live: no job
