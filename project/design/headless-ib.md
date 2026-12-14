@@ -1,9 +1,11 @@
 # Headless IB Gateway — design
 
-Status: **D2 decided by bg 2026-12-11: stay on the live login.** IBC 3.24.2 was
-installed to `~/ibc` the same day with bg's permission and configured, apart from the
-credentials. D1, D3 and D4 are as proposed unless bg says otherwise. Board item:
-`Headless IB`.
+Status: **built; waiting on the first login under launchd (2026-12-14).** D2 decided by bg
+2026-12-11: stay on the live login. IBC 3.24.2 is installed in `~/ibc`, bg typed the
+credentials into `~/ibc/config.ini` (chmod 600, never in the repo), and the Gateway was verified
+under IBC (live, read-only API). The launch agent `~/Library/LaunchAgents/com.rosmerta.ibgateway.plist`
+is installed but not loaded: it takes over at bg's next login. D1, D3 and D4 are as proposed.
+Board item: `Headless IB`.
 Runbook and templates: `ops/ibc/`.
 
 ## Why
@@ -20,8 +22,10 @@ frozen at 2026-11-12 since.
   `TrustedIPs=127.0.0.1` in `jts.ini`.
 - **It is a live login**: `rosmerta gateway status` reports `live (1 account)`.
   The project CLAUDE.md said "paper"; that was wrong and is now corrected.
-- No IBC and no launchd agent for the Gateway exist yet.
-- Built on this branch: `price_retrival/gateway.py` plus `rosmerta gateway status`. It
+- *Since then (2026-12-14):* IBC and the Gateway launch agent are in place (see Status), and the
+  scheduled refresh (`ops/launchd/`, weekdays 22:35) runs its gateway pre-flight through the
+  same health check.
+- `price_retrival/gateway.py` plus `rosmerta gateway status` (merged to `main`). It
   makes a read-only health check (port → API handshake → server time and account
   type, never account ids) with exit codes 0/1/2 for schedulers.
 
@@ -69,8 +73,7 @@ never spams 2FA prompts).
 
 1. ~~Live or paper?~~ **Live** (bg, 2026-12-11).
 2. ~~Install IBC?~~ **Approved and done**: 3.24.2 in `~/ibc`.
-3. Credentials in **`~/ibc/config.ini`** (proposed), or the Keychain, or keep logging
-   in by hand?
-4. When should the Mac be **awake** for the scheduled refresh (e.g. a `pmset` wake on
-   weekdays at 22:30)? This belongs to `Scheduled data refresh`, but it decides whether
-   D1 holds.
+3. ~~Credentials?~~ **`~/ibc/config.ini`**, typed by bg (2026-12-11).
+4. ~~Wake time?~~ **Weekdays 22:30** (bg, 2026-12-11), launch agent from the next login.
+   The `sudo pmset repeat wake MTWRF 22:30:00` is bg's to run and **not yet set**
+   (checked 2026-12-14: `pmset -g sched` is empty).

@@ -8,8 +8,12 @@ Rosmerta is a comprehensive command-line tool for financial data analysis, combi
 
 - **Price Data**: Fetch hourly price bars from Interactive Brokers
 - **Fundamentals**: Retrieve financial statements and metrics from SEC EDGAR
-- **Dividends**: EDGAR dividends with automatic IB fallback for ADRs/foreign tickers
-- **Portfolio Management**: View current IB portfolio positions with P&L analysis
+- **Dividends**: ex-dates and amounts derived from IB adjusted prices
+- **Trades and Portfolio**: executed trades from IB Flex; a FIFO book with realised/unrealised
+  P&L, entitled dividends and reconciliation against live IB positions
+- **Market vs Asset**: SPY/XLV and peer-group benchmarks, relative performance, valuation
+  multiples, a fair-value band and statistical price ranges
+- **Unattended refresh**: headless IB Gateway (IBC) and a scheduled nightly data refresh
 - **Bulk Operations**: Process entire watchlists efficiently
 - **Analysis Layer**: `Asset` / `Market` models with stats, growth, volume-by-price, and indicators
 - **Dashboard**: Dash app for interactive visualization
@@ -52,8 +56,9 @@ Rosmerta is a [uv](https://docs.astral.sh/uv/) project (Python 3.13, pinned via
 
 - **Python 3.13+** with **uv**
 - **PostgreSQL** (for data storage; defaults point at a LAN host `10.0.0.1:5432/stocks`)
-- **Interactive Brokers TWS/Gateway** reachable at `127.0.0.1:4001` (paper) for
-  price data and portfolio
+- **Interactive Brokers Gateway** reachable at `127.0.0.1:4001` (a **live** login; the API is
+  read-only and nothing places orders) for price data and portfolio. Headless setup:
+  [`ops/ibc/README.md`](ops/ibc/README.md)
 
 ## Quick Start
 
@@ -96,7 +101,20 @@ uv run main.py fetch dividends KO --start 2023-01-01 --no-db
 ```bash
 # View current positions with P&L (no DB)
 uv run main.py portfolio
+
+# Book derived from stored trades: holdings, realised P&L, dividends (gross of commissions)
+uv run main.py fetch trades                 # IB Flex; at most once per ~15 minutes
+uv run main.py portfolio --db --reconcile   # compare with live IB positions
+uv run main.py portfolio --db --as-of 2026-06-30
 ```
+
+### Gateway and Scheduled Refresh
+```bash
+uv run main.py gateway status      # exit 0 logged in, 1 not running, 2 not logged in
+uv run main.py refresh run         # gateway check → prices (core, benchmarks, holdings) → trades → staleness
+uv run main.py refresh status      # data freshness and recent runs
+```
+launchd runs `refresh run` on weekdays at 22:35; see [`ops/launchd/README.md`](ops/launchd/README.md).
 
 ### Bulk Operations
 ```bash
@@ -125,9 +143,15 @@ uv run main.py dashboard --debug
 - `fetch price <TICKER>` - Fetch OHLCV bars from IB (`--bar-size`, default `1 hour`)
 - `fetch fundamentals <TICKER>` - Fetch SEC EDGAR financial statements
 - `fetch dividends <TICKER>` - Fetch dividend history from IB (derived from adjusted prices)
+- `fetch trades` - Fetch executed trades from the IB Flex Web Service
 
 ### Portfolio
 - `portfolio` - Show current IB positions with P&L
+- `portfolio --db [--reconcile] [--as-of]` - The book derived from stored trades
+
+### Operations
+- `gateway status [-q]` - Read-only IB Gateway health check
+- `refresh run` / `refresh status` - Scheduled data refresh and its freshness report
 
 ### Bulk Operations
 - `bulk price --list <WATCHLIST>` - Bulk price fetching (`--bar-size`, default `1 hour`)
@@ -152,17 +176,26 @@ rosmerta/
   db_config.py         # Loads the DB connection dict from .env
   data_models/         # Analysis layer: Asset / Market in __init__.py (read-only over the DB)
   indicators.py        # Technical-indicator registry (see docs/indicators.md)
+  dividend_analysis.py # Dividend metrics behind the dividend dashboard
+  market_comparison.py # Benchmarks, peer averages, relative metrics, valuation multiples
+  fair_value.py        # Fair-value band from peer and own-history multiples
+  price_ranges.py      # Bootstrap price ranges and stretch-from-trend
+  price_stats.py       # Goals-oriented price stats (52w range, YTD, drawdowns)
   price_retrival/      # Data fetching modules (spelling is intentional)
     ib_api.py          # Interactive Brokers price bars
     edgar_api.py       # SEC EDGAR fundamentals client
     dividends_api.py   # EDGAR + IB dividends with dispatch/fallback
     portfolio.py       # IB portfolio positions
+    gateway.py         # Read-only Gateway health check
     bulk_fetch.py      # Watchlist resolution + bulk operations
   utils/bars.py        # OHLCV resampling for daily/weekly/monthly timeframes
   db/                  # Canonical schema (init.sql) + SQL helpers
     db_scripts/        # Operational SQL: seeds, exports, migrations/
     scripts/           # Analysis queries (returns_*.sql)
   dashboards/          # Dash app (app.py, views/, figures/, registry, theme)
+  workflows/           # Refresh and analysis workflows (refresh_data/scheduled.py)
+  ops/                 # IBC and launchd templates + runbooks (no credentials)
+  tests/               # pytest suite, DB- and network-free (see tests/README.md)
 ```
 
 ## Analysis Layer
@@ -198,14 +231,15 @@ The application reads configuration from a `.env` file:
 
 1. **Install TWS or Gateway**
 2. **Configure API access**:
-   - Enable API in TWS/Gateway settings
+   - Enable API in TWS/Gateway settings, read-only
    - Default connection: `127.0.0.1:4001`
-   - Ensure paper trading mode for testing
+3. **Headless (optional)**: IBC + launchd, see [`ops/ibc/README.md`](ops/ibc/README.md).
+   Credentials live only in `~/ibc/config.ini`, never in this repo.
 
 ## Database Schema
 
 `db/init.sql` is the canonical schema. It covers:
-- Price data (`price_hourly` OHLCV bars)
+- Price data (`price_bars` OHLCV bars keyed by bar size; `price_hourly` is a back-compat view)
 - Fundamental data (`fundamentals` financial statements)
 - Dividends (`dividends`)
 - Watchlist management (`watchlist_members` joined to `stocks`)
@@ -215,15 +249,14 @@ Operational SQL (seeds, exports, schema migrations) lives in `db/db_scripts/`.
 
 ## Tests
 
-The `*_test.py` files at the project root (`market_test.py`,
-`indicators_and_asset_test.py`, `dev_test/check_pfe_gaps.py`) are **runnable
-scripts, not pytest suites** - they connect to a live, populated PostgreSQL and
-(for the asset test) write a PNG via a headless matplotlib backend. There is no
-automated test runner configured; run them directly:
-
 ```bash
-uv run market_test.py
+uv run pytest          # the automated suite in tests/ (no DB or network needed)
 ```
+
+See [`tests/README.md`](tests/README.md). The `*_test.py` files at the project root
+(`market_test.py`, `indicators_and_asset_test.py`, `dev_test/check_pfe_gaps.py`) are
+**runnable scripts, not pytest suites**: they connect to a live, populated PostgreSQL. Run them
+directly, e.g. `uv run market_test.py`.
 
 ## Development
 

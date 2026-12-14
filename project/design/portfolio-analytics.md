@@ -1,6 +1,16 @@
 # Design: Portfolio Analytics
 
-_Status: **design, ready for review** · first draft 2026-08-01 · revised 2026-11-18 against prod data · owner: bg_
+_Status: **phases 1, 2 and 4 (Dash view) built 2026-12-14 with the recommended defaults** ·
+phase 3 waits on the Flex query changes · first draft 2026-08-01 · revised 2026-11-18 · owner: bg_
+
+**Built (2026-12-14).** `data_models/portfolio.py` (FIFO engine, entitled dividends, holdings,
+stats, reconcile), `rosmerta portfolio --db [--reconcile] [--as-of]`, the `holdings` watchlist
+(ABT, ADSK, BNTX, OKLO, SMR; in the scheduled refresh), and the `portfolio` Dash view. On prod it
+reproduces the November probe: realised +697.41 gross over 20 closed slices (19 W / 1 L, median
+hold 49 days), entitled dividends 55.29. `--reconcile` shows the gaps Decision 3 predicted: SMR
+(+15), ABT (4) and ADSK (14) held from before the Flex history, and 4 orphan sells (KO 7, PFE 5,
+ADSK 4, DOMO 20). Decisions 3, 4 and 6 still need bg's Flex portal changes before phase 3.
+`build positions` materialisation was not built (Decision 2).
 
 Turns executed trades (`fetch trades` → `transaction`/`trade`) into a **position and performance
 picture**: what's held, what each closed trade earned, and how the book is doing. Companion dev

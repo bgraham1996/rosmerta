@@ -25,6 +25,23 @@ uv run pytest -v       # verbose
   yields, run-rate growth and streaks, variable/stopped payers, yield history,
   next ex-date estimates, payout/FCF cover, and the bulk loaders + cache (with its
   own small fake connection).
+- Market vs asset (Cycle 4): `test_market_comparison.py` (benchmark and peer
+  averages, peer groups, `clean_shares`), `test_relative_metrics.py`,
+  `test_valuation_multiples.py`, `test_fair_value.py`, `test_price_ranges.py`,
+  `test_price_stats.py`, and `test_market_vs_asset_view.py` (screener/figure
+  helpers and layout).
+- Portfolio: `test_portfolio.py` (FIFO matching, unmatched sells, entitled
+  dividends, holdings, stats, reconcile) and `test_portfolio_view.py`.
+- Operations: `test_gateway.py` (Gateway health check, exit codes) and
+  `test_scheduled_refresh.py` (step order, one Flex attempt, staleness, run log).
+- Dividend dashboard: `test_dividend_screener.py`, `test_dividend_drill_down.py`,
+  `test_ex_dividend_behaviour.py`, `test_dividend_income.py`,
+  `test_dividend_total_return.py`, `test_dividends_ib_adjusted.py`.
+- Fetchers and storage: `test_futures.py`, `test_continuous.py`,
+  `test_bar_size.py`, `test_stock_lookup.py`, `test_ib_fetch_backfill.py`,
+  `test_ib_explicit_timezone.py`, `test_flex_trade_timezone.py`,
+  `test_edgar_extraction.py`, `test_update_core_workflow.py`, plus CLI tests
+  (`test_cli_*.py`) and workflow tests.
 
 ## The fake DB (`conftest.py`)
 
@@ -32,7 +49,8 @@ uv run pytest -v       # verbose
 `conn.cursor() → execute / fetchone / fetchall` interface. `conftest.py` stands
 a `FakeConnection` in for psycopg2 that answers each query from canned Python
 data, so the analysis logic can be tested without a live DB. Fixtures: `db`,
-`conn`, `sample_prices`, `date_bounds`, `utc`.
+`conn`, `sample_prices`, `date_bounds`, `utc`, and `unit_scale_shares` (lets
+fixtures use share counts below `clean_shares`' 1M placeholder cut-off).
 
 ## Not collected here
 

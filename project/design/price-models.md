@@ -1,6 +1,6 @@
 # Price models and market comparison — design
 
-Status: **D1 and D5 confirmed by bg 2026-12-11** (SPY + XLV; DCF deferred). The other decisions are proposed defaults; build to them unless bg says otherwise. Epic: `RosmertaProject/vault/Dev-Items/Price Models and Market Comparison.md`.
+Status: **all six Cycle 4 items built and merged to `main` (2026-12-13), awaiting bg's review.** D1 and D5 confirmed by bg 2026-12-11 (SPY + XLV; DCF deferred); the other decisions were built as proposed. Results are under *Findings* at the end. Epic: `RosmertaProject/vault/Dev-Items/Price Models and Market Comparison.md`.
 
 ## Goal
 
@@ -43,3 +43,23 @@ A new read-only module, `market_comparison.py`, mirrors `dividend_analysis.py`: 
 1. Benchmarks: **SPY + XLV.**
 2. DCF (D5c): **deferred**, not this cycle.
 3. Composite Basic Valuation Model score: **next cycle (Cycle 5)**, not a Cycle 4 stretch goal.
+
+## Findings from building it (2026-12-11 to 2026-12-13, prod data)
+
+- **Share counts needed cleaning (D3, D5).** Stored counts mix split bases (GOOGL Q1-2022 and
+  NVDA 2021 are pre-split) and include placeholders of exactly 100 (GEHC, VTRS). `clean_shares`
+  rescales at split-ratio jumps and drops placeholders and >3× outliers; without it cap weights
+  and P/S were badly wrong.
+- **Peer references only from real groups (D2, D5).** Universe-fallback peer multiples produced
+  nonsense fair values, so fair value uses peer medians only at industry/sector level, and a band
+  needs ≥ 2 methods from ≥ 2 different multiples (P/S-only bands were unreliable).
+- **Fair value has no timing edge.** The look-ahead-free month-end backtest over 2020–2026 gave a
+  Spearman IC of about 0 at 1 and 3 months and slightly negative at 6. Treat the band as
+  valuation context, not a signal. This matters for the Cycle 5 composite score.
+- **Ranges are roughly calibrated (D6).** Past 3-month outcomes landed inside the 10–90 band
+  about 79.5% of the time (target 80%). The stretch z-score uses σ up to the previous close so a
+  big day doesn't damp its own reading.
+- **Data issues found, not fixed:** CTVA has an unadjusted drop on 2026-07-17; MRNA's +178% day
+  on 2026-08-19 needs checking. `suspect_moves` lists them; nothing is filtered silently.
+- **TECH retired from core** (2026-12-13, bg's decision): IB has no security definition for it
+  (error 200). Restore SQL is in `db/db_scripts/retire_tech_from_core.sql`.
