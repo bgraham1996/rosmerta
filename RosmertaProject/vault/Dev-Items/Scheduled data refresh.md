@@ -35,6 +35,8 @@ tags:
 > - **2026-12-14: the launch agent is installed and live** (bg's OK). `~/Library/LaunchAgents/com.rosmerta.refresh.plist` is loaded with `launchctl bootstrap` and runs the main checkout on weekdays at 22:35. Undo: `launchctl bootout gui/$(id -u)/com.rosmerta.refresh` and delete the plist.
 >   - **Test run** (`launchctl kickstart`, 11:42–11:51 UTC): exit 0, every step ✓. 1,374 bars across 98 tickers (96 `core` + 2 benchmarks, now to 2026-12-11); trades 0 new / 39 stored; staleness all fresh.
 >   - **Log fix:** that run's `refresh.err.log` held ~2,100 ib_insync INFO lines (~400 KB), including portfolio and account lines. `refresh run` now sets `ib_insync` to WARNING (`scheduled.quiet_ib_logging`). A check run on `benchmarks` gave 14 stderr lines, no ib_insync lines and no account ids. IB errors still show.
+> - **2026-12-14:** the `holdings` watchlist was added to the default lists (`core`, `benchmarks`, `holdings`), so held names outside `core` (OKLO) are refreshed too.
+> - **Also 2026-12-14:** fixed a silent failure in `ib_api.get_hourly_bars`. A DB save error used to be reported as "empty" and the price step showed ✓; it now raises, and the step reports an error.
 > - **To finish:**
 >   1. bg runs `sudo pmset repeat wake MTWRF 22:30:00`. `pmset -g sched` was still empty on 2026-12-14; without it, the 22:35 run only happens if the Mac is awake.
 >   2. Watch the first week of scheduled runs (`rosmerta refresh status`). Then add weekly fundamentals and daily futures and mark this Done.

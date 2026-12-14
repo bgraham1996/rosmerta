@@ -123,3 +123,61 @@ def test_dividends_lookup_inserts_new_symbol(table):
     conn = _Conn(table)
     assert dividends_api._get_or_create_stock(conn, "NEWCO") != 7
     assert table.inserts == 1
+
+
+# --- IB price fetcher (regression 2026-12-14) -------------------------------
+# The same symbol+exchange lookup lived on in ``IBStockDataFetcher``: OKLO's row
+# was created by the trades import as NYSE, the price fetch looked for
+# (OKLO, SMART), missed it, hit uq_stocks_symbol on insert, and the error was
+# swallowed so 8,864 fetched bars were dropped and reported as "empty".
+
+def test_ib_price_lookup_matches_existing_symbol_on_other_exchange():
+    from price_retrival.ib_api import IBStockDataFetcher
+    table = _StocksTable([(207, "OKLO", "NYSE", None)])
+    f = IBStockDataFetcher(db_config={"dummy": True})
+    f.db_conn = _Conn(table)
+    assert f._get_or_create_stock("OKLO", "SMART", "USD") == 207
+    assert table.inserts == 0
+
+
+def test_ib_price_save_failure_raises_instead_of_looking_empty(monkeypatch):
+    from datetime import datetime, timezone
+
+    from ib_insync import BarData
+
+    from price_retrival.ib_api import IBStockDataFetcher
+
+    class _IB:
+        done = False
+
+        def isConnected(self):
+            return True
+
+        def qualifyContracts(self, c):
+            c.exchange = "SMART"
+            return [c]
+
+        def reqHistoricalData(self, contract, **kw):
+            if self.done:
+                return []
+            self.done = True
+            t = datetime(2026, 12, 10, 15, tzinfo=timezone.utc)
+            return [BarData(date=t, open=1.0, high=1.0, low=1.0, close=1.0, volume=1)]
+
+        def sleep(self, *_):
+            pass
+
+    class _DB:
+        closed = False
+        rolled_back = False
+
+        def rollback(self):
+            type(self).rolled_back = True
+
+    f = IBStockDataFetcher(db_config={"dummy": True})
+    f.ib, f.db_conn = _IB(), _DB()
+    monkeypatch.setattr(f, "_get_or_create_stock", lambda *a: 207)
+    monkeypatch.setattr(f, "_save_bars_to_db", lambda *a, **k: False)
+    with pytest.raises(RuntimeError, match="saving 1 1 hour bars for OKLO"):
+        f.get_hourly_bars("OKLO", "2026-12-09", "2026-12-11")
+    assert _DB.rolled_back

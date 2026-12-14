@@ -80,7 +80,7 @@ All commands accept `--no-db` (skip persistence) where persistence applies. Comm
   API handshake, server time/skew, paper vs live (account ids never shown). Exit 0 = logged in,
   1 = not running, 2 = running but not logged in (e.g. waiting for 2FA). `-q` prints one line
   for schedulers.
-- `refresh run [--lists core,benchmarks] [--no-prices] [--no-trades]` — the scheduled refresh
+- `refresh run [--lists core,benchmarks,holdings] [--no-prices] [--no-trades]` — the scheduled refresh
   (`workflows/refresh_data/scheduled.py`). The steps run in order:
   1. Gateway pre-flight; prices are skipped, not retried, if it's down.
   2. Incremental prices per list via `update_core.main`.

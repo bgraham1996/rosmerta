@@ -206,8 +206,13 @@ class IBStockDataFetcher:
 
     def _get_or_create_stock(self, symbol, exchange, currency):
         """
-        Look up a stock by symbol+exchange. If it doesn't exist,
-        insert a placeholder row. Returns the stock_id.
+        Look up a stock by symbol. If it doesn't exist, insert a placeholder
+        row. Returns the stock_id.
+
+        Symbols are unique in ``stocks`` (``uq_stocks_symbol``); the exchange
+        is metadata. Matching on symbol + exchange missed rows created by other
+        ingesters with a real exchange (e.g. OKLO, created by the trades import
+        as NYSE), then the insert hit the unique constraint (2026-12-14).
         """
         if not self.db_conn or self.db_conn.closed:
             if not self.connect_db():
@@ -215,8 +220,8 @@ class IBStockDataFetcher:
 
         with self.db_conn.cursor() as cur:
             cur.execute(
-                "SELECT stock_id FROM stocks WHERE symbol = %s AND exchange = %s",
-                (symbol, exchange)
+                "SELECT stock_id FROM stocks WHERE symbol = %s",
+                (symbol,)
             )
             row = cur.fetchone()
             if row:
@@ -410,27 +415,36 @@ class IBStockDataFetcher:
 
             self.logger.info(f"Retrieved {len(df)} {bar_size} bars for {ticker}")
 
-            # Persist to database if configured
-            if save_to_db and self.db_config:
-                if not self.db_conn or self.db_conn.closed:
-                    self.connect_db()
-
-                stock_id = self._get_or_create_stock(
-                    ticker, contract.exchange, currency
-                )
-                if stock_id:
-                    self._save_bars_to_db(stock_id, df, bar_size=bar_size)
-                    self._log_fetch(
-                        stock_id, _fetch_log_type(bar_size),
-                        start_date, end_date,
-                        len(df), 'success'
-                    )
-
-            return df
-
         except Exception as e:
             self.logger.error(f"Error fetching data for {ticker}: {e}")
             return None
+
+        # Persist outside the fetch's catch-all: a failed save must surface as
+        # an error, not look like "no data". (On 2026-12-14 OKLO's 8,864 bars
+        # were dropped and the bulk/refresh reported "empty".)
+        if save_to_db and self.db_config:
+            if not self.db_conn or self.db_conn.closed:
+                self.connect_db()
+            try:
+                stock_id = self._get_or_create_stock(
+                    ticker, contract.exchange, currency
+                )
+                if not stock_id:
+                    raise RuntimeError(f"no stocks row for {ticker} (DB unavailable?)")
+                if not self._save_bars_to_db(stock_id, df, bar_size=bar_size):
+                    raise RuntimeError(f"saving {len(df)} {bar_size} bars for {ticker} "
+                                       "to price_bars failed (see the error above)")
+                self._log_fetch(
+                    stock_id, _fetch_log_type(bar_size),
+                    start_date, end_date,
+                    len(df), 'success'
+                )
+            except Exception:
+                if self.db_conn and not self.db_conn.closed:
+                    self.db_conn.rollback()
+                raise
+
+        return df
 
     # ---------------------------------------------------------
     # Futures (contracts-as-stocks) — Phase A: single named contract
