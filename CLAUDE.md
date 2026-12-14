@@ -71,6 +71,9 @@ All commands accept `--no-db` (skip persistence) where persistence applies. Comm
 - `fetch fundamentals <TICKER> [-s -e]` — financial statements from EDGAR (omit dates for all).
 - `fetch dividends <TICKER> [-s -e]` — dividend ex-dates + amounts from IB, derived from daily
   adjusted vs unadjusted closes (default last 10 years; needs IB Gateway).
+- `fetch trades [-s -e]` — executed trades from the IB Flex Web Service (query 1571459; no
+  Gateway; `IB_FLEX_TOKEN` / `IB_FLEX_TRADES_QUERY_ID` in `.env`) into `transaction`/`trade`.
+  **One SendRequest per ~15 minutes at most**: IB locks the token after repeated attempts.
 - `portfolio` — current IB positions with P&L (no DB). `portfolio --db [--reconcile] [--as-of
   YYYY-MM-DD]` instead shows the book derived from stored trades (`data_models/portfolio.py`):
   holdings with unrealised P&L, realised by symbol, closed-trade stats, entitled dividends, and
@@ -373,7 +376,9 @@ There are two distinct kinds of tests, kept separate on purpose:
 - **`tests/` — the automated pytest suite** (`uv run pytest`). DB-free and network-free: it
   covers the indicator registry (`indicators.py`), OHLCV resampling (`utils/bars.py`), the
   `Asset`/`Market` analysis computations (`data_models/`), the dividend metrics
-  (`dividend_analysis.py`), the benchmark/peer averages (`market_comparison.py`), and the
+  (`dividend_analysis.py`), the market-comparison, fair-value, price-range and price-stats
+  modules, portfolio analytics (`data_models/portfolio.py`), the gateway health check and
+  scheduled refresh, the dashboard views' data helpers, and the
   futures storage/registry
   layer (`test_futures.py` → `price_retrival/ohlcv_store.py` + `futures.py`). `tests/conftest.py`
   provides a `FakeConnection`/`FakeDB` that stands in for psycopg2. It began as read-only (the
