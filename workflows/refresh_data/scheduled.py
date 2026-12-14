@@ -26,6 +26,7 @@ unit-tested without IB, Flex or the DB.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import time
 from dataclasses import dataclass, field
@@ -256,6 +257,19 @@ def step_staleness(lists=DEFAULT_LISTS, today: Optional[date] = None) -> tuple[S
 # ============================================================
 # Orchestration
 # ============================================================
+#: Loggers turned down to WARNING for scheduled runs. ib_insync logs every
+#: portfolio / position / account-value update at INFO, account ids included:
+#: ~2,100 lines (~400 KB) per run in refresh.err.log on 2026-12-14. Its
+#: warnings and errors (e.g. "Error 200: No security definition") still show.
+QUIET_LOGGERS = ('ib_insync',)
+
+
+def quiet_ib_logging(level: int = logging.WARNING) -> None:
+    """Keep ib_insync's INFO chatter (with account details) out of the run logs."""
+    for name in QUIET_LOGGERS:
+        logging.getLogger(name).setLevel(level)
+
+
 def credit_trades_refresh(report: dict, when: datetime) -> dict:
     """Mark the trades check fresh as of ``when`` (this run's trades step
     succeeded, but the run log is only written after the staleness check)."""
@@ -287,6 +301,7 @@ def run(lists=DEFAULT_LISTS, prices: bool = True, trades: bool = True,
     ``steps`` overrides any of ``gateway``, ``prices``, ``trades``,
     ``staleness`` (callables matching ``step_*``), for tests.
     """
+    quiet_ib_logging()
     steps = {'gateway': step_gateway, 'prices': step_prices, 'trades': step_trades,
              'staleness': step_staleness, **(steps or {})}
     now = now or (lambda: datetime.now(timezone.utc))

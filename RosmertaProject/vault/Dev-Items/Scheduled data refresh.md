@@ -32,10 +32,12 @@ tags:
 >   - bg retired **TECH from `core`**, applied with `db/db_scripts/retire_tech_from_core.sql`. One row removed; the restore statement is in the script. TECH keeps its price history and its `dividends` membership.
 >   - `core` now has 96 members, and `refresh status` reports everything fresh: `core` and `benchmarks` to 2026-12-10, trades refreshed 2026-12-11.
 >   - bg chose to merge the branches to `main` locally.
+> - **2026-12-14: the launch agent is installed and live** (bg's OK). `~/Library/LaunchAgents/com.rosmerta.refresh.plist` is loaded with `launchctl bootstrap` and runs the main checkout on weekdays at 22:35. Undo: `launchctl bootout gui/$(id -u)/com.rosmerta.refresh` and delete the plist.
+>   - **Test run** (`launchctl kickstart`, 11:42–11:51 UTC): exit 0, every step ✓. 1,374 bars across 98 tickers (96 `core` + 2 benchmarks, now to 2026-12-11); trades 0 new / 39 stored; staleness all fresh.
+>   - **Log fix:** that run's `refresh.err.log` held ~2,100 ib_insync INFO lines (~400 KB), including portfolio and account lines. `refresh run` now sets `ib_insync` to WARNING (`scheduled.quiet_ib_logging`). A check run on `benchmarks` gave 14 stderr lines, no ib_insync lines and no account ids. IB errors still show.
 > - **To finish:**
->   1. bg runs `sudo pmset repeat wake MTWRF 22:30:00`. `pmset -g sched` was still empty on 2026-12-13.
->   2. bg OKs installing the refresh agent (now that `main` has the code).
->   3. After a week of clean runs, add weekly fundamentals and daily futures.
+>   1. bg runs `sudo pmset repeat wake MTWRF 22:30:00`. `pmset -g sched` was still empty on 2026-12-14; without it, the 22:35 run only happens if the Mac is awake.
+>   2. Watch the first week of scheduled runs (`rosmerta refresh status`). Then add weekly fundamentals and daily futures and mark this Done.
 
 # Summary
 Every data refresh is a manual command today, and nothing is scheduled: no cron job and no launchd agent. Before [[Cycle 3]], prod prices stopped at 2026-07-17 and trades at 2026-07-24, and nothing noticed for four months. Run the refreshes on a timer and flag any that didn't happen.
@@ -44,7 +46,8 @@ Every data refresh is a manual command today, and nothing is scheduled: no cron 
 - [x] `rosmerta refresh run` (orchestrator with Gateway pre-flight, run log, exit code) and `refresh status`. Run once for real on 2026-12-11.
 - [x] Log each run to a file: `~/Library/Logs/rosmerta/refresh.jsonl` (per-step status, counts, errors, staleness).
 - [x] **Staleness check:** `refresh status` and the last step of every run. Prices ≤ 2 business days (judged on a list's oldest ticker), fundamentals ≤ 45 days, trades step ≤ 4 days.
-- [ ] Install the launchd agent (template ready, weekdays 22:35) once merged to main; bg sets the 22:30 `pmset` wake.
+- [x] Install the launchd agent: weekdays 22:35, installed and loaded 2026-12-14; a kickstart test run passed.
+- [ ] bg sets the 22:30 `pmset` wake.
 - [ ] **Scheduler:** a launchd job (macOS) on weekdays after the US close. Start with:
   - `workflows/refresh_data/update_core.py` (prices; needs the Gateway)
   - **one** `fetch trades` attempt (Flex; no Gateway). Never retry in a loop: repeated SendRequests caused the 2026-11-12 lockout. If a run fails, wait for the next one.
