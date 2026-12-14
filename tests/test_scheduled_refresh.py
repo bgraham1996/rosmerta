@@ -167,6 +167,19 @@ def test_this_runs_trades_success_counts_as_fresh(tmp_path):
     assert rec['steps'][-1]['status'] == sr.OK and rec['exit_code'] == 0
 
 
+def test_run_quiets_ib_insync_info_logging(tmp_path, caplog):
+    import logging
+    logging.getLogger('ib_insync').setLevel(logging.INFO)
+    sr.run(steps=_steps(), log_path=tmp_path / 'r.jsonl')
+    assert logging.getLogger('ib_insync').level == logging.WARNING
+    with caplog.at_level(logging.INFO):
+        logging.getLogger('ib_insync.wrapper').info('updatePortfolio: account=U123')
+        logging.getLogger('ib_insync.wrapper').error('Error 200: No security definition')
+        logging.getLogger('price_retrival.ib_api').info('Saved 14 1 hour bars')
+    text = caplog.text
+    assert 'U123' not in text and 'Error 200' in text and 'Saved 14' in text
+
+
 def test_flags_skip_steps(tmp_path):
     calls = []
     sr.run(prices=False, trades=False, steps=_steps(calls=calls), log_path=tmp_path / 'r.jsonl')
