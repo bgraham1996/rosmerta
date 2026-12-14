@@ -71,7 +71,11 @@ All commands accept `--no-db` (skip persistence) where persistence applies. Comm
 - `fetch fundamentals <TICKER> [-s -e]` — financial statements from EDGAR (omit dates for all).
 - `fetch dividends <TICKER> [-s -e]` — dividend ex-dates + amounts from IB, derived from daily
   adjusted vs unadjusted closes (default last 10 years; needs IB Gateway).
-- `portfolio` — current IB positions with P&L (no DB).
+- `portfolio` — current IB positions with P&L (no DB). `portfolio --db [--reconcile] [--as-of
+  YYYY-MM-DD]` instead shows the book derived from stored trades (`data_models/portfolio.py`):
+  holdings with unrealised P&L, realised by symbol, closed-trade stats, entitled dividends, and
+  warnings for unmatched sells and unpriced holdings. `--reconcile` compares the derived quantities
+  with live IB positions.
 - `gateway status [-q]` — read-only Gateway health check (`price_retrival/gateway.py`): port,
   API handshake, server time/skew, paper vs live (account ids never shown). Exit 0 = logged in,
   1 = not running, 2 = running but not logged in (e.g. waiting for 2FA). `-q` prints one line
@@ -257,6 +261,25 @@ stock (`RANGE_COLUMNS`):
   data. On prod it averaged 0.795.
 
 `range_cone` gives dated percentile paths for charts. Tested in `tests/test_price_ranges.py`.
+
+### `data_models/portfolio.py` — portfolio analytics (read-only)
+
+Design: `project/design/portfolio-analytics.md`, applied with its recommended defaults. `trade` is
+the source of truth and positions are derived each run; nothing is written to `position`.
+- `fifo_match(trades, opening_lots=None)` → `(open_lots, closed, unmatched)`. FIFO per symbol in
+  `(dt, trade_id)` order. Long-only: a sell with no earlier buy goes to `unmatched` (shares bought
+  before the Flex history starts) and is never invented.
+- `attach_dividends` adds *entitled* income from `dividends` (`ib_adjusted`): shares held at the
+  close before each ex-date × amount. Buying on the ex-date isn't entitled; selling on it is.
+- `holdings` gives NaN unrealised plus a `price_missing` flag when a symbol has no bars, never 0.
+  It uses the latest `1 hour` close at or before `as_of`.
+- `realized_summary`, `performance_stats`, and `reconcile` (derived vs live IB quantities).
+
+`Portfolio(conn, as_of=None)` wraps it, lazy-cached like `Asset`/`Market`, with `get_lots`,
+`get_holdings`, `get_closed_positions`, `get_unmatched`, `get_dividend_events`, `realized_pl(by=)`,
+`unrealized_pl`, `get_performance_stats` and `summary`. **All P&L is gross of commissions** (the
+Flex query has no commission field) and dividends are gross of withholding. Tested in
+`tests/test_portfolio.py`.
 
 ### `indicators.py` — indicator registry
 

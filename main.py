@@ -355,11 +355,20 @@ def fetch_trades(start, end, no_db):
 
 # ─── Portfolio command ──────────────────────────────────────
 @cli.command('portfolio')
-def portfolio():
-    """Show current IB portfolio positions.
+@click.option('--db', 'from_db', is_flag=True,
+              help='Show the book derived from stored trades (FIFO, gross P&L, dividends)')
+@click.option('--reconcile', is_flag=True,
+              help='With --db: compare derived holdings with live IB positions (needs Gateway)')
+@click.option('--as-of', default=None, help='With --db: evaluate the book at YYYY-MM-DD')
+def portfolio(from_db, reconcile, as_of):
+    """Show current IB portfolio positions (or, with --db, the derived book).
 
     Example: rosmerta portfolio
+    Example: rosmerta portfolio --db --reconcile
     """
+    if from_db:
+        _portfolio_from_db(reconcile, as_of)
+        return
     from price_retrival.portfolio import fetch_portfolio
 
     console.print("[cyan]Fetching portfolio from Interactive Brokers…[/cyan]\n")
@@ -426,6 +435,110 @@ def portfolio():
         f"[bold]Realised P&L:[/bold]       "
         f"[{realised_style}]{total_realised:>+12,.2f}[/{realised_style}]"
     )
+
+
+def _fmt_money(v, signed=True):
+    import math
+    if v is None or (isinstance(v, float) and math.isnan(v)):
+        return "—"
+    style = "green" if v >= 0 else "red"
+    return f"[{style}]{v:+,.2f}[/{style}]" if signed else f"{v:,.2f}"
+
+
+def _portfolio_from_db(reconcile, as_of):
+    """`portfolio --db`: the book derived from `trade` (data_models.portfolio)."""
+    import math
+    import psycopg2
+    import pandas as pd
+    from data_models.portfolio import Portfolio, reconcile as reconcile_positions
+
+    conn = psycopg2.connect(**get_db_config())
+    try:
+        conn.set_session(readonly=True)
+        p = Portfolio(conn, as_of=as_of)
+        s = p.summary()
+        h = p.get_holdings()
+        realized = p.realized_pl(by='symbol')
+        stats = p.get_performance_stats()
+        unmatched = p.get_unmatched()
+    finally:
+        conn.close()
+
+    console.print(f"[bold]Book derived from {s['trades']} trades[/bold] "
+                  f"(FIFO, as of {s['as_of']:%Y-%m-%d %H:%M} UTC). "
+                  "[yellow]All P&L is gross of commissions; dividends are entitled income, "
+                  "gross of withholding.[/yellow]\n")
+
+    table = Table(title="Open holdings")
+    for col, just in (("Symbol", "left"), ("Qty", "right"), ("Avg cost", "right"),
+                      ("Last close", "right"), ("Bar (UTC)", "left"), ("Mkt value", "right"),
+                      ("Unrealised", "right"), ("Unreal. %", "right"), ("Dividends", "right"),
+                      ("Lots", "right")):
+        table.add_column(col, justify=just)
+    for r in h.itertuples(index=False):
+        missing = r.price_missing
+        table.add_row(
+            f"[cyan bold]{r.symbol}[/cyan bold]", f"{r.qty:,.0f}", f"{r.avg_cost:,.2f}",
+            "[yellow]no price[/yellow]" if missing else f"{r.last_close:,.2f}",
+            "—" if missing else f"{pd.Timestamp(r.last_bar_ts):%Y-%m-%d %H:%M}",
+            "—" if missing else f"{r.market_value:,.2f}",
+            _fmt_money(None if missing else r.unrealized),
+            "—" if missing else f"{r.unrealized_pct * 100:+.1f}%",
+            f"{r.dividends:,.2f}", str(r.lots))
+    console.print(table)
+
+    rt = Table(title="Closed (realised, by symbol)")
+    for col in ("Symbol", "Slices", "Shares", "Cost", "Realised", "Dividends", "Return",
+                "Total return"):
+        rt.add_column(col, justify="left" if col == "Symbol" else "right")
+    for r in realized.itertuples(index=False):
+        rt.add_row(f"[cyan]{r.symbol}[/cyan]", str(r.slices), f"{r.shares:,.0f}",
+                   f"{r.cost:,.2f}", _fmt_money(r.realized), f"{r.dividends:,.2f}",
+                   f"{r.return_pct * 100:+.1f}%", f"{r.total_return_pct * 100:+.1f}%")
+    console.print(rt)
+
+    if stats.get('slices'):
+        console.print(
+            f"[bold]Closed trades:[/bold] {stats['slices']} slices over {stats['symbols']} "
+            f"symbols · win rate {stats['win_rate'] * 100:.0f}% ({stats['wins']}W/{stats['losses']}L)"
+            f" · payoff {'—' if math.isnan(stats['payoff_ratio']) else f'{stats['payoff_ratio']:.2f}'}"
+            f" · median hold {stats['median_hold_days']:.0f} days · best {stats['best']}, "
+            f"worst {stats['worst']}")
+    console.print(
+        f"[bold]Totals:[/bold] realised {_fmt_money(s['realized'])} · unrealised "
+        f"{_fmt_money(s['unrealized'])} · dividends {s['dividends']:,.2f} · market value "
+        f"{s['market_value']:,.2f} on cost {s['cost_basis']:,.2f}")
+
+    if s['unmatched_sells']:
+        gaps = ', '.join(f"{r.symbol} {r.qty:,.0f} ({pd.Timestamp(r.dt):%Y-%m-%d})"
+                         for r in unmatched.itertuples(index=False))
+        console.print(f"[yellow]⚠ {s['unmatched_sells']} sell(s) have no earlier buy in the "
+                      f"trade history (bought before it starts), so realised P&L leaves them "
+                      f"out: {gaps}[/yellow]")
+    if s['unpriced']:
+        console.print(f"[yellow]⚠ No stored prices for: {', '.join(s['unpriced'])} "
+                      "(unrealised shown as —, not 0)[/yellow]")
+
+    if reconcile:
+        from price_retrival.portfolio import fetch_portfolio
+        live = fetch_portfolio(host='127.0.0.1', port=4001)
+        if not live:
+            console.print("[red]Reconcile: could not read IB positions (is the Gateway up?)[/red]")
+            return
+        ib = pd.DataFrame([{'symbol': x['symbol'], 'qty': float(x['position'])}
+                           for x in live if x.get('sec_type', 'STK') == 'STK'])
+        rec = reconcile_positions(h, ib)
+        ct = Table(title="Reconcile: derived holdings vs live IB positions (quantities only)")
+        for col in ("Symbol", "Derived", "IB", "Difference", "Status"):
+            ct.add_column(col, justify="left" if col in ("Symbol", "Status") else "right")
+        for r in rec.itertuples(index=False):
+            style = "green" if r.status == 'match' else "yellow"
+            ct.add_row(r.symbol, f"{r.derived_qty:,.0f}", f"{r.ib_qty:,.0f}",
+                       f"{r.difference:+,.0f}", f"[{style}]{r.status}[/{style}]")
+        console.print(ct)
+        n_ok = int((rec['status'] == 'match').sum())
+        console.print(f"{n_ok} of {len(rec)} symbols match. 'more in IB' usually means shares "
+                      "bought before the trade history starts (design decision 3).")
 
 
 # ─── Gateway command group ──────────────────────────────────
