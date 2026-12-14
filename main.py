@@ -596,8 +596,8 @@ def refresh():
 
 
 @refresh.command('run')
-@click.option('--lists', default='core,benchmarks',
-              help='Comma-separated watchlists to refresh prices for (default: core,benchmarks)')
+@click.option('--lists', default='core,benchmarks,holdings',
+              help='Comma-separated watchlists to refresh prices for (default: core,benchmarks,holdings)')
 @click.option('--no-prices', is_flag=True, help='Skip the Gateway check and price refresh')
 @click.option('--no-trades', is_flag=True, help='Skip the single Flex trades attempt')
 def refresh_run(lists, no_prices, no_trades):
@@ -617,7 +617,7 @@ def refresh_run(lists, no_prices, no_trades):
 
 
 @refresh.command('status')
-@click.option('--lists', default='core,benchmarks', help='Watchlists to check')
+@click.option('--lists', default='core,benchmarks,holdings', help='Watchlists to check')
 @click.option('--runs', default=5, type=int, help='How many recent runs to list')
 def refresh_status(lists, runs):
     """Staleness now, and the most recent scheduled runs (read-only)."""

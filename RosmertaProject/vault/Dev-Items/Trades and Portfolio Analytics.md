@@ -29,7 +29,9 @@ tags:
 >   3. Add Cash Transactions (D6).
 >
 >   Then re-run `fetch trades` once (idempotent on `ib_trade_id`) and `portfolio --db --reconcile`.
-> - **Proposed next:** a `holdings` watchlist so OKLO gets prices (D5; a DB write, needs bg's OK); the Dash view (phase 4).
+> - **2026-12-14, `holdings` watchlist created** (bg's OK; D5): ABT, ADSK, BNTX, OKLO and SMR (live IB positions), via `db/db_scripts/holdings_watchlist.sql`. It's added to the refresh defaults, so the 22:35 job keeps it current. OKLO backfilled: 4,578 hourly bars from its May 2024 listing. `portfolio --db` now prices it: 32 @ 18.14 vs 42.80 cost, **−789.00 (−57.6%)**; total unrealised −936.34.
+> - **Bug found and fixed on the way:** the IB price fetcher looked stocks up by symbol + exchange (the same bug fixed in the trades and dividends fetchers on 2026-11-12). OKLO's row, created by the trades import as NYSE, was missed and the insert hit `uq_stocks_symbol`. That error was swallowed, so 8,864 fetched bars were dropped and reported "empty". The fetcher now looks up by symbol alone, and a failed save raises after a rollback, so the refresh reports it as an error. Regression tests are in `tests/test_stock_lookup.py`.
+> - **Next:** the Dash view (phase 4). Keep `holdings` in step when the book changes (`portfolio --db --reconcile` lists live positions).
 
 # Feature Summary
 Now that executed trades land in `transaction` + `trade` (via `fetch trades`), build the **portfolio analytics layer**: realized/unrealized P&L, open positions, cost basis, holding periods, and per-trade outcomes. This is the payoff of the IB Flex work — turning raw executions into the position/performance picture the `position` table was designed for. Trader is **long-only** (buy then sell, never short), so position matching can assume that.

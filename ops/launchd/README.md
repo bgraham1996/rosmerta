@@ -9,7 +9,7 @@ Board: `RosmertaProject/vault/Dev-Items/Scheduled data refresh.md`. The Gateway 
 
 1. **Gateway pre-flight** (`gateway status`). If the Gateway isn't logged in (e.g. the
    Sunday 2FA tap was missed), prices are **skipped**, not retried.
-2. **Prices**: incremental hourly bars for `core` and `benchmarks` (`update_core.py`).
+2. **Prices**: incremental hourly bars for `core`, `benchmarks` and `holdings` (`update_core.py`; `holdings` = every stock currently held, `db/db_scripts/holdings_watchlist.sql`).
 3. **Trades**: exactly **one** Flex attempt. No retry loop: repeated SendRequests
    caused the 2026-11-12 lockout.
 4. **Staleness**: `core`/`benchmarks` prices must be at most 2 business days old,

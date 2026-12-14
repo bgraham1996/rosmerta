@@ -37,7 +37,7 @@ from typing import Callable, Optional
 import numpy as np
 
 #: Watchlists refreshed by default.
-DEFAULT_LISTS = ('core', 'benchmarks')
+DEFAULT_LISTS = ('core', 'benchmarks', 'holdings')
 #: Run log (JSON lines). Override with the ROSMERTA_LOG_DIR environment variable.
 LOG_DIR = Path(os.environ.get('ROSMERTA_LOG_DIR', Path.home() / 'Library' / 'Logs' / 'rosmerta'))
 RUN_LOG = LOG_DIR / 'refresh.jsonl'
