@@ -140,6 +140,10 @@ def test_performance_stats_and_realized_summary():
     with pytest.raises(ValueError):
         pf.realized_summary(closed, 'year')
     assert pf.performance_stats(closed.iloc[0:0]) == {'slices': 0}
+    # nothing closed yet (an as_of before the first sell): empty, not an error
+    for by in ('symbol', 'month', 'total'):
+        empty = pf.realized_summary(pf.fifo_match(t.iloc[0:1])[1], by)
+        assert empty.empty and by in empty.columns
 
 
 def test_reconcile_statuses():

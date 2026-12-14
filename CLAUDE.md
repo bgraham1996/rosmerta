@@ -297,7 +297,19 @@ view. Views subclass `base.View`, self-register with `@register_view("key")` (re
 the package is what triggers registration). `theme.py`, `figures/` (Plotly figure builders), and
 `assets/style.css` support the views.
 
-Views: `asset_deep_dive`, `watchlist_overview`, `dividend_returns`, `market_vs_asset`, `placeholder`.
+Views: `asset_deep_dive`, `watchlist_overview`, `dividend_returns`, `market_vs_asset`, `portfolio`,
+`placeholder`.
+
+`portfolio` (over `data_models.portfolio`, with an as-of date) has three tabs:
+- **Holdings**: headline strip, open holdings grid, completeness warnings (unmatched sells,
+  unpriced names), and entitled dividend payments.
+- **Closed trades**: stats strip, realised by month of exit, holding period vs return, and every
+  closed FIFO slice.
+- **Trade chart**: a traded symbol's daily price with buy/sell markers and average cost while
+  held.
+
+It says throughout that P&L is gross. Helpers (`book_view_data`, `symbol_trades`, `avg_cost_for`)
+are tested in `tests/test_portfolio_view.py`; figures live in `dashboards/figures/portfolio.py`.
 
 `market_vs_asset` (watchlist + benchmark: SPY / XLV / watchlist average / peer group) has four tabs
 (the fourth, **Stats**, is described under `price_stats.py` above):

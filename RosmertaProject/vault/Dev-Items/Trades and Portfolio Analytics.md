@@ -31,7 +31,17 @@ tags:
 >   Then re-run `fetch trades` once (idempotent on `ib_trade_id`) and `portfolio --db --reconcile`.
 > - **2026-12-14, `holdings` watchlist created** (bg's OK; D5): ABT, ADSK, BNTX, OKLO and SMR (live IB positions), via `db/db_scripts/holdings_watchlist.sql`. It's added to the refresh defaults, so the 22:35 job keeps it current. OKLO backfilled: 4,578 hourly bars from its May 2024 listing. `portfolio --db` now prices it: 32 @ 18.14 vs 42.80 cost, **−789.00 (−57.6%)**; total unrealised −936.34.
 > - **Bug found and fixed on the way:** the IB price fetcher looked stocks up by symbol + exchange (the same bug fixed in the trades and dividends fetchers on 2026-11-12). OKLO's row, created by the trades import as NYSE, was missed and the insert hit `uq_stocks_symbol`. That error was swallowed, so 8,864 fetched bars were dropped and reported "empty". The fetcher now looks up by symbol alone, and a failed save raises after a rollback, so the refresh reports it as an error. Regression tests are in `tests/test_stock_lookup.py`.
-> - **Next:** the Dash view (phase 4). Keep `holdings` in step when the book changes (`portfolio --db --reconcile` lists live positions).
+> - **2026-12-14, Dash view built** (branch `worktree-portfolio-view`): `dashboards/views/portfolio.py` + `dashboards/figures/portfolio.py`, with an as-of date and three tabs:
+>   - **Holdings:** headline strip, holdings grid, warnings, entitled dividend payments.
+>   - **Closed trades:** stats strip, realised by month of exit, holding period vs return, closed-slice grid.
+>   - **Trade chart:** price with buy/sell markers and average cost.
+>   - Tests: `tests/test_portfolio_view.py` (5); suite 387 passing.
+> - **Verified against prod by driving the callbacks over HTTP** (the Chrome extension isn't connected, so nobody has looked at it in a browser yet):
+>   - The current book loads in 2 s and matches the CLI: unrealised −936.34, realised +697.41, 20 closed slices, 14 dividend payments.
+>   - As of 2026-07-01: 9 trades, 3 holdings, nothing closed.
+>   - Charts for OKLO, PFE and KO render (KO: sell marker only).
+> - **Bug fixed on the way:** `realized_summary` failed when nothing had closed yet (any as-of before the first sell). It now returns an empty summary; a test was added.
+> - **Left:** bg's browser check (`uv run main.py dashboard` → Portfolio); the Flex portal changes (D3/D4/D6). Keep `holdings` in step when the book changes (`portfolio --db --reconcile` lists live positions).
 
 # Feature Summary
 Now that executed trades land in `transaction` + `trade` (via `fetch trades`), build the **portfolio analytics layer**: realized/unrealized P&L, open positions, cost basis, holding periods, and per-trade outcomes. This is the payoff of the IB Flex work — turning raw executions into the position/performance picture the `position` table was designed for. Trader is **long-only** (buy then sell, never short), so position matching can assume that.
@@ -43,7 +53,7 @@ Now that executed trades land in `transaction` + `trade` (via `fetch trades`), b
 - [x] Metrics: realized P&L per closed position, current holdings + unrealized P&L (latest `1 hour` close from `price_bars`), holding-period distribution, win rate, avg gain/loss.
 - [x] Dividend income per lot (shares open the day before each ex-date × amount) and total return (design Decision 6).
 - [x] Expand the `portfolio` CLI command: `portfolio --db [--reconcile]` (2026-12-14).
-- [ ] Surface via a Dash view (`dashboards/views/`; phase 4).
+- [x] Surface via a Dash view: `dashboards/views/portfolio.py` (2026-12-14; awaiting bg's browser check).
 - [x] Tests: `tests/test_portfolio.py` (pure + stub connection).
 
 # Dependencies
