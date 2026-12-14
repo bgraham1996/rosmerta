@@ -588,6 +588,58 @@ def gateway_status_cmd(host, port, quiet):
     sys.exit(exit_code(status))
 
 
+@gateway.command('stop')
+@click.option('--port', default=4001, type=int, help='Gateway API port (default: 4001)')
+def gateway_stop_cmd(port):
+    """Stop the headless Gateway (to use IBKR Mobile or the website).
+
+    IBKR allows one login at a time on a live account. Works whether the
+    Gateway runs under the launch agent (unloaded until `gateway start` or the
+    next login) or was started by hand. Scheduled refreshes skip prices while
+    it's stopped.
+    """
+    import sys
+    from price_retrival.gateway_control import stop
+
+    with console.status("Stopping the IB Gateway..."):
+        res = stop(port=port)
+    colour = 'green' if res['ok'] else 'red'
+    via = f" (via {res['method']})" if res['method'] else ''
+    console.print(f"[{colour}]{res['message']}[/{colour}]{via}")
+    sys.exit(0 if res['ok'] else 1)
+
+
+@gateway.command('start')
+@click.option('--port', default=4001, type=int, help='Gateway API port (default: 4001)')
+@click.option('--wait/--no-wait', default=True,
+              help='Wait for the login to finish (default: wait)')
+@click.option('--timeout', default=180, type=int, help='Seconds to wait for the login')
+def gateway_start_cmd(port, wait, timeout):
+    """Start the headless Gateway (approve the 2FA prompt on your phone).
+
+    Uses the launch agent when it's installed, else runs IBC's start script.
+    With --wait (the default) it polls until logged in. Exit 0 = logged in,
+    1 = failed to start, 2 = started but not logged in yet.
+    """
+    import sys
+    from price_retrival.gateway import summary_line
+    from price_retrival.gateway_control import start, wait_for_login
+
+    res = start(port=port)
+    via = f" (via {res['method']})" if res['method'] else ''
+    console.print(f"[{'green' if res['ok'] else 'red'}]{res['message']}[/]{via}")
+    if not res['ok']:
+        sys.exit(1)
+    if not wait:
+        sys.exit(0)
+    from price_retrival.gateway import gateway_status
+    with console.status(f"Waiting up to {timeout}s for the login (approve 2FA on your phone)..."):
+        status = wait_for_login(timeout=timeout,
+                                check=lambda: gateway_status(port=port))
+    console.print(summary_line(status))
+    sys.exit(0 if status['ok'] else 2)
+
+
 # ─── Refresh command group ──────────────────────────────────
 @cli.group()
 def refresh():
