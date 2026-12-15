@@ -25,12 +25,12 @@ A **price model from the financials**: turn multiples and fundamentals into an i
 # Development Plan
 - [x] **Peer-multiple method**: peer-median P/E, P/S and P/FCF × the stock's own TTM per-share figure → implied prices. Only used for real industry/sector peer groups, not the universe fallback.
 - [x] **Own-history method** (mean reversion): the stock's trailing 5-year median multiple × current TTM figure (past values only).
-- [ ] ~~**Cash-flow method**: a simple two-stage FCF-per-share DCF.~~ **Deferred** (bg, 2026-12-11; D5). Leave room for a third method in the band, but don't build it this cycle.
+- [-] ~~**Cash-flow method**: a simple two-stage FCF-per-share DCF.~~ **Deferred** (bg, 2026-12-11; D5). Leave room for a third method in the band, but don't build it this cycle.
 - [x] Combine into a band: the interquartile range of the valid method outputs → low/high, median → mid. A band needs ≥ 2 methods from ≥ 2 different multiples; methods with negative or missing inputs are skipped and the used ones listed.
 - [x] Output per stock (`fair_value_snapshot`): price, fair-value low/mid/high, upside to mid, band position, methods used, each method's implied price, and fundamentals age. Daily history via `fair_value_history` (point-in-time, per D7).
 - [x] Backtest (`fair_value_backtest`): month-end upside quintiles, bar-count forward returns (same convention as `Asset.get_offset_growth`, computed on the daily panel) minus the cross-section mean, and Spearman IC. Result: no edge (see above).
 - [x] Tests: each method on hand-built fundamentals, band quantiles and validity rules, no peer methods for universe fallback, history uses only the past, backtest mechanics on an injected panel with a known answer.
-- [ ] bg reviews and marks Done.
+- [x] bg reviews and marks Done. *(2026-12-15)*
 
 # Dependencies
 ##### Depends on

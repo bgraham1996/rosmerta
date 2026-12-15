@@ -55,7 +55,8 @@ Rosmerta is a [uv](https://docs.astral.sh/uv/) project (Python 3.13, pinned via
 ## Prerequisites
 
 - **Python 3.13+** with **uv**
-- **PostgreSQL** (for data storage; defaults point at a LAN host `10.0.0.1:5432/stocks`)
+- **PostgreSQL** (for data storage; prod runs locally with `DB_HOST=localhost`, though the code
+  defaults still point at the old LAN host `10.0.0.1:5432/stocks`)
 - **Interactive Brokers Gateway** reachable at `127.0.0.1:4001` (a **live** login; the API is
   read-only and nothing places orders) for price data and portfolio. Headless setup:
   [`ops/ibc/README.md`](ops/ibc/README.md)

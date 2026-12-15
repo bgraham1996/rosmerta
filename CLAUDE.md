@@ -54,13 +54,16 @@ The README documents an `rosmerta ...` entry point via `pip install -e .`, but t
 
 - `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USER` / `DB_PASS` — PostgreSQL connection. `get_db_config()`
   returns a psycopg2-style dict (keys: `host, port, dbname, user, password`), or `None` when
-  `no_db=True`. Defaults point at a LAN Postgres (`10.0.0.1:5432/stocks`).
+  `no_db=True`. The code defaults point at the old LAN Postgres (`10.0.0.1:5432/stocks`), but
+  prod (`rosmerta__prod`) runs **locally on the Mac**: `.env` has `DB_HOST=localhost`, Homebrew
+  PostgreSQL 15 on port 5432 (found 2026-12-15; the rest of the move is the "Move PostgreSQL
+  Local" board item).
 - `email` — required User-Agent for the SEC EDGAR API (SEC mandates a contact email; 10 req/s limit).
 
 Interactive Brokers: a TWS/IB **Gateway** must be reachable at `127.0.0.1:4001`. It is a **live**
 login, not paper (checked 2026-12-11 with `gateway status`); nothing in rosmerta places orders.
-The gateway runs on the Mac (Gateway 10.51 in `~/Applications`); the DB typically lives on a
-separate Ubuntu box. The headless setup (IBC + launchd; credentials only in `~/ibc/config.ini`,
+The gateway runs on the Mac (Gateway 10.51 in `~/Applications`), and so does the prod DB (see
+Configuration above). The headless setup (IBC + launchd; credentials only in `~/ibc/config.ini`,
 never in the repo) is documented in `ops/ibc/README.md` and `project/design/headless-ib.md`.
 
 ## CLI surface (`main.py`)

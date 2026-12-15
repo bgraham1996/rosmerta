@@ -31,7 +31,7 @@ Join price to financials to get **valuation multiples as time series**, then com
 - [x] Daily multiples (`multiples_panels`): **P/E** (market cap / TTM net income, consistent with the share count rather than diluted EPS), **P/S**, **P/FCF**, **P/B**, **EV/Sales**, and **earnings / FCF yield**.
 - [x] Per stock (`multiples_snapshot`): current value, own 5-year median and percentile, peer median (leave-one-out, ≥ 3 values) and premium/discount to both, plus TTM inputs, FCF basis and fundamentals age. Non-positive denominators give NaN, never a nonsense ratio. `multiple_history` is for charts.
 - [x] Tests: TTM paths (quarters, annual, bridge, non-consecutive, missing prior year), label drift, filing-lag alignment, losses, missing debt, peer and history maths.
-- [ ] bg reviews and marks Done.
+- [x] bg reviews and marks Done. *(2026-12-15)*
 
 # Dependencies
 ##### Depends on

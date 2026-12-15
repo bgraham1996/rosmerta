@@ -31,7 +31,7 @@ A **price model from stock movements**: given how a stock has actually moved, wh
 - [x] **Market-conditioned version**: a cone from residual weekly returns (stock − β × SPY, β from `risk_metrics`), reported as `residual_3m_width` and `market_share_3m`.
 - [x] Calibration check per stock: coverage plus below/above shares, using only data before each test date.
 - [x] Tests: constant-return and seeded paths, ordering and widening of the cone, width vs normal theory, stretch sign and percentile, residual maths, ~80% calibration on a random walk, snapshot on a synthetic market-factor universe.
-- [ ] bg reviews and marks Done.
+- [x] bg reviews and marks Done. *(2026-12-15)*
 
 # Dependencies
 ##### Depends on

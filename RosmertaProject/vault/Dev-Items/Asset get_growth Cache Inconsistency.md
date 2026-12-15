@@ -1,15 +1,17 @@
 ---
 FileType: 🚥 Dev Item
 Type: Tech-Debt
-Status: Backlog
+Status: Planned
 Priority: 🟢
 Bucket: analysis
-Cycle:
+Cycle: "5"
 DependsOn: 
 StartDate: 
 EndDate: 
 tags: 
 ---
+> [!info] 2026-12-15: scheduled into [[Cycle 5]] by bg (draft plan made during the board tidy). Part of the small-fixes bundle; checked 2026-12-15 and still open.
+
 > [!info] Checked 2026-11-11 — **still open.** `64703ef` fixed cache *invalidation* (`clear_price_cache` cascades, `clear_growth` added) but `Asset.get_growth` (now `data_models.py:134`) still recomputes on every call with no `_growth_cache` guard.
 
 # Summary

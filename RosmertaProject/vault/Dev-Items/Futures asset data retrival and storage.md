@@ -1,7 +1,7 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Backlog
 Priority: 🔴
 Bucket: core-components
 Cycle:
@@ -10,6 +10,8 @@ StartDate: 2026-09-20
 EndDate: 
 tags: 
 ---
+> [!info] 2026-12-15: epic back to **Backlog** (board tidy). Schema, storage, IB retrieval, the continuous series and dashboard viewing are done. The remaining children ([[Futures in Asset and Market]], [[Futures continuous series follow-ups]]) are unscheduled, and no future is held or watched, so the scheduled refresh doesn't fetch futures either. Reopen when a futures use comes up.
+
 > [!info] Epic status — 2026-11-11. Schema + storage shipped in [[Cycle 1]]; IB retrieval + continuous series in [[Cycle 2]]. Remaining children (unscheduled): [[Futures in Asset and Market]], [[Futures continuous series follow-ups]]. Dashboard viewability is in flight on draft PR #13. Epics carry no `Cycle` — their children do.
 
 > [!note] Epic — decomposed 2026-09-20. This is now the umbrella for futures support; the actionable near-term slices are broken out into their own items (see Links). Kept your 🔴 / `core-components`.

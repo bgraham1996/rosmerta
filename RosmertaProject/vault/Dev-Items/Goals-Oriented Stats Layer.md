@@ -26,11 +26,11 @@ The 2026-04-24 log asked for **goals, not just features** — concrete numbers t
 # Development Plan
 - [x] Per-asset stats on `Asset` (`get_price_stats`, maths in `price_stats.stock_stats`): 52-week high/low/average and range position, YTD return/high/low, average weekly/monthly move and up-week share, realised vol over 1m/3m/1y with its 5-year percentile, drawdowns, and whether the price is above its 200-day average.
 - [x] Dividend stats: yield, growth, payout cadence. Joined from `dividend_analysis.compute_metrics` (`with_dividend_stats`) rather than recomputed.
-- [ ] ~~A fundamental-to-price metric (e.g. P/E, P/S) joining latest fundamentals to latest price.~~ Moved to [[Valuation multiples history]].
+- [-] ~~A fundamental-to-price metric (e.g. P/E, P/S) joining latest fundamentals to latest price.~~ Moved to [[Valuation multiples history]].
 - [x] Cross-sectional versions on `Market` (`get_stats_table`): percentile ranks plus a breadth summary (near highs/lows, above the 200-day average, up YTD, medians).
 - [x] Formalise `workflows/macro_stats/`: the running 20-day returns idea is now the `move_20d_*` distribution (median, p10/p90, share positive over 5 years, daily resolution). The workflow scripts themselves are left as they are.
 - [x] Dashboard: the **Stats** tab in the Market vs Asset view, with a breadth strip, a grid, and row click opening the stock. FakeDB tests cover the `Asset`/`Market` wrappers; pure tests cover the maths.
-- [ ] bg reviews and marks Done.
+- [x] bg reviews and marks Done. *(2026-12-15)*
 
 # Dependencies
 ##### Depends on
