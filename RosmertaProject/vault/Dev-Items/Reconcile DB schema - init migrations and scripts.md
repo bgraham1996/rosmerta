@@ -1,20 +1,20 @@
 ---
 FileType: 🚥 Dev Item
 Type: Tech-Debt
-Status: In Progress
+Status: Done
 Priority: 🟢
 Bucket: tech-debt
 Cycle: "4"
 DependsOn: 
 StartDate: 2026-12-15
-EndDate: 
+EndDate: 2026-12-15
 tags: 
 ---
 > [!info] Carried from [[Cycle 3]] into [[Cycle 4]] / [[V1003]] at the Cycle 3 close on 2026-12-08 (not finished in Cycle 3).
 
 > [!info] Progress — 2026-11-11 (scheduled into [[Cycle 3]]). `init.sql` now creates `price_bars` + the `price_hourly` view (PR #9, merged). PR #12 (merged 2026-11-12, `98985af`) added the futures columns to `stocks` (`parent_stock_id`, `sec_type` + its 4-value CHECK, `expiry`, `multiplier`) and switched to `UNIQUE(symbol)`. Verified by loading `init.sql` into a throwaway Postgres 16: it builds clean, and a futures root/contract/`CONTFUT` round-trip works. **Still missing from `init.sql`** (exact diff vs live prod, 2026-11-12 sanity check): tables `trade`, `transaction`, `transfer`, `position`, `watchlist_members`; view `v_watchlists`; `dividends` columns `created_at`, `declaration_date`, `dividend_type`, `record_date`, `source`; `fundamentals` columns `investment_income`, `net_interest_income`, `noninterest_expense`, `noninterest_income`, `premiums_earned`, `provision_for_credit_losses`, `research_and_development`, `sga_expense`. Cosmetic: live `price_bars` FK is still named `price_hourly_stock_id_fkey`. The rest of the plan below (legacy archive, create bundle + run order, script separation, convention doc) is untouched.
 
-> [!success] **Built 2026-12-15** (branch `worktree-schema-reconcile`; awaiting bg's review). Layout and rules are in `db/README.md`.
+> [!success] **Done 2026-12-15**: merged locally as `e6807bf` and pushed to GitHub; bg marked it Done. Layout and rules are in `db/README.md`. Follow-up, not part of this item: `align_with_create_bundle.sql` is still to be applied to prod.
 > - **Fresh-create bundle:** `db/init.sql` (now with the dividends and fundamentals columns, in prod's column order) → `db/create/watchlists.sql` → `db/create/portfolio.sql` (with `ib_trade_id`). `db/rebuild.sh` applies them, with its broken `db_scripts/` paths fixed, and refuses to run on a database that already has tables.
 > - **Verified** on a throwaway Postgres 15 (prod's version). A fresh build's `pg_dump --schema-only` matches prod's dump except for three things, all fixed by the new migration below.
 > - **Drift found in prod:** `v_latest_fundamentals` was created as `f.*` before the 8 later `fundamentals` columns existed, so prod's view lacks them (nothing reads it today). Also cosmetic: the FK still named `price_hourly_stock_id_fkey`, and an old `parent_stock_id` comment. `db/db_scripts/migrations/align_with_create_bundle.sql` fixes all three. It's idempotent and tested twice on a copy of prod's schema, after which the schemas match. **Not applied to prod**: bg to run it or ask for it.
