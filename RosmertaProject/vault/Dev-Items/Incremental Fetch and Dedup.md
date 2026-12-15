@@ -1,20 +1,20 @@
 ---
 FileType: 🚥 Dev Item
 Type: Enhancement
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: data-quality
 Cycle: "4"
 DependsOn: 
 StartDate: 2026-12-15
-EndDate: 
+EndDate: 2026-12-15
 tags: 
 ---
 > [!info] Carried from [[Cycle 3]] into [[Cycle 4]] / [[V1003]] at the Cycle 3 close on 2026-12-08 (not finished in Cycle 3).
 
 > [!info] Progress — 2026-11-11 (scheduled into [[Cycle 3]]). The **price** half is largely done in the workflows: `workflows/refresh_data/update_core.py` / `update_futures.py` read the last stored bar per ticker **per bar size** (`get_last_price_dates`) and fetch forward from it, upserting `ON CONFLICT`. Still open: the same for the CLI `fetch`/`bulk price` paths, skipping already-present fundamentals before the EDGAR request (today it re-fetches and relies on `ON CONFLICT`), reading `fetch_log` in the freshness path, and `set()`-deduping watchlist tickers.
 
-> [!success] **Built 2026-12-15** (branch `worktree-incremental-fetch`; awaiting bg's review to mark Done)
+> [!success] **Done 2026-12-15**: merged locally as `6e44d83` and pushed to GitHub; bg marked it Done.
 > - `fetch price TICKER` and `bulk price --list L` no longer need `--start`/`--end`. Without `--start` each ticker continues from the day of its last stored bar at that bar size, and `--end` defaults to tomorrow. `bulk price --dry-run` shows each ticker's start. An explicit `--start` still backfills or repairs a fixed range.
 > - The window helpers (`incremental_starts`, `get_last_bar_times`, `tomorrow`, `default_start_for`, `start_from_last_bar`) now live in `price_retrival/bulk_fetch.py`, and `update_core` imports them, so the CLI and the scheduled refresh share one rule.
 > - `get_watchlist_tickers` de-duplicates by symbol and logs any duplicates it drops.
