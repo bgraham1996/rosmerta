@@ -12,7 +12,11 @@ Run by launchd on weekdays after the US close (``ops/launchd/``), or by hand as
    SendRequests caused the 2026-11-12 lockout. ``IBTradesFetcher`` already
    waits out IB's soft throttle a couple of times internally; if it still
    fails, the next scheduled run tries again.
-4. **Staleness**: the age of the newest data, judged against thresholds, so a
+4. **Fundamentals** (weekly, no Gateway needed): when the newest successful
+   EDGAR fetch in ``fetch_log`` is ``FUNDAMENTALS_EVERY_DAYS`` or more days
+   old, one ``bulk_fetch_fundamentals`` pass over ``FUNDAMENTALS_LISTS``;
+   otherwise the step reports "not due" and does nothing.
+5. **Staleness**: the age of the newest data, judged against thresholds, so a
    missed run is visible in the log and in ``rosmerta refresh status``.
 
 Every run appends one JSON line to ``RUN_LOG`` (default
@@ -44,13 +48,22 @@ RUN_LOG = LOG_DIR / 'refresh.jsonl'
 
 #: Staleness thresholds. Prices: business days since a list's *oldest* last bar
 #: (so one ticker stuck behind is caught). Fundamentals: calendar days since the
-#: last successful EDGAR fetch (informational until a weekly fundamentals job
-#: is scheduled). Trades: calendar days since the last successful trades step
-#: in the run log (the newest trade itself depends on bg trading, so it is
-#: only reported, never judged).
+#: last successful EDGAR fetch; the weekly step keeps it under 7, so 14 means
+#: a whole weekly pass was missed. Trades: calendar days since the last
+#: successful trades step in the run log (the newest trade itself depends on bg
+#: trading, so it is only reported, never judged).
 PRICE_MAX_BUSINESS_DAYS = 2
-FUNDAMENTALS_MAX_DAYS = 45
+FUNDAMENTALS_MAX_DAYS = 14
 TRADES_REFRESH_MAX_DAYS = 4
+
+#: Weekly fundamentals step. Watchlists with EDGAR filers (benchmarks are ETFs,
+#: so they're left out). A pass runs when the newest successful fundamentals
+#: fetch is this many calendar days old; inside a pass, tickers fetched in the
+#: last FUNDAMENTALS_EVERY_DAYS - 1 days (e.g. by hand) are skipped. Foreign
+#: filers (20-F / IFRS: ASML, NVO, TSM, ...) have no US-GAAP facts and come back
+#: empty every pass; that's reported, not an error.
+FUNDAMENTALS_LISTS = ('core', 'holdings')
+FUNDAMENTALS_EVERY_DAYS = 7
 
 OK, SKIPPED, ERROR = 'ok', 'skipped', 'error'
 
@@ -106,7 +119,7 @@ def evaluate_staleness(facts: dict, today: date,
         age = (today - f.date()).days
         checks.append({'name': 'fundamentals', 'value': f'{f:%Y-%m-%d}', 'age': age,
                        'limit': fundamentals_max_days, 'stale': age > fundamentals_max_days,
-                       'note': 'last successful EDGAR fetch (no scheduled job yet)'})
+                       'note': 'last successful EDGAR fetch (weekly step)'})
     t = facts.get('trades_last_refresh')
     newest_trade = facts.get('newest_trade')
     trade_note = f'newest trade {newest_trade:%Y-%m-%d}' if newest_trade else 'no trades stored'
@@ -239,6 +252,80 @@ def step_trades() -> StepResult:
                       f"{summary['skipped_duplicate']} already stored", dict(summary))
 
 
+def fundamentals_due(last_success: Optional[datetime], today: date,
+                     every_days: int = FUNDAMENTALS_EVERY_DAYS) -> bool:
+    """Whether a weekly fundamentals pass is due (by calendar date, so a run
+    a few minutes earlier in the evening than last week's still counts)."""
+    return last_success is None or (today - last_success.date()).days >= every_days
+
+
+def summarise_fundamentals(results) -> StepResult:
+    """StepResult for a fundamentals pass from its ``FetchResult`` list.
+
+    ``empty`` (no US-GAAP data, e.g. foreign filers) is reported, not an error.
+    The step fails on any ``error`` result, or when tickers were attempted and
+    none succeeded (EDGAR down or the user agent refused).
+    """
+    counts = {'due': True, 'tickers': len(results), 'success': 0, 'empty': 0,
+              'skipped': 0, 'error': 0, 'periods': 0}
+    empty, failed = [], []
+    for r in results:
+        counts[r.status] = counts.get(r.status, 0) + 1
+        counts['periods'] += r.records or 0
+        if r.status == 'empty':
+            empty.append(r.symbol)
+        elif r.status == 'error':
+            failed.append(f'{r.symbol}: {r.error}')
+    attempted = counts['tickers'] - counts['skipped']
+    status = ERROR if failed or (attempted and not counts['success']) else OK
+    detail = (f"{counts['success']} updated ({counts['periods']} periods), "
+              f"{counts['skipped']} fetched recently, {counts['empty']} without EDGAR data")
+    if empty:
+        detail += ' (' + ', '.join(empty[:15]) + (' …' if len(empty) > 15 else '') + ')'
+    if failed:
+        detail += '; errors: ' + '; '.join(failed[:5]) + (' …' if len(failed) > 5 else '')
+    return StepResult('fundamentals', status, detail, counts)
+
+
+def step_fundamentals(lists=FUNDAMENTALS_LISTS, today: Optional[date] = None) -> StepResult:
+    """Weekly EDGAR fundamentals pass (no Gateway needed); "not due" otherwise."""
+    import psycopg2
+    from dotenv import load_dotenv
+    load_dotenv()
+    from db_config import get_db_config
+    from price_retrival.bulk_fetch import bulk_fetch_fundamentals, get_watchlist_tickers
+
+    db_config = get_db_config()
+    conn = psycopg2.connect(**db_config, connect_timeout=10)
+    try:
+        conn.set_session(readonly=True)
+        with conn.cursor() as cur:
+            cur.execute("SELECT MAX(fetched_at) FROM fetch_log "
+                        "WHERE data_type = 'fundamentals' AND status = 'success'")
+            last = cur.fetchone()[0]
+        tickers, seen = [], set()
+        for lst in lists:
+            for t in get_watchlist_tickers(conn, lst) or []:
+                if t['symbol'] not in seen:
+                    seen.add(t['symbol'])
+                    tickers.append(t)
+    finally:
+        conn.close()
+
+    today = today or date.today()
+    if not fundamentals_due(last, today):
+        return StepResult('fundamentals', OK,
+                          f'not due: last successful EDGAR fetch {last:%Y-%m-%d} '
+                          f'(weekly, every {FUNDAMENTALS_EVERY_DAYS} days)', {'due': False})
+    user_agent = os.getenv('email')
+    if not user_agent:
+        return StepResult('fundamentals', ERROR, "'email' not set in .env (SEC requires a "
+                          'contact User-Agent)')
+    results = bulk_fetch_fundamentals(tickers, db_config, user_agent=user_agent,
+                                      max_age_days=FUNDAMENTALS_EVERY_DAYS - 1)
+    return summarise_fundamentals(results)
+
+
 def step_staleness(lists=DEFAULT_LISTS, today: Optional[date] = None) -> tuple[StepResult, dict]:
     import psycopg2
     from db_config import get_db_config
@@ -294,16 +381,18 @@ def _timed(fn: Callable, *args, **kwargs):
 
 
 def run(lists=DEFAULT_LISTS, prices: bool = True, trades: bool = True,
+        fundamentals: bool = True,
         steps: Optional[dict] = None, log_path: Optional[Path] = None,
         now: Optional[Callable[[], datetime]] = None) -> dict:
     """One scheduled refresh. Returns the run record (also appended to the log).
 
     ``steps`` overrides any of ``gateway``, ``prices``, ``trades``,
-    ``staleness`` (callables matching ``step_*``), for tests.
+    ``fundamentals``, ``staleness`` (callables matching ``step_*``), for tests.
     """
     quiet_ib_logging()
     steps = {'gateway': step_gateway, 'prices': step_prices, 'trades': step_trades,
-             'staleness': step_staleness, **(steps or {})}
+             'fundamentals': step_fundamentals, 'staleness': step_staleness,
+             **(steps or {})}
     now = now or (lambda: datetime.now(timezone.utc))
     record = {'started': now().isoformat(), 'lists': list(lists), 'steps': []}
 
@@ -317,6 +406,9 @@ def run(lists=DEFAULT_LISTS, prices: bool = True, trades: bool = True,
         record['steps'].append(vars(res))
     if trades:
         res, _ = _timed(steps['trades'])
+        record['steps'].append(vars(res))
+    if fundamentals:
+        res, _ = _timed(steps['fundamentals'])
         record['steps'].append(vars(res))
     res, report = _timed(steps['staleness'], lists)
     finished = now()

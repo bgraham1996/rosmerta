@@ -25,7 +25,7 @@ def test_business_days_between_skips_weekends():
 def _facts(**over):
     f = {'prices': {'core': {'tickers': 97, 'oldest_last_bar': _ts('2026-12-10 21:00'),
                              'newest_last_bar': _ts('2026-12-10 21:00'), 'tickers_behind': 0}},
-         'fundamentals_last_success': _ts('2026-11-17 22:46'),
+         'fundamentals_last_success': _ts('2026-12-08 22:46'),   # weekly step: < 14 days
          'newest_trade': _ts('2026-11-04 20:25'),
          'trades_last_refresh': _ts('2026-12-10 22:40')}
     f.update(over)
@@ -118,20 +118,25 @@ def _steps(gateway_ok=True, prices_raises=False, calls=None):
         calls.append('trades')
         return sr.StepResult('trades', sr.OK, '0 new')
 
+    def fundamentals():
+        calls.append('fundamentals')
+        return sr.StepResult('fundamentals', sr.OK, 'not due', {'due': False})
+
     def staleness(lists):
         calls.append('staleness')
         return sr.StepResult('staleness', sr.OK, 'all fresh'), {'checks': [], 'stale': False}
 
-    return {'gateway': gateway, 'prices': prices, 'trades': trades, 'staleness': staleness}
+    return {'gateway': gateway, 'prices': prices, 'trades': trades,
+            'fundamentals': fundamentals, 'staleness': staleness}
 
 
 def test_run_all_ok_logs_one_line(tmp_path):
     calls, log = [], tmp_path / 'refresh.jsonl'
     rec = sr.run(lists=('core',), steps=_steps(calls=calls), log_path=log)
     assert rec['ok'] and rec['exit_code'] == 0
-    assert calls == ['gateway', ('prices', ('core',)), 'trades', 'staleness']
+    assert calls == ['gateway', ('prices', ('core',)), 'trades', 'fundamentals', 'staleness']
     assert [s['name'] for s in sr.read_runs(log)[0]['steps']] == \
-        ['gateway', 'prices', 'trades', 'staleness']
+        ['gateway', 'prices', 'trades', 'fundamentals', 'staleness']
     assert 'OK' in sr.format_run(rec).splitlines()[0]
 
 
@@ -182,7 +187,8 @@ def test_run_quiets_ib_insync_info_logging(tmp_path, caplog):
 
 def test_flags_skip_steps(tmp_path):
     calls = []
-    sr.run(prices=False, trades=False, steps=_steps(calls=calls), log_path=tmp_path / 'r.jsonl')
+    sr.run(prices=False, trades=False, fundamentals=False, steps=_steps(calls=calls),
+           log_path=tmp_path / 'r.jsonl')
     assert calls == ['staleness']
 
 
@@ -198,3 +204,46 @@ def test_run_log_round_trip_and_last_trades_success(tmp_path):
     assert len(sr.read_runs(log)) == 2 and len(sr.read_runs(log, limit=1)) == 1
     assert sr.last_step_success(log, 'trades') == _ts('2026-12-08 22:45')
     assert sr.last_step_success(tmp_path / 'missing.jsonl', 'trades') is None
+
+
+# ---------------------------------------------------------- weekly fundamentals
+def test_fundamentals_due_weekly_by_calendar_date():
+    last = _ts('2026-12-08 22:36')                       # last Tuesday's pass
+    assert not sr.fundamentals_due(last, date(2026, 12, 14))
+    # A week later counts even if tonight's run starts a few minutes earlier.
+    assert sr.fundamentals_due(last, date(2026, 12, 15))
+    assert sr.fundamentals_due(None, date(2026, 12, 15))
+
+
+def _fr(symbol, status, records=0, error=None):
+    from price_retrival.bulk_fetch import FetchResult
+    return FetchResult(symbol=symbol, status=status, records=records, error=error)
+
+
+def test_fundamentals_pass_with_foreign_filers_empty_is_ok():
+    res = sr.summarise_fundamentals([_fr('AAPL', 'success', 60), _fr('MSFT', 'success', 58),
+                                     _fr('ASML', 'empty'), _fr('NVO', 'empty'),
+                                     _fr('PFE', 'skipped')])
+    assert res.status == sr.OK
+    assert res.counts['success'] == 2 and res.counts['periods'] == 118
+    assert '2 updated' in res.detail and '1 fetched recently' in res.detail
+    assert '2 without EDGAR data (ASML, NVO)' in res.detail
+
+
+def test_fundamentals_errors_or_nothing_succeeding_fail_the_step():
+    err = sr.summarise_fundamentals([_fr('AAPL', 'success', 60),
+                                     _fr('KO', 'error', error='DB save failed')])
+    assert err.status == sr.ERROR and 'KO: DB save failed' in err.detail
+    # Every attempted ticker empty: EDGAR is down or refusing us.
+    down = sr.summarise_fundamentals([_fr('AAPL', 'empty'), _fr('MSFT', 'empty')])
+    assert down.status == sr.ERROR
+    # Everything fetched recently (e.g. by hand): nothing attempted, fine.
+    assert sr.summarise_fundamentals([_fr('AAPL', 'skipped')]).status == sr.OK
+
+
+def test_failing_fundamentals_step_fails_the_run(tmp_path):
+    steps = _steps()
+    steps['fundamentals'] = lambda: sr.StepResult('fundamentals', sr.ERROR, 'EDGAR 403')
+    rec = sr.run(steps=steps, log_path=tmp_path / 'r.jsonl')
+    assert rec['exit_code'] == 1
+    assert {s['name']: s for s in rec['steps']}['staleness']['status'] == sr.OK
