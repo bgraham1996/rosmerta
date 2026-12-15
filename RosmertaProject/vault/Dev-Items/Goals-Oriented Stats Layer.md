@@ -1,16 +1,18 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Done
 Priority: 🔴
 Bucket: analysis
 Cycle: "4"
 DependsOn: 
-StartDate: 
-EndDate: 
+StartDate: 2026-12-11
+EndDate: 2026-12-15
 tags: 
 ---
 > [!info] 2026-12-11: pulled into [[Cycle 4]] as the foundation (item 0) of the [[Price Models and Market Comparison]] epic, which supplies its percentile-rank plumbing and per-asset stats. Its "fundamental-to-price metric" bullet moved to [[Valuation multiples history]]. `data_models.py` is now the `data_models/` package.
+
+> [!success] **Done 2026-12-15**: bg reviewed the price models in the dashboard and accepted them. Code: `price_models/price_stats.py`. The four model modules moved into the `price_models/` package the same day.
 
 > [!todo] **2026-12-11: code complete, awaiting bg's review** (branch `worktree-stats-layer`, on top of `worktree-market-vs-asset-view`).
 > - **Code:** new `price_stats.py`; `Asset.get_daily_closes` / `Asset.get_price_stats` and `Market.get_stats_table`; a **Stats** tab in the Market vs Asset view. Tests: `tests/test_price_stats.py` (13) plus a view test; suite 349 passing.

@@ -1,17 +1,19 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: Planned
+Status: In Progress
 Priority: 🔴
 Bucket: analysis
 Cycle: 
 DependsOn: 
-StartDate: 
+StartDate: 2026-12-11
 EndDate: 
 tags: 
   - epic
 ---
 > [!info] Epic, added 2026-12-11 by bg mid-[[Cycle 4]]. bg chose to **add it without swapping out** a planned item, overriding the Cycle 3 retro rule (recorded in the planning log). Its child items are scheduled in [[Cycle 4]]; this note tracks the whole piece of work. Design and open decisions: `project/design/price-models.md`.
+
+> [!success] **2026-12-15:** all 7 [[Cycle 4]] children are Done (bg reviewed and accepted them). The code lives in the `price_models/` package plus the Market vs Asset view. Still open: the composite score ([[Basic Valuation Model]]) in [[Cycle 5]], and the deferred DCF.
 
 # Summary
 Answer **"is this stock worth buying, compared with the market?"** with numbers rather than feel. The work has two halves:

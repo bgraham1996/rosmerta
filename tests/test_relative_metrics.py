@@ -7,9 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import market_comparison as mc
-
-
+from price_models import market_comparison as mc
 def _bench(n=600, seed=1, sd=0.01):
     rng = np.random.default_rng(seed)
     return pd.Series(rng.normal(0.0003, sd, n), index=pd.bdate_range('2022-01-03', periods=n))

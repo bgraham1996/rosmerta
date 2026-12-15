@@ -20,6 +20,10 @@ It's for a long-only book: the output is buy candidates and entry context.
 
 ## Where the code goes
 
+> **2026-12-15:** the four modules now live in the `price_models/` package
+> (`price_models/market_comparison.py`, `price_stats.py`, `fair_value.py`, `price_ranges.py`).
+> The root-level names below are from when this was written.
+
 A new read-only module, `market_comparison.py`, mirrors `dividend_analysis.py`: watchlist-wide SQL loaders (daily closes reduced from hourly bars in SQL, tags, fundamentals) with a 15-minute in-process cache, then pure functions on DataFrames that are unit-tested in `tests/` with no DB. Fetchers stay the only writers; the only new data is the benchmark ETF bars, fetched through the existing `fetch price` path. The `Asset`/`Market` classes can gain thin convenience methods later, but the maths lives in pure functions.
 
 ## Decisions (proposed)

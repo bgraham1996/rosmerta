@@ -1,16 +1,18 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: analysis
 Cycle: "4"
 DependsOn: Benchmark and peer-average series
 StartDate: 2026-12-11
-EndDate: 
+EndDate: 2026-12-15
 tags: 
 ---
 > [!info] Child of [[Price Models and Market Comparison]] (item 5). Added 2026-12-11 mid-[[Cycle 4]].
+
+> [!success] **Done 2026-12-15**: bg reviewed the price models in the dashboard and accepted them. Code: `price_models/price_ranges.py`. The four model modules moved into the `price_models/` package the same day.
 
 > [!todo] **2026-12-11: code complete, awaiting bg's review** (branch `worktree-price-ranges`, on top of `worktree-fair-value-model`). New module `price_ranges.py`; `tests/test_price_ranges.py` (10 tests; suite 329 passing). Prod snapshot vs SPY as of 2026-11-12 took 1.9 s for 97 stocks, with calibration; the 2 short-history stocks have no cone.
 > - **Calibration is good:** on average 79.5% of past 3-month outcomes fell inside the 10–90 band (target 80%), with misses split 10.7% below and 9.7% above. The range is 61–93% per stock; the worst is GEV at 61%, mostly misses below, on a short trending history.

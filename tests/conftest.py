@@ -216,7 +216,7 @@ def unit_scale_shares(monkeypatch):
     placeholders; fixtures that use unit-scale numbers for readable maths opt
     out of that floor.
     """
-    import market_comparison
+    from price_models import market_comparison
     monkeypatch.setattr(market_comparison, 'MIN_SHARES', 0)
 
 

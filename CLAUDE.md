@@ -187,7 +187,12 @@ DataFrames. Two rules worth knowing: only `regular` dividends count towards yiel
 and growth/streaks use a **year-end run rate** (last *n* payments up to 31 Dec), not calendar
 totals, so a December payment slipping into January isn't read as a cut.
 
-### `market_comparison.py` — benchmarks and peer averages (read-only)
+### `price_models/` — price models and market comparison (read-only)
+
+The four modules below live in the `price_models/` package (moved from the repo root on
+2026-12-15); import them as `from price_models import market_comparison as mc`, etc.
+
+#### `price_models/market_comparison.py` — benchmarks and peer averages
 
 The "market" side of market-vs-asset comparison (design: `project/design/price-models.md`).
 Same two layers as `dividend_analysis`: `load_comparison_data(conn, list_name='core')` loads
@@ -230,7 +235,7 @@ split-adjusted: GOOGL's Q1-2022 row is pre-split, and NVDA's 2021 rows predate i
 (< 1M, e.g. GEHC/VTRS rows of exactly 100) and counts > 3× off the stock's median. Test fixtures
 using unit-scale share counts must request the `unit_scale_shares` fixture.
 
-### `price_stats.py` — goals-oriented price stats (read-only)
+#### `price_models/price_stats.py` — goals-oriented price stats
 
 Pure functions on daily closes (the 2026-04-24 "goals, not just features" ask):
 - `stock_stats(closes, as_of)` gives `STAT_COLUMNS`: the 52-week high/low/average and position
@@ -249,7 +254,7 @@ Pure functions on daily closes (the 2026-04-24 "goals, not just features" ask):
 `populate_assets` first, and a daily or finer timeframe. The Market vs Asset view's **Stats** tab
 shows the table under a breadth strip. Tested in `tests/test_price_stats.py`.
 
-### `fair_value.py` — fair-value price model (read-only)
+#### `price_models/fair_value.py` — fair-value price model
 
 Builds on `market_comparison`. Each of six methods gives an implied price = price × reference
 multiple ÷ current multiple, for P/E, P/S and P/FCF against (a) the leave-one-out peer median,
@@ -263,7 +268,7 @@ cross-section mean, quintiles + Spearman IC) is look-ahead-free. **On prod 2020�
 edge** (IC ≈ 0 at 1/3 months, slightly negative at 6), so treat the band as valuation context, not
 a timing signal. Tested in `tests/test_fair_value.py`.
 
-### `price_ranges.py` — price-movement range model (read-only)
+#### `price_models/price_ranges.py` — price-movement range model
 
 Statistical, no ML (design D6). `range_snapshot(data, as_of, benchmark='SPY')` returns one row per
 stock (`RANGE_COLUMNS`):
@@ -327,7 +332,7 @@ It says throughout that P&L is gross. Helpers (`book_view_data`, `symbol_trades`
 are tested in `tests/test_portfolio_view.py`; figures live in `dashboards/figures/portfolio.py`.
 
 `market_vs_asset` (watchlist + benchmark: SPY / XLV / watchlist average / peer group) has four tabs
-(the fourth, **Stats**, is described under `price_stats.py` above):
+(the fourth, **Stats**, is described under `price_models/price_stats.py` above):
 - **Screener**: an AG Grid joining `relative_metrics`, `multiples_snapshot`, `fair_value_snapshot`
   and `range_snapshot` (`screener_table`). It's cached per (watchlist, benchmark) while the
   `market_comparison` data cache holds; the cold load is ~11 s on prod.

@@ -1,16 +1,18 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: analysis
 Cycle: "4"
 DependsOn: Valuation multiples history
 StartDate: 2026-12-11
-EndDate: 
+EndDate: 2026-12-15
 tags: 
 ---
 > [!info] Child of [[Price Models and Market Comparison]] (item 4). Added 2026-12-11 mid-[[Cycle 4]].
+
+> [!success] **Done 2026-12-15**: bg reviewed the price models in the dashboard and accepted them. Code: `price_models/fair_value.py`. The four model modules moved into the `price_models/` package the same day.
 
 > [!todo] **2026-12-11: code complete, awaiting bg's review** (branch `worktree-fair-value-model`, on top of `worktree-valuation-multiples`). New module `fair_value.py`; `tests/test_fair_value.py` (11 tests) plus 3 share-count tests; suite 319 passing. Prod snapshot as of 2026-11-12: 76 of 97 stocks have a band. Median upside −4%; 21 below their band, 27 inside, 28 above. Examples: PFE $29.26 vs mid $30.17 (inside); BMY $62.97 vs $114.84 (below); AAPL $357 vs $267 (above); KO valued on its own history only (no real peer group).
 > **Backtest finding (the important bit):** across 76–81 month-ends 2020–2026, ranking by upside showed **no edge**. Rank IC −0.006 at 1 month, −0.018 at 3 months, −0.043 at 6 months; the t-stat of −2.1 is inflated by overlapping windows. The cheapest quintile did not beat the dearest. Use the band as valuation context next to the relative metrics, not as a buy-timing signal on its own.

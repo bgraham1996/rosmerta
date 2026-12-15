@@ -1,16 +1,18 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Done
 Priority: 🔴
 Bucket: analysis
 Cycle: "4"
 DependsOn: 
 StartDate: 2026-12-11
-EndDate: 
+EndDate: 2026-12-15
 tags: 
 ---
 > [!info] Child of [[Price Models and Market Comparison]] (item 1). Added 2026-12-11 mid-[[Cycle 4]].
+
+> [!success] **Done 2026-12-15**: bg reviewed the price models in the dashboard and accepted them. Code: `price_models/market_comparison.py`. The four model modules moved into the `price_models/` package the same day.
 
 > [!todo] **2026-12-11 progress** (branch `worktree-benchmark-peer-series`). Code done: `market_comparison.py` + `tests/test_market_comparison.py` (19 tests; suite 279 passing). Smoke-run read-only on prod `core`: 97 stocks, 2020-01-02 → 2026-11-12; peer groups resolve to industry for 81 stocks, sector for 6, universe for 10. Seed script `db/db_scripts/benchmarks_watchlist.sql` written, **not applied**.
 > **Later on 2026-12-11:** the seed was applied to prod (SPY stock_id 453, XLV 454, `benchmarks` watchlist) and history fetched from IB: 12,176 hourly bars each, 2020-01-02 → 2026-12-10.
