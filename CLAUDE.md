@@ -194,7 +194,7 @@ Same two layers as `dividend_analysis`: `load_comparison_data(conn, list_name='c
 members, daily closes, benchmark-ETF closes, `industry`/`sector` tags and fundamentals (reusing
 `dividend_analysis` loaders; 15-minute cache, `clear_cache()`), and everything else is a pure
 function on DataFrames. Benchmark ETFs (SPY, XLV) live in their own **`benchmarks` watchlist,
-never `core`** (seeded in prod 2026-12-11 via `db/db_scripts/benchmarks_watchlist.sql`; refresh
+never `core`** (seeded in prod 2026-12-11 via `db/db_scripts/seeds/benchmarks_watchlist.sql`; refresh
 with `bulk price --list benchmarks`). Averages (`average_returns`: `equal` / `median` / `cap`, cap
 weights from the *previous* day's market cap with shares counted after a filing lag) are taken
 per day over members that have a return, so short-history stocks join when their data starts.
@@ -358,28 +358,34 @@ the test suite still start when Postgres is down.
 
 ### Database
 
-- `db/init.sql` is the canonical schema: `stocks`, `price_bars`, `dividends`, `fundamentals`,
-  `stock_tags`, `fetch_log`, plus views `v_active_tags` / `v_latest_fundamentals` and a
-  `price_hourly` back-compat view (hourly rows of `price_bars`; writes go to `price_bars`
-  directly). Watchlists are modeled via `watchlist_members(list_name, stock_id)` joined to
-  `stocks` (see `Market` and `bulk_fetch`). The **bar-size storage model is reconciled into
-  `init.sql`**: migration `migrations/add_bar_size_support.sql` renamed the old `price_hourly`
-  base table to `price_bars`, added a `bar_size VARCHAR(16) NOT NULL DEFAULT '1 hour'` column,
-  and moved the PK to `(stock_id, bar_size, timestamp)` (bar_size first, so the PK index serves
-  the size-scoped range read) — `init.sql` now creates that end state directly, so a fresh init
-  matches a migrated DB.
-- `db/db_scripts/` — operational SQL: `seed_dev.sql`, `core_expansion_seed.sql`, exports, audits,
-  and `migrations/` (apply migrations there as the schema evolves).
+- **Fresh-create bundle** (reconciled and checked against prod 2026-12-15; see `db/README.md`):
+  `db/init.sql` (`stocks`, `price_bars`, `dividends`, `fundamentals`, `stock_tags`, `fetch_log`,
+  the `updated_at` trigger, views `v_active_tags` / `v_latest_fundamentals`, and the
+  `price_hourly` back-compat view of hourly `price_bars` rows; writes go to `price_bars`), then
+  `db/create/watchlists.sql` (`watchlist_members`, `v_watchlists`) and
+  `db/create/portfolio.sql` (`transaction`, `trade`, `transfer`, `position`). `db/rebuild.sh`
+  applies them in order and refuses to run on a database that already has tables. The bundle
+  matches prod exactly, column order included (later `ALTER`-added columns sit at the end of each
+  table). `db/init_legacy.sql` is the archived pre-reconcile file; don't use it.
+- **Schema changes** need a migration in `db/db_scripts/migrations/` (the upgrade trail; never
+  edit one already applied) **and** the matching change to the bundle in the same commit. Views
+  built on `f.*` must be re-created in the migration, because Postgres expands `*` at creation.
+  `migrations/align_with_create_bundle.sql` (2026-12-15) brings an existing DB in line: it
+  re-creates `v_latest_fundamentals` with the 8 later `fundamentals` columns, renames the old
+  `price_hourly_stock_id_fkey`, and refreshes a comment.
+- `db/db_scripts/seeds/` (watchlist seeds incl. `benchmarks_watchlist.sql` /
+  `holdings_watchlist.sql`, stock tags), `exports/` (exports and audits), `backups/` (old dumps);
+  `db/scripts/` holds the `returns_*.sql` analysis queries.
 - `db_exports/` — generated CSVs (gitignored).
-- **Futures live in `stocks` as "contracts-as-stocks"** (migration
-  `db/db_scripts/migrations/add_futures_contract_support.sql`): a self-FK `parent_stock_id` links a
-  contract to its root, and `sec_type` (`STK`/`FUTROOT`/`FUT`), `expiry`, `multiplier` describe
-  it. Each contract (`ESZ26`) and its root (`ES`) are ordinary `stocks` rows with distinct symbols
-  (no clash with `UNIQUE(symbol)`); a contract's candles are just `price_bars` rows — no new
-  price table. **The futures contracts-as-stocks columns (`parent_stock_id`, `sec_type`,
-  `expiry`, `multiplier`) are not yet in `init.sql`** (still deferred to the schema-reconciliation
-  work — only the `price_bars`/`bar_size` part has been reconciled so far); the migration remains
-  the source of truth for the futures columns.
+- **Bar-size storage model:** `price_bars` is keyed by `(stock_id, bar_size, timestamp)` (bar_size
+  first, so the PK index serves the size-scoped range read); `bar_size VARCHAR(16) NOT NULL
+  DEFAULT '1 hour'`. Migration `add_bar_size_support.sql` produced it from the old `price_hourly`
+  table.
+- **Futures live in `stocks` as "contracts-as-stocks"**: a self-FK `parent_stock_id` links a
+  contract to its root, and `sec_type` (`STK`/`FUTROOT`/`FUT`/`CONTFUT`), `expiry`, `multiplier`
+  describe it. Each contract (`ESZ26`) and its root (`ES`) are ordinary `stocks` rows with distinct
+  symbols (no clash with `UNIQUE(symbol)`); a contract's candles are just `price_bars` rows — no
+  new price table.
 
 ## Tests
 

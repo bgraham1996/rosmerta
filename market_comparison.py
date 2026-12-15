@@ -9,7 +9,7 @@ Three kinds of benchmark (design decision D1):
 
 - **External index ETFs** (SPY, XLV): ordinary ``stocks`` rows in the
   ``benchmarks`` watchlist, never in ``core``, so they never count towards the
-  universe average. Seed them with ``db/db_scripts/benchmarks_watchlist.sql``,
+  universe average. Seed them with ``db/db_scripts/seeds/benchmarks_watchlist.sql``,
   then fetch their bars like any ticker.
 - **Universe index**: the average daily return of a watchlist's members.
 - **Peer indices**: the same per ``industry`` / ``sector`` tag. A stock's own
@@ -661,7 +661,7 @@ def benchmark_series(data: ComparisonData, symbol: str, benchmark: str = 'univer
         if benchmark not in etf.columns:
             raise KeyError(
                 f"benchmark {benchmark!r} has no stored prices: seed "
-                f"db/db_scripts/benchmarks_watchlist.sql and fetch the "
+                f"db/db_scripts/seeds/benchmarks_watchlist.sql and fetch the "
                 f"{BENCHMARK_LIST!r} watchlist")
         out = etf[benchmark]
     return out.rename(benchmark)

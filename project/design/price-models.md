@@ -62,4 +62,4 @@ A new read-only module, `market_comparison.py`, mirrors `dividend_analysis.py`: 
 - **Data issues found, not fixed:** CTVA has an unadjusted drop on 2026-07-17; MRNA's +178% day
   on 2026-08-19 needs checking. `suspect_moves` lists them; nothing is filtered silently.
 - **TECH retired from core** (2026-12-13, bg's decision): IB has no security definition for it
-  (error 200). Restore SQL is in `db/db_scripts/retire_tech_from_core.sql`.
+  (error 200). Restore SQL is in `db/db_scripts/seeds/retire_tech_from_core.sql`.

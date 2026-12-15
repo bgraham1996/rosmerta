@@ -273,8 +273,9 @@ fresh-create bundle under `[[Reconcile DB schema - init migrations and scripts]]
 
 ## Links
 
-- Schema: `db/add_positions.sql` (`transaction`/`trade`/`position`/`transfer`),
-  `db/db_scripts/migrations/add_trade_ib_id.sql`.
+- Schema: `db/create/portfolio.sql` (`transaction`/`trade`/`position`/`transfer`, with
+  `ib_trade_id`); applied to prod by `db/db_scripts/migrations/add_positions.sql` and
+  `add_trade_ib_id.sql`.
 - Ingest: `price_retrival/trades_api.py` (Flex query `1571459`). Prices: `price_retrival/ohlcv_store.py`
   (`read_bars`, `price_bars`).
 - Patterns: `data_models.py` (`Asset`/`Market`), `tests/conftest.py` (FakeDB).
