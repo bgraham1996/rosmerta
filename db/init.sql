@@ -1,3 +1,21 @@
+-- =============================================================================
+-- rosmerta fresh-create schema, part 1 of 3: core market data.
+-- =============================================================================
+-- The fresh-create bundle is this file, then db/create/watchlists.sql, then
+-- db/create/portfolio.sql. Run it with db/rebuild.sh, which applies all three
+-- in order to an empty database. See db/README.md for the conventions.
+--
+-- It reproduces the live schema (pg_dump --schema-only of rosmerta__prod,
+-- 2026-12-15) including column order, so `f.*` views and column-less INSERTs
+-- behave the same on a fresh DB as on a migrated one. Columns that reached prod
+-- through later ALTERs are listed last in each table, in the order prod has
+-- them. The migrations in db/db_scripts/migrations/ remain the upgrade trail
+-- for existing databases; when a migration changes the schema, change this
+-- bundle to match in the same commit.
+--
+-- The previous init.sql is preserved as db/init_legacy.sql.
+-- =============================================================================
+
 
 
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
@@ -95,12 +113,21 @@ CREATE TABLE dividends (
   amount NUMERIC(10,4) NOT NULL,
   currency VARCHAR(3) NOT NULL,
   frequency VARCHAR(20),
+  -- Added by db/db_scripts/migrations/extend_dividents.sql:
+  declaration_date DATE,                       -- when the board announced it
+  record_date DATE,                            -- holders of record on this date are paid
+  dividend_type VARCHAR(20) DEFAULT 'regular', -- 'regular', 'special', 'stock', 'liquidating'
+  source VARCHAR(50) DEFAULT 'edgar',          -- 'ib_adjusted', 'edgar', 'manual'
+  created_at TIMESTAMPTZ DEFAULT NOW(),
 
   CONSTRAINT uq_dividend UNIQUE (stock_id, ex_date, amount)
 );
 
 CREATE INDEX idx_dividend_stock ON dividends (stock_id);
 CREATE INDEX idx_dividends_ex_date ON dividends (ex_date);
+CREATE INDEX idx_dividends_declaration ON dividends (declaration_date);
+CREATE INDEX idx_dividends_type ON dividends (stock_id, dividend_type);
+CREATE INDEX idx_dividends_source ON dividends (source);
 
 CREATE TABLE fundamentals (
     fundamental_id  SERIAL PRIMARY KEY,
@@ -146,11 +173,33 @@ CREATE TABLE fundamentals (
     source              VARCHAR(50) DEFAULT 'ib', -- 'ib', 'sec', 'manual' etc.
     created_at          TIMESTAMPTZ DEFAULT NOW(),
 
+    -- Added by migrations/add_rnd_sga_columns.sql:
+    research_and_development NUMERIC(18,2),
+    sga_expense              NUMERIC(18,2),
+
+    -- Financial sector, added by migrations/migrate_finanancial_columns.sql
+    -- (NULL for non-financials):
+    net_interest_income         NUMERIC,
+    noninterest_income          NUMERIC,
+    noninterest_expense         NUMERIC,
+    provision_for_credit_losses NUMERIC,
+    premiums_earned             NUMERIC,
+    investment_income           NUMERIC,
+
     CONSTRAINT uq_fundamental UNIQUE (stock_id, period_end, period_type)
 );
 
 CREATE INDEX idx_fundamentals_stock ON fundamentals (stock_id);
 CREATE INDEX idx_fundamentals_period ON fundamentals (period_end);
+
+COMMENT ON COLUMN fundamentals.research_and_development IS 'Research & development expense (income statement).';
+COMMENT ON COLUMN fundamentals.sga_expense IS 'Selling, general & administrative expense (income statement).';
+COMMENT ON COLUMN fundamentals.net_interest_income IS 'Net interest income (interest earned - interest paid). Primary revenue for banks.';
+COMMENT ON COLUMN fundamentals.noninterest_income IS 'Non-interest income (fees, trading, advisory, commissions). Second revenue component for banks.';
+COMMENT ON COLUMN fundamentals.noninterest_expense IS 'Non-interest expense (compensation, occupancy, tech). Primary expense line for banks.';
+COMMENT ON COLUMN fundamentals.provision_for_credit_losses IS 'Provision for credit/loan losses. Key risk indicator for banks.';
+COMMENT ON COLUMN fundamentals.premiums_earned IS 'Net premiums earned. Core revenue for insurance companies.';
+COMMENT ON COLUMN fundamentals.investment_income IS 'Investment income (interest, dividends, gains/losses on investments). Relevant for insurers and asset managers.';
 
 CREATE TABLE stock_tags (
     tag_id          SERIAL PRIMARY KEY,

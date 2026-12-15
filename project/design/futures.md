@@ -48,7 +48,7 @@ A futures root and each of its contracts are rows in `stocks`; a contract's cand
 Columns added to `stocks` (migration `db/db_scripts/migrations/add_futures_contract_support.sql`):
 `parent_stock_id` (self-FK), `sec_type`, `expiry` (DATE), `multiplier` (NUMERIC). `CONTFUT` was
 added to the `sec_type` check constraint later (`add_contfut_sec_type.sql`). Both migrations are
-applied to the live dev DB; `init.sql` is not yet reconciled (`[[Reconcile DB schema - init migrations and scripts]]`).
+applied to the live dev DB. `db/init.sql` creates these columns directly (since PR #12; the whole fresh-create bundle was checked against prod on 2026-12-15).
 
 **Canonical symbol is normalised, never IB's.** We store `ESZ26` (root + CME month-code +
 2-digit year), built from IB's `lastTradeDateOrContractMonth`. IB's `localSymbol` (`ESZ6`) has a
@@ -194,4 +194,4 @@ backfills only a bounded recent window for a contract/ticker with no bars of tha
 - **Persist the roll schedule** to a table (currently returned/logged, recomputed each build).
 - **OI-based roll** (needs open-interest storage); **second-month `.c2`** series for curve/spreads.
 - **Session-aware resampling** for ~24h futures in `utils/bars` — `[[Cross currency and timezone support]]`.
-- **`init.sql` reconciliation** so a fresh DB has the futures columns — `[[Reconcile DB schema - init migrations and scripts]]`.
+- ~~**`init.sql` reconciliation** so a fresh DB has the futures columns~~ — done (PR #12; bundle verified 2026-12-15, `[[Reconcile DB schema - init migrations and scripts]]`).

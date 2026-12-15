@@ -196,8 +196,9 @@ rosmerta/
     gateway.py         # Read-only Gateway health check
     bulk_fetch.py      # Watchlist resolution + bulk operations
   utils/bars.py        # OHLCV resampling for daily/weekly/monthly timeframes
-  db/                  # Canonical schema (init.sql) + SQL helpers
-    db_scripts/        # Operational SQL: seeds, exports, migrations/
+  db/                  # Schema + SQL helpers (see db/README.md)
+    init.sql, create/  # Fresh-create bundle, applied by rebuild.sh
+    db_scripts/        # migrations/ (upgrade trail), seeds/, exports/, backups/
     scripts/           # Analysis queries (returns_*.sql)
   dashboards/          # Dash app (app.py, views/, figures/, registry, theme)
   workflows/           # Refresh and analysis workflows (refresh_data/scheduled.py)
@@ -245,14 +246,20 @@ The application reads configuration from a `.env` file:
 
 ## Database Schema
 
-`db/init.sql` is the canonical schema. It covers:
+The fresh-create bundle (`db/init.sql`, then `db/create/watchlists.sql` and
+`db/create/portfolio.sql`, applied in order by `db/rebuild.sh` to an empty database) reproduces
+the live schema exactly. It covers:
+- Stocks and futures (`stocks`, contracts-as-stocks)
 - Price data (`price_bars` OHLCV bars keyed by bar size; `price_hourly` is a back-compat view)
 - Fundamental data (`fundamentals` financial statements)
 - Dividends (`dividends`)
 - Watchlist management (`watchlist_members` joined to `stocks`)
+- Trades and portfolio (`transaction`, `trade`, `transfer`, `position`)
 - Data freshness tracking (`fetch_log`)
 
-Operational SQL (seeds, exports, schema migrations) lives in `db/db_scripts/`.
+Existing databases are upgraded with `db/db_scripts/migrations/`. Seeds, exports and backups live
+alongside in `db/db_scripts/`. `db/README.md` has the layout and the rules for changing the
+schema.
 
 ## Tests
 
