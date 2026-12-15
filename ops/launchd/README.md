@@ -12,8 +12,12 @@ Board: `RosmertaProject/vault/Dev-Items/Scheduled data refresh.md`. The Gateway 
 2. **Prices**: incremental hourly bars for `core`, `benchmarks` and `holdings` (`update_core.py`; `holdings` = every stock currently held, `db/db_scripts/seeds/holdings_watchlist.sql`).
 3. **Trades**: exactly **one** Flex attempt. No retry loop: repeated SendRequests
    caused the 2026-11-12 lockout.
-4. **Staleness**: `core`/`benchmarks` prices must be at most 2 business days old,
-   fundamentals at most 45 days, and the last successful trades step at most 4 days.
+4. **Fundamentals** (weekly): when the newest successful EDGAR fetch is 7 or more days
+   old, one pass over `core` + `holdings` (`bulk_fetch_fundamentals`, no Gateway needed;
+   a few minutes). Other nights it reports "not due". Foreign filers (ASML, NVO, TSM, …)
+   have no US-GAAP data and are listed as empty, not errors.
+5. **Staleness**: `core`/`benchmarks` prices must be at most 2 business days old,
+   fundamentals at most 14 days, and the last successful trades step at most 4 days.
 
 Each run appends a JSON line to `~/Library/Logs/rosmerta/refresh.jsonl`; stdout and
 stderr go to `refresh.out.log` / `refresh.err.log` beside it. Exit 0 = all good.

@@ -92,12 +92,17 @@ All commands accept `--no-db` (skip persistence) where persistence applies. Comm
   wrapper scripts **before** the JVM, because `ibcstart.sh` relaunches the JVM when it finds an
   autorestart file. Start bootstraps/kickstarts the agent if its plist is installed, else runs
   `~/ibc/gatewaystartmacos.sh -inline`; both mean a full login, so 2FA on the phone.
-- `refresh run [--lists core,benchmarks,holdings] [--no-prices] [--no-trades]` — the scheduled refresh
+- `refresh run [--lists core,benchmarks,holdings] [--no-prices] [--no-trades] [--no-fundamentals]` —
+  the scheduled refresh
   (`workflows/refresh_data/scheduled.py`). The steps run in order:
   1. Gateway pre-flight; prices are skipped, not retried, if it's down.
   2. Incremental prices per list via `update_core.main`.
   3. **Exactly one** Flex trades attempt; never loop it.
-  4. A staleness check.
+  4. **Weekly fundamentals**: when the newest successful EDGAR fetch in `fetch_log` is ≥ 7
+     calendar days old, one `bulk_fetch_fundamentals` pass over `core` + `holdings`; otherwise
+     "not due". Foreign filers come back `empty` every pass (reported, not an error); the step
+     fails only on `error` results or when nothing attempted succeeds.
+  5. A staleness check (prices ≤ 2 business days, fundamentals ≤ 14 days, trades step ≤ 4 days).
 
   Each run appends a JSON line to `~/Library/Logs/rosmerta/refresh.jsonl` (override with
   `ROSMERTA_LOG_DIR`) and exits 0 only if everything succeeded and nothing is stale.

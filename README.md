@@ -114,7 +114,7 @@ uv run main.py portfolio --db --as-of 2026-06-30
 ### Gateway and Scheduled Refresh
 ```bash
 uv run main.py gateway status      # exit 0 logged in, 1 not running, 2 not logged in
-uv run main.py refresh run         # gateway check → prices (core, benchmarks, holdings) → trades → staleness
+uv run main.py refresh run         # gateway check → prices (core, benchmarks, holdings) → trades → weekly fundamentals → staleness
 uv run main.py refresh status      # data freshness and recent runs
 ```
 launchd runs `refresh run` on weekdays at 22:35; see [`ops/launchd/README.md`](ops/launchd/README.md).

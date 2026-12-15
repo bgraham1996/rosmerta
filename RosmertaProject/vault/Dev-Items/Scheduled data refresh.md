@@ -37,9 +37,11 @@ tags:
 >   - **Log fix:** that run's `refresh.err.log` held ~2,100 ib_insync INFO lines (~400 KB), including portfolio and account lines. `refresh run` now sets `ib_insync` to WARNING (`scheduled.quiet_ib_logging`). A check run on `benchmarks` gave 14 stderr lines, no ib_insync lines and no account ids. IB errors still show.
 > - **2026-12-14:** the `holdings` watchlist was added to the default lists (`core`, `benchmarks`, `holdings`), so held names outside `core` (OKLO) are refreshed too.
 > - **Also 2026-12-14:** fixed a silent failure in `ib_api.get_hourly_bars`. A DB save error used to be reported as "empty" and the price step showed ✓; it now raises, and the step reports an error.
+> - **2026-12-15: weekly fundamentals step added** to `refresh run`, after trades. A pass over `core` + `holdings` runs when the newest successful EDGAR fetch in `fetch_log` is ≥ 7 days old; other nights it reports "not due". Foreign filers (13 names: ASML, NVO, TSM, …) come back empty every pass and are reported, not errors. The fundamentals staleness limit drops from 45 to 14 days. Flag `--no-fundamentals`. The first pass is due on the next run (last success 2026-11-17). Daily futures left out on purpose: nothing held or watched is a future.
+> - **2026-12-15:** the 2026-12-14 22:35 run was missed (the Mac was off). A manual `refresh run` at 20:18 UTC passed (2,110 bars, 1 new trade, all fresh).
 > - **To finish:**
->   1. bg runs `sudo pmset repeat wake MTWRF 22:30:00`. `pmset -g sched` was still empty on 2026-12-14; without it, the 22:35 run only happens if the Mac is awake.
->   2. Watch the first week of scheduled runs (`rosmerta refresh status`). Then add weekly fundamentals and daily futures and mark this Done.
+>   1. bg runs `sudo pmset repeat wakeorpoweron MTWRF 22:30:00` (`wakeorpoweron` also starts a Mac that's shut down). `pmset -g sched` was still empty on 2026-12-14; without it, the 22:35 run only happens if the Mac is awake.
+>   2. Watch the first week of scheduled runs (`rosmerta refresh status`). Then mark this Done (weekly fundamentals added 2026-12-15; futures not needed yet).
 
 # Summary
 Every data refresh is a manual command today, and nothing is scheduled: no cron job and no launchd agent. Before [[Cycle 3]], prod prices stopped at 2026-07-17 and trades at 2026-07-24, and nothing noticed for four months. Run the refreshes on a timer and flag any that didn't happen.
@@ -47,7 +49,7 @@ Every data refresh is a manual command today, and nothing is scheduled: no cron 
 # Development Plan
 - [x] `rosmerta refresh run` (orchestrator with Gateway pre-flight, run log, exit code) and `refresh status`. Run once for real on 2026-12-11.
 - [x] Log each run to a file: `~/Library/Logs/rosmerta/refresh.jsonl` (per-step status, counts, errors, staleness).
-- [x] **Staleness check:** `refresh status` and the last step of every run. Prices ≤ 2 business days (judged on a list's oldest ticker), fundamentals ≤ 45 days, trades step ≤ 4 days.
+- [x] **Staleness check:** `refresh status` and the last step of every run. Prices ≤ 2 business days (judged on a list's oldest ticker), fundamentals ≤ 14 days (45 until the weekly step landed on 2026-12-15), trades step ≤ 4 days.
 - [x] Install the launchd agent: weekdays 22:35, installed and loaded 2026-12-14; a kickstart test run passed.
 - [ ] bg sets the 22:30 `pmset` wake.
 - [ ] **Scheduler:** a launchd job (macOS) on weekdays after the US close. Start with:
@@ -55,7 +57,7 @@ Every data refresh is a manual command today, and nothing is scheduled: no cron 
   - **one** `fetch trades` attempt (Flex; no Gateway). Never retry in a loop: repeated SendRequests caused the 2026-11-12 lockout. If a run fails, wait for the next one.
 - [ ] Log each run to a file (per-job status, rows written, errors).
 - [ ] **Staleness check:** report the age of the newest `price_bars` bar for `core`, the newest `trade`, and the latest fundamentals fetch, with a threshold. Could live in [[Health and Init Command]] or a line in the weekly report.
-- [ ] Once the price job has run reliably for a while, add `bulk fundamentals --list core` (weekly) and `update_futures.py` (daily).
+- [x] Once the price job has run reliably for a while, add `bulk fundamentals --list core` (weekly) and `update_futures.py` (daily). *Weekly fundamentals added 2026-12-15 (`core` + `holdings`, inside `refresh run`); `update_futures.py` deferred until a future is held or watched.*
 - [ ] Note what has to be awake: the Mac, the LAN DB box, and the headless Gateway.
 
 # Dependencies

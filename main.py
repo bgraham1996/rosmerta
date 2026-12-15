@@ -673,18 +673,23 @@ def refresh():
               help='Comma-separated watchlists to refresh prices for (default: core,benchmarks,holdings)')
 @click.option('--no-prices', is_flag=True, help='Skip the Gateway check and price refresh')
 @click.option('--no-trades', is_flag=True, help='Skip the single Flex trades attempt')
-def refresh_run(lists, no_prices, no_trades):
-    """One refresh: Gateway check → prices → one trades attempt → staleness.
+@click.option('--no-fundamentals', is_flag=True, help='Skip the weekly EDGAR fundamentals step')
+def refresh_run(lists, no_prices, no_trades, no_fundamentals):
+    """One refresh: Gateway check → prices → one trades attempt → weekly
+    fundamentals → staleness.
 
     Appends a JSON line to ~/Library/Logs/rosmerta/refresh.jsonl and exits 0
     only if every step that ran succeeded and nothing is stale. The Flex
-    trades step is attempted exactly once (no retry loop).
+    trades step is attempted exactly once (no retry loop). Fundamentals
+    (core + holdings, from EDGAR) only run when the last successful fetch is
+    a week old; other nights the step reports "not due".
     """
     import sys
     from workflows.refresh_data.scheduled import format_run, run
 
     names = tuple(x.strip() for x in lists.split(',') if x.strip())
-    record = run(lists=names, prices=not no_prices, trades=not no_trades)
+    record = run(lists=names, prices=not no_prices, trades=not no_trades,
+                 fundamentals=not no_fundamentals)
     click.echo(format_run(record))
     sys.exit(record['exit_code'])
 
