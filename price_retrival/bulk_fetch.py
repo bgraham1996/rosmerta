@@ -22,11 +22,107 @@ class FetchResult:
     error: str | None = None
 
 
+# =============================================================
+# Incremental price windows
+# =============================================================
+# Shared by `fetch price`, `bulk price` and the scheduled refresh
+# (workflows/refresh_data/update_core.py): when no start date is given, each
+# ticker continues from the calendar day of its last stored bar *of that bar
+# size*. Re-fetching that (possibly partial) day is safe because price_bars is
+# written ON CONFLICT (stock_id, bar_size, timestamp).
+
+# Backfill start for a ticker with no stored hourly bars.
+DEFAULT_PRICE_START = '2020-01-01'
+
+# Sub-hourly first-backfill window (days). 1-minute history is enormous and IB
+# paces historical requests hard (~60 requests / 10 min), so a ticker with no
+# bars at that size backfills only a recent window.
+DEFAULT_LOOKBACK_DAYS = {'1 min': 10, '5 mins': 30, '15 mins': 60, '30 mins': 90}
+
+
+def tomorrow(now=None):
+    """Tomorrow's date as ``YYYY-MM-DD`` (UTC): the default end of a price fetch.
+
+    IB never returns bars past the last real session, so overshooting is
+    harmless and the latest complete session is captured in any timezone.
+    """
+    now = now or datetime.now(timezone.utc)
+    return (now + timedelta(days=1)).strftime('%Y-%m-%d')
+
+
+def default_start_for(bar_size, now=None):
+    """Backfill start (``YYYY-MM-DD``) for a ticker with no bars of ``bar_size``.
+
+    Hourly (and any size not in ``DEFAULT_LOOKBACK_DAYS``) backfills from
+    ``DEFAULT_PRICE_START``; sub-hourly sizes only a recent window.
+    """
+    lookback = DEFAULT_LOOKBACK_DAYS.get(bar_size)
+    if lookback is None:
+        return DEFAULT_PRICE_START
+    now = now or datetime.now(timezone.utc)
+    return (now - timedelta(days=lookback)).strftime('%Y-%m-%d')
+
+
+def start_from_last_bar(last_ts, default=DEFAULT_PRICE_START):
+    """Start date (``YYYY-MM-DD``) continuing from the last stored bar.
+
+    The calendar day of ``last_ts``, so no session falls through a gap;
+    ``default`` when there is no stored bar (``last_ts`` is None).
+    """
+    return last_ts.strftime('%Y-%m-%d') if last_ts is not None else default
+
+
+def get_last_bar_times(conn, symbols, bar_size='1 hour'):
+    """``{symbol: last stored bar timestamp}`` at ``bar_size``, one query.
+
+    Symbols with no bars of that size map to None; symbols not in ``stocks``
+    are absent.
+    """
+    if not symbols:
+        return {}
+    with conn.cursor() as cur:
+        cur.execute(
+            """SELECT s.symbol, MAX(p.timestamp)
+               FROM stocks s
+               LEFT JOIN price_bars p
+                 ON p.stock_id = s.stock_id AND p.bar_size = %s
+               WHERE s.symbol = ANY(%s)
+               GROUP BY s.symbol""",
+            (bar_size, list(symbols))
+        )
+        return {row[0]: row[1] for row in cur.fetchall()}
+
+
+def incremental_starts(conn, symbols, bar_size='1 hour', now=None):
+    """``{symbol: start date}`` continuing each symbol from its last stored bar.
+
+    Symbols with nothing stored (or not in ``stocks`` yet) get
+    ``default_start_for(bar_size)``.
+    """
+    last = get_last_bar_times(conn, symbols, bar_size)
+    fallback = default_start_for(bar_size, now)
+    return {s: start_from_last_bar(last.get(s), default=fallback) for s in symbols}
+
+
+def _dedupe_by_symbol(tickers):
+    """Drop repeated symbols, keeping the first. Logs what was dropped."""
+    seen, out = set(), []
+    for t in tickers:
+        if t['symbol'] in seen:
+            logger.warning(f"Duplicate ticker {t['symbol']} in watchlist "
+                           f"(stock_id {t.get('stock_id')}); fetching it once")
+            continue
+        seen.add(t['symbol'])
+        out.append(t)
+    return out
+
+
 def get_watchlist_tickers(conn, list_name):
     """
     Fetch all active tickers for a given watchlist name.
 
-    Returns list of dicts with stock_id, symbol, exchange, currency.
+    Returns list of dicts with stock_id, symbol, exchange, currency, one per
+    symbol (a symbol listed twice is fetched once).
     Returns None if the list doesn't exist.
     """
     with conn.cursor() as cur:
@@ -47,7 +143,9 @@ def get_watchlist_tickers(conn, list_name):
             (list_name,)
         )
         columns = ['stock_id', 'symbol', 'exchange', 'currency']
-        return [dict(zip(columns, row)) for row in cur.fetchall()]
+        return _dedupe_by_symbol(
+            [dict(zip(columns, row)) for row in cur.fetchall()]
+        )
 
 
 def get_available_lists(conn):
@@ -108,14 +206,18 @@ def bulk_fetch_prices(
     bar_size='1 hour',
     on_ticker_start=None,
     on_ticker_complete=None,
+    starts=None,
 ):
     """
     Fetch price bars at ``bar_size`` for a list of tickers.
 
     Args:
         tickers: list of dicts with 'symbol', 'exchange', 'currency' keys
-        start: start date string (YYYY-MM-DD)
-        end: end date string (YYYY-MM-DD)
+        start: start date string (YYYY-MM-DD) for every ticker, or None when
+            ``starts`` gives one per ticker
+        end: end date string (YYYY-MM-DD); None means ``tomorrow()``
+        starts: optional ``{symbol: start}`` (e.g. from ``incremental_starts``)
+            that overrides ``start`` per ticker
         db_config: database config dict
         ib_host: IB Gateway host
         ib_port: IB Gateway port
@@ -128,7 +230,12 @@ def bulk_fetch_prices(
     Returns:
         list of FetchResult
     """
-    from price_retrival.ib_api import IBStockDataFetcher
+    starts = starts or {}
+    missing = [t['symbol'] for t in tickers
+               if starts.get(t['symbol'], start) is None]
+    if missing:
+        raise ValueError(f"No start date for: {', '.join(missing)}")
+    end = end or tomorrow()
 
     results = []
 
@@ -142,7 +249,7 @@ def bulk_fetch_prices(
         result = _fetch_single_ticker(
             symbol=symbol,
             currency=currency,
-            start=start,
+            start=starts.get(symbol, start),
             end=end,
             db_config=db_config,
             ib_host=ib_host,
