@@ -55,8 +55,9 @@ def fetch():
 
 @fetch.command('price')
 @click.argument('ticker')
-@click.option('--start', '-s', required=True, help='Start date (YYYY-MM-DD)')
-@click.option('--end', '-e', required=True, help='End date (YYYY-MM-DD)')
+@click.option('--start', '-s', default=None,
+              help='Start date (YYYY-MM-DD). Omit to continue from the last stored bar.')
+@click.option('--end', '-e', default=None, help='End date (YYYY-MM-DD). Omit for up to today.')
 @click.option('--exchange', default='SMART', help='IB exchange routing (default: SMART)')
 @click.option('--currency', default='USD', help='Contract currency (default: USD)')
 @click.option('--bar-size', default='1 hour', type=click.Choice(BAR_SIZES),
@@ -65,15 +66,35 @@ def fetch():
 def fetch_price(ticker, start, end, exchange, currency, bar_size, no_db):
     """Fetch price bars from Interactive Brokers at the given bar size.
 
+    Without --start it continues from the last stored bar at that bar size
+    (a ticker with none backfills from 2020, or a recent window for
+    sub-hourly sizes). Give --start to backfill or repair a range.
+
+    Example: rosmerta fetch price AAPL
     Example: rosmerta fetch price AAPL --start 2024-01-01 --end 2024-03-31
     Example: rosmerta fetch price AAPL -s 2026-10-20 -e 2026-10-24 --bar-size '1 min'
     """
     from price_retrival.ib_api import IBStockDataFetcher
+    from price_retrival.bulk_fetch import incremental_starts, tomorrow
 
     ticker = ticker.upper()
-    console.print(f"[cyan]Fetching {bar_size} bars for {ticker}[/cyan] ({start} → {end})")
-
     db_config = get_db_config(no_db)
+
+    note = ""
+    if start is None:
+        if no_db:
+            raise click.UsageError(
+                "--start is required with --no-db (there are no stored bars to continue from)")
+        import psycopg2
+        conn = psycopg2.connect(**db_config)
+        try:
+            start = incremental_starts(conn, [ticker], bar_size)[ticker]
+        finally:
+            conn.close()
+        note = " [dim](incremental: from the last stored bar)[/dim]"
+    end = end or tomorrow()
+
+    console.print(f"[cyan]Fetching {bar_size} bars for {ticker}[/cyan] ({start} → {end}){note}")
 
     with IBStockDataFetcher(
         host='127.0.0.1',
@@ -707,8 +728,10 @@ def bulk():
 @bulk.command('price')
 @click.option('--list', '-l', 'list_name', required=True,
               help='Watchlist name to fetch (e.g. core, pharma_top20)')
-@click.option('--start', '-s', required=True, help='Start date (YYYY-MM-DD)')
-@click.option('--end', '-e', required=True, help='End date (YYYY-MM-DD)')
+@click.option('--start', '-s', default=None,
+              help='Start date (YYYY-MM-DD) for every ticker. Omit to continue each '
+                   'ticker from its last stored bar.')
+@click.option('--end', '-e', default=None, help='End date (YYYY-MM-DD). Omit for up to today.')
 @click.option('--exchange', default='SMART', help='IB exchange routing (default: SMART)')
 @click.option('--delay', default=2, type=int,
               help='Seconds between tickers to avoid IB rate limits (default: 2)')
@@ -720,6 +743,10 @@ def bulk():
 def bulk_price(list_name, start, end, exchange, delay, bar_size, dry_run):
     """Fetch price bars for all stocks in a watchlist at the given bar size.
 
+    Without --start each ticker continues from its last stored bar at that
+    bar size; give --start to backfill or repair a range for the whole list.
+
+    Example: rosmerta bulk price --list core
     Example: rosmerta bulk price --list core --start 2025-01-01 --end 2025-02-01
     Example: rosmerta bulk price -l core -s 2026-10-20 -e 2026-10-24 --bar-size '1 min'
     """
@@ -1043,14 +1070,19 @@ def _resolve_watchlist(list_name):
         conn.close()
 
 
-def _show_dry_run(list_name, tickers):
-    """Display a dry-run preview table."""
+def _show_dry_run(list_name, tickers, starts=None):
+    """Display a dry-run preview table (with each ticker's start when incremental)."""
     table = Table(title=f"Dry run — {list_name}")
     table.add_column("Symbol", style="cyan")
     table.add_column("Exchange", style="dim")
     table.add_column("Currency", style="dim")
+    if starts:
+        table.add_column("From")
     for t in tickers:
-        table.add_row(t['symbol'], t['exchange'], t['currency'])
+        row = [t['symbol'], t['exchange'], t['currency']]
+        if starts:
+            row.append(starts.get(t['symbol'], ''))
+        table.add_row(*row)
     console.print(table)
     console.print(f"\n[dim]Dry run complete. Remove --dry-run to fetch.[/dim]")
 
@@ -1104,16 +1136,33 @@ def _run_bulk_fetch(list_name, start, end, dry_run, fetch_type,
     """Shared implementation for bulk price, fundamentals, and dividends."""
     from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, MofNCompleteColumn
     from price_retrival.bulk_fetch import (
-        bulk_fetch_prices, bulk_fetch_fundamentals, bulk_fetch_dividends
+        bulk_fetch_prices, bulk_fetch_fundamentals, bulk_fetch_dividends,
+        incremental_starts, tomorrow,
     )
  
     tickers = _resolve_watchlist(list_name)
     if tickers is None:
         return
  
+    # ── Incremental price windows ───────────────────────────
+    # Without --start, each ticker continues from its last stored bar.
+    starts = None
+    if fetch_type == 'price':
+        end = end or tomorrow()
+        if start is None:
+            import psycopg2
+            conn = psycopg2.connect(**get_db_config())
+            try:
+                starts = incremental_starts(
+                    conn, [t['symbol'] for t in tickers], bar_size)
+            finally:
+                conn.close()
+
     # ── Preview ─────────────────────────────────────────────
     date_range = ""
-    if start and end:
+    if starts is not None:
+        date_range = f"  each from its last stored bar → {end}"
+    elif start and end:
         date_range = f"  {start} → {end}"
     elif start:
         date_range = f"  from {start}"
@@ -1126,7 +1175,7 @@ def _run_bulk_fetch(list_name, start, end, dry_run, fetch_type,
     )
  
     if dry_run:
-        _show_dry_run(list_name, tickers)
+        _show_dry_run(list_name, tickers, starts)
         return
  
     # ── Fetch with progress ─────────────────────────────────
@@ -1160,6 +1209,7 @@ def _run_bulk_fetch(list_name, start, end, dry_run, fetch_type,
                 bar_size=bar_size,
                 on_ticker_start=on_start,
                 on_ticker_complete=on_complete,
+                starts=starts,
             )
             record_label = 'Bars'
  

@@ -38,66 +38,36 @@ Result
 
 import time
 import logging
-from datetime import datetime, timedelta, timezone
 
 from db_config import get_db_config
-from price_retrival.bulk_fetch import get_watchlist_tickers, _fetch_single_ticker
+from price_retrival.bulk_fetch import (
+    get_watchlist_tickers,
+    _fetch_single_ticker,
+    # The incremental-window helpers are shared with `fetch price` /
+    # `bulk price`; the old private names stay as aliases.
+    DEFAULT_PRICE_START as DEFAULT_START,
+    DEFAULT_LOOKBACK_DAYS,
+    tomorrow as _tomorrow,
+    start_from_last_bar as _start_for,
+    default_start_for as _default_start_for,
+)
 import psycopg2 as db
 
 logger = logging.getLogger(__name__)
 
 
 # --- Refresh parameters (tune here) ------------------------------------------
-# Fallback start for a ticker that has no stored bars yet (nothing to extend
-# from) — kept generous so a newly added core name backfills fully on first run.
-DEFAULT_START = '2020-01-01'
+# DEFAULT_START (backfill start for a ticker with no stored bars) and
+# DEFAULT_LOOKBACK_DAYS (sub-hourly first-backfill windows) now live in
+# price_retrival.bulk_fetch.
 IB_HOST = '127.0.0.1'
 IB_PORT = 4001
 EXCHANGE = 'SMART'          # SMART routing, matching `bulk price`
 DELAY = 2                   # seconds between tickers (hourly), to respect IB pacing
 BAR_SIZE = '1 hour'         # default timeframe to refresh
-
-# Sub-hourly first-backfill window (days). 1-minute history is enormous and IB
-# paces historical requests hard (~60 requests / 10 min), so a brand-new ticker
-# backfills only a recent window at fine granularity rather than from
-# DEFAULT_START. Steady-state runs fetch just the gap since the last stored bar
-# of that size, so they stay small regardless.
-DEFAULT_LOOKBACK_DAYS = {'1 min': 10, '5 mins': 30, '15 mins': 60, '30 mins': 90}
 # Seconds between tickers for sub-hourly (more chunks/ticker → more requests, so
 # give IB's historical-data pacing more room than the hourly DELAY).
 SUBHOURLY_DELAY = 5
-
-
-def _tomorrow(now=None):
-    """Tomorrow's date as a ``YYYY-MM-DD`` string (UTC)."""
-    now = now or datetime.now(timezone.utc)
-    return (now + timedelta(days=1)).strftime('%Y-%m-%d')
-
-
-def _start_for(last_ts, default=DEFAULT_START):
-    """Start date (``YYYY-MM-DD``) for a ticker given its last stored bar.
-
-    Starts on the calendar day of ``last_ts`` so no session is skipped; falls
-    back to ``default`` when the ticker has no history yet (``last_ts`` None).
-    """
-    return last_ts.strftime('%Y-%m-%d') if last_ts is not None else default
-
-
-def _default_start_for(bar_size, now=None):
-    """Fallback start date (``YYYY-MM-DD``) for a ticker with no stored bars of
-    ``bar_size``.
-
-    Hourly backfills from ``DEFAULT_START`` (full history); sub-hourly backfills
-    only a recent window (``DEFAULT_LOOKBACK_DAYS``) because 1-minute history is
-    enormous and IB paces historical requests — a years-long 1-min backfill
-    would emit thousands of requests. Sizes not in the lookback map fall back to
-    ``DEFAULT_START``.
-    """
-    lookback = DEFAULT_LOOKBACK_DAYS.get(bar_size)
-    if lookback is None:
-        return DEFAULT_START
-    now = now or datetime.now(timezone.utc)
-    return (now - timedelta(days=lookback)).strftime('%Y-%m-%d')
 
 
 def get_last_price_dates(conn, list_name='core', bar_size='1 hour'):

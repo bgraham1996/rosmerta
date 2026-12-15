@@ -68,7 +68,10 @@ uv run main.py --help            # the CLI is a click.group() named `rosmerta`
 
 ### Fetch Price Data
 ```bash
-# Single ticker (hourly by default)
+# Single ticker, continuing from the last stored bar (hourly by default)
+uv run main.py fetch price AAPL
+
+# A specific range (backfill or repair)
 uv run main.py fetch price AAPL --start 2024-01-01 --end 2024-03-31
 
 # Sub-hourly: --bar-size accepts '1 min' / '5 mins' / '15 mins' / '30 mins' / '1 hour'
@@ -118,7 +121,10 @@ launchd runs `refresh run` on weekdays at 22:35; see [`ops/launchd/README.md`](o
 
 ### Bulk Operations
 ```bash
-# Fetch prices for entire watchlist
+# Bring a watchlist's prices up to date (each ticker from its last stored bar)
+uv run main.py bulk price --list core
+
+# Fetch a fixed range for the entire watchlist
 uv run main.py bulk price --list core --start 2025-01-01 --end 2025-02-01
 
 # Fetch fundamentals with automatic freshness checking

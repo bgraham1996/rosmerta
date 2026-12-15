@@ -67,7 +67,9 @@ never in the repo) is documented in `ops/ibc/README.md` and `project/design/head
 
 All commands accept `--no-db` (skip persistence) where persistence applies. Command groups:
 
-- `fetch price <TICKER> -s <date> -e <date>` — hourly OHLCV bars from IB.
+- `fetch price <TICKER> [-s <date>] [-e <date>]` — OHLCV bars from IB (`--bar-size`, default
+  hourly). Without `-s` it continues from the last stored bar at that bar size; `-e` defaults to
+  tomorrow. `--no-db` needs `-s`.
 - `fetch fundamentals <TICKER> [-s -e]` — financial statements from EDGAR (omit dates for all).
 - `fetch dividends <TICKER> [-s -e]` — dividend ex-dates + amounts from IB, derived from daily
   adjusted vs unadjusted closes (default last 10 years; needs IB Gateway).
@@ -102,7 +104,8 @@ All commands accept `--no-db` (skip persistence) where persistence applies. Comm
   `refresh status` is the read-only freshness table plus recent runs. launchd runs it on
   weekdays at 22:35 UK (`ops/launchd/`, after a 22:30 `pmset` wake) from the **main checkout**.
 - `bulk price|fundamentals|dividends --list <WATCHLIST>` — iterate a watchlist. Supports
-  `--dry-run`; `bulk fundamentals` adds freshness skipping (`--max-age`, `--force`).
+  `--dry-run`. `bulk price` without `-s` continues each ticker from its own last stored bar (the
+  dry run shows each start); `bulk fundamentals` adds freshness skipping (`--max-age`, `--force`).
 - `dashboard` — launch Dash.
 
 `main.py` imports fetcher modules lazily *inside* each command so the CLI starts fast and a
@@ -143,7 +146,9 @@ commands consistent with this lazy-import + Rich-output style.
   watchlist. `EdgarDividendsFetcher` is cross-check only (EDGAR gives period totals, not payments)
   and is never stored. Dividends actually *received* come from Flex Cash Transactions (not built).
 - `bulk_fetch.py` — watchlist resolution (`get_watchlist_tickers`, `get_available_lists`),
-  freshness (`get_last_fetch_times`), and `bulk_fetch_{prices,fundamentals,dividends}`. Each
+  freshness (`get_last_fetch_times`), the incremental price windows shared with `update_core`
+  (`incremental_starts`, `get_last_bar_times`, `tomorrow`, `default_start_for`), and
+  `bulk_fetch_{prices,fundamentals,dividends}`. Watchlist tickers are de-duplicated by symbol. Each
   returns a list of `FetchResult` (`status` ∈ `success`/`empty`/`skipped`/`error`). **Bulk price
   fetching opens a fresh IB connection per ticker** (`_fetch_single_ticker`) for isolation.
 

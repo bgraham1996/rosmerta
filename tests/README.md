@@ -40,7 +40,8 @@ uv run pytest -v       # verbose
 - Fetchers and storage: `test_futures.py`, `test_continuous.py`,
   `test_bar_size.py`, `test_stock_lookup.py`, `test_ib_fetch_backfill.py`,
   `test_ib_explicit_timezone.py`, `test_flex_trade_timezone.py`,
-  `test_edgar_extraction.py`, `test_update_core_workflow.py`, plus CLI tests
+  `test_edgar_extraction.py`, `test_update_core_workflow.py`,
+  `test_incremental_fetch.py` (incremental price windows, watchlist dedupe), plus CLI tests
   (`test_cli_*.py`) and workflow tests.
 
 ## The fake DB (`conftest.py`)
