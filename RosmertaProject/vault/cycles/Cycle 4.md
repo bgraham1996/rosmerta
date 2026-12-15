@@ -39,7 +39,7 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 >   - The `holdings` watchlist is refreshed too.
 > - **Portfolio analytics: built.** FIFO engine, `portfolio --db --reconcile`, `holdings` watchlist and the Dash view (phases 1, 2 and 4). Phase 3 needs the Flex changes below.
 > - **Price models epic: all 7 items code complete**, awaiting bg's review.
-> - **Not started:** [[Incremental Fetch and Dedup]] and [[Reconcile DB schema - init migrations and scripts]]. These are the cut order if time runs short; [[Cycle 5]] already holds the composite score.
+> - **Not started:** [[Reconcile DB schema - init migrations and scripts]]. ([[Incremental Fetch and Dedup]] was done 2026-12-15.) It is the first to move out if time runs short; [[Cycle 5]] already holds the composite score.
 > - All of it is merged to `main` locally (30 commits ahead of `origin/main`; GitHub SSH failing, so not pushed). 387 tests pass.
 
 > [!warning] Needs bg
@@ -52,7 +52,7 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 ## Unattended refresh:
 - [ ] [[Headless IB]] 🔴: IBC auto-login and restart for the Gateway; prerequisite for the scheduler.
 - [ ] [[Scheduled data refresh]] 🔴: launchd jobs for prices/trades (then fundamentals/futures), plus a last-bar-age check. Depends on [[Headless IB]].
-- [ ] [[Incremental Fetch and Dedup]] 🟡: carried from [[Cycle 3]]. CLI `fetch`/`bulk price` paths, fundamentals skip, write + read `fetch_log` (the staleness check can use it), `set()` ticker dedupe. The scheduled price job already fetches incrementally via `update_core.py`, so this isn't blocking.
+- [x] [[Incremental Fetch and Dedup]] 🟡: carried from [[Cycle 3]]. CLI `fetch`/`bulk price` paths, fundamentals skip, write + read `fetch_log` (the staleness check can use it), `set()` ticker dedupe. **Done 2026-12-15**: merged as `6e44d83`. `fetch price` / `bulk price` continue from the last stored bar when `--start` is omitted, sharing the date-range logic with `update_core`; watchlist tickers are de-duplicated. The per-period fundamentals skip was dropped on purpose (it saves no EDGAR request and would block restatements), and `fetch_log` was already written and read.
 
 ## Portfolio:
 - [ ] [[Trades and Portfolio Analytics]] 🔴: carried from [[Cycle 1]]. FIFO positions from `trade`, a read-only `Portfolio` analysis class, P&L + dividend income + total return, a Dash view. Could pre-fill the dividend Income tab from holdings.
