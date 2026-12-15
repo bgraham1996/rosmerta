@@ -1,16 +1,18 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Done
 Priority: 🔴
 Bucket: analysis
 Cycle: "4"
 DependsOn: Benchmark and peer-average series
 StartDate: 2026-12-11
-EndDate: 
+EndDate: 2026-12-15
 tags: 
 ---
 > [!info] Child of [[Price Models and Market Comparison]] (item 3). Added 2026-12-11 mid-[[Cycle 4]]. Takes over the "fundamental-to-price metric" bullet from [[Goals-Oriented Stats Layer]].
+
+> [!success] **Done 2026-12-15**: bg reviewed the price models in the dashboard and accepted them. Code: `price_models/market_comparison.py`. The four model modules moved into the `price_models/` package the same day.
 
 > [!todo] **2026-12-11: code complete, awaiting bg's review** (branch `worktree-valuation-multiples`, on top of `worktree-relative-metrics`). `ttm_table`, `known_from`, `asof_panel`, `multiples_panels`, `multiples_snapshot` and `multiple_history` in `market_comparison.py`; `tests/test_valuation_multiples.py` (13 tests; suite 305 passing). Smoke-run read-only on prod `core` as of 2026-11-12 (3.9 s). Coverage of 97: market cap 84, P/E 72, P/S 83, P/FCF 64, P/B 80, EV/Sales 64. Median P/E 27.2, P/S 3.9. Checked by hand: PFE P/E 41.6 (TTM NI $4.03B).
 > **What the prod data forced:**

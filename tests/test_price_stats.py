@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import price_stats as ps
+from price_models import price_stats as ps
 from data_models import Asset, Market
 
 

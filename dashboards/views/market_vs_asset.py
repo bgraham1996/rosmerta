@@ -74,10 +74,9 @@ def screener_table(data, benchmark: str = DEFAULT_BENCHMARK, n_sims: int = 1000)
     value and ranges, joined on symbol (pure; no DB)."""
     import pandas as pd
 
-    import fair_value as fv
-    import market_comparison as mc
-    import price_ranges as pr
-
+    from price_models import fair_value as fv
+    from price_models import market_comparison as mc
+    from price_models import price_ranges as pr
     rel = mc.relative_metrics(data, benchmark=benchmark)[['symbol'] + _REL]
     mult = mc.multiples_snapshot(data)[['symbol'] + _MULT]
     fvs = fv.fair_value_snapshot(data)[['symbol'] + _FV]
@@ -135,8 +134,7 @@ def comparison_levels(data, symbol: str, start, end):
     ``stock``, any benchmark ETFs, ``universe`` and ``peers`` (both ex stock)."""
     import pandas as pd
 
-    import market_comparison as mc
-
+    from price_models import market_comparison as mc
     sv = mc.stock_vs_benchmarks(data, symbol)
     sv = sv.loc[(sv.index > pd.Timestamp(start)) & (sv.index <= pd.Timestamp(end))]
     out = {}
@@ -155,10 +153,9 @@ def stock_view_data(data, table, symbol: str, benchmark: str, years: int,
     """Everything the Stock tab renders for one stock (pure; no DB)."""
     import pandas as pd
 
-    import fair_value as fv
-    import market_comparison as mc
-    import price_ranges as pr
-
+    from price_models import fair_value as fv
+    from price_models import market_comparison as mc
+    from price_models import price_ranges as pr
     end = data.prices.index.max()
     start = end - pd.DateOffset(years=years)
     row = table.loc[table['symbol'] == symbol]
@@ -192,8 +189,7 @@ def stock_view_data(data, table, symbol: str, benchmark: str, years: int,
 
 def peer_rows(table, data, symbol: str) -> tuple[list[dict], str]:
     """The stock's peer group as grid rows (the stock first) and a note."""
-    import market_comparison as mc
-
+    from price_models import market_comparison as mc
     groups = mc.resolve_peer_groups(data.tags, data.prices.columns).set_index('symbol')
     if symbol not in groups.index:
         return [], f'{symbol} is not in this watchlist.'
@@ -215,8 +211,7 @@ def peer_rows(table, data, symbol: str) -> tuple[list[dict], str]:
 def stats_view_data(data, dividend_metrics=None) -> dict:
     """The Stats tab: goals-oriented price stats per stock (with dividend
     stats joined when given) and the watchlist breadth strip (pure; no DB)."""
-    import price_stats as ps
-
+    from price_models import price_stats as ps
     table = ps.stats_table(data.prices)
     if dividend_metrics is not None and not dividend_metrics.empty:
         table = ps.with_dividend_stats(table, dividend_metrics)
@@ -381,8 +376,7 @@ _TABLES: dict = {}
 
 def _load(list_name: str, benchmark: str):
     """(data, screener table), reusing the table while the data cache holds."""
-    import market_comparison as mc
-
+    from price_models import market_comparison as mc
     conn = _connect()
     try:
         data = mc.load_comparison_data(conn, list_name)
@@ -401,8 +395,7 @@ def _load_stats(list_name: str) -> dict:
     """Stats-tab data, reusing it while the data cache holds. Dividend
     metrics come from ``dividend_analysis`` (its own 15-minute cache)."""
     import dividend_analysis as da
-    import market_comparison as mc
-
+    from price_models import market_comparison as mc
     conn = _connect()
     try:
         data = mc.load_comparison_data(conn, list_name)

@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import market_comparison as mc
+from price_models import market_comparison as mc
 from dashboards.figures import market_vs_asset as figs
 from dashboards.views import market_vs_asset as mva
 

@@ -38,15 +38,15 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 >   - The refresh launch agent is installed. Its kickstart test passed (exit 0, all fresh); the first scheduled 22:35 run is 2026-12-14.
 >   - The `holdings` watchlist is refreshed too.
 > - **Portfolio analytics: built.** FIFO engine, `portfolio --db --reconcile`, `holdings` watchlist and the Dash view (phases 1, 2 and 4). Phase 3 needs the Flex changes below.
-> - **Price models epic: all 7 items code complete**, awaiting bg's review.
+> - **Price models epic: all 7 items Done** (bg reviewed them 2026-12-15); the modules now live in `price_models/`.
 > - **2026-12-15:** [[Incremental Fetch and Dedup]] done. [[Reconcile DB schema - init migrations and scripts]] done (the `align_with_create_bundle.sql` migration still to run on prod). Every engineering item in the cycle is now built; [[Cycle 5]] already holds the composite score.
 > - All of it is merged to `main` locally (30 commits ahead of `origin/main`; GitHub SSH failing, so not pushed). 387 tests pass.
 
 > [!warning] Needs bg
 > - **`sudo pmset repeat wake MTWRF 22:30:00`.** Not set yet; without it the 22:35 refresh only runs if the Mac is awake.
 > - **IB portal, Flex query 1571459:** widen the period, add `ibCommission`, add Cash Transactions (portfolio D3/D4/D6). Reconcile shows SMR +15, ABT 4 and ADSK 14 held from before the history starts.
-> - **Browser checks** of the Market vs Asset and Portfolio views (`uv run main.py dashboard`).
-> - **Reviews to mark Done:** the 7 price-model items; Scheduled data refresh after a few clean nightly runs; Headless IB after the launch agent takes over at the next login.
+> - **Browser check** of the Portfolio view (`uv run main.py dashboard`). Market vs Asset reviewed 2026-12-15.
+> - **Reviews to mark Done:** Scheduled data refresh after a few clean nightly runs; Headless IB after the launch agent takes over at the next login.
 > - ~~Headless IB credentials + 2FA decision~~ (done 2026-12-11: live login, weekly tap Sunday 13:00). ~~Portfolio design decisions~~ (recommended defaults applied 2026-12-14; D3/D4/D6 completion waits on the Flex changes).
 
 ## Unattended refresh:
@@ -64,10 +64,10 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 ## Market vs asset & price models (added 2026-12-11):
 > [!info] Epic [[Price Models and Market Comparison]]; design `project/design/price-models.md`. Order: benchmarks → stats layer → relative metrics ∥ multiples → fair value → movement model → view. If time runs short, the movement model moves out first. Decided by bg 2026-12-11: benchmarks are SPY + XLV, the DCF is deferred, and the composite score ([[Basic Valuation Model]]) waits for [[Cycle 5]].
 
-- [ ] [[Benchmark and peer-average series]] 🔴: fetch SPY (+ XLV) into a `benchmarks` watchlist; equal-weight universe index; industry/sector peer indices with min-size fallback and leave-one-out.
-- [ ] [[Goals-Oriented Stats Layer]] 🔴: from the backlog. Per-asset stats (52-week range, average moves, realised vol) and the percentile-rank plumbing the rest reuses.
-- [ ] [[Asset vs market relative metrics]] 🔴: relative-strength line, excess return by window, beta/alpha/correlation, up/down capture, drawdown vs benchmark.
-- [ ] [[Valuation multiples history]] 🔴: point-in-time TTM fundamentals → daily P/E, P/S, P/FCF, P/B, EV/Sales; vs peer median and own 5-year history.
-- [ ] [[Fair-value price model]] 🟡: implied price band from peer and own-history multiples (DCF deferred by bg); upside to mid; light backtest.
-- [ ] [[Price movement range model]] 🟡: bootstrap expected-range cone (1/3/6 months), stretch-from-trend z-score, market-conditioned version, calibration.
-- [ ] [[Market vs Asset view]] 🟡: Dash view with Screener, Stock and Peers tabs; overlays added as the models land.
+- [x] [[Benchmark and peer-average series]] 🔴: fetch SPY (+ XLV) into a `benchmarks` watchlist; equal-weight universe index; industry/sector peer indices with min-size fallback and leave-one-out.
+- [x] [[Goals-Oriented Stats Layer]] 🔴: from the backlog. Per-asset stats (52-week range, average moves, realised vol) and the percentile-rank plumbing the rest reuses.
+- [x] [[Asset vs market relative metrics]] 🔴: relative-strength line, excess return by window, beta/alpha/correlation, up/down capture, drawdown vs benchmark.
+- [x] [[Valuation multiples history]] 🔴: point-in-time TTM fundamentals → daily P/E, P/S, P/FCF, P/B, EV/Sales; vs peer median and own 5-year history.
+- [x] [[Fair-value price model]] 🟡: implied price band from peer and own-history multiples (DCF deferred by bg); upside to mid; light backtest.
+- [x] [[Price movement range model]] 🟡: bootstrap expected-range cone (1/3/6 months), stretch-from-trend z-score, market-conditioned version, calibration.
+- [x] [[Market vs Asset view]] 🟡: Dash view with Screener, Stock and Peers tabs; overlays added as the models land.

@@ -184,10 +184,11 @@ rosmerta/
   data_models/         # Analysis layer: Asset / Market in __init__.py (read-only over the DB)
   indicators.py        # Technical-indicator registry (see docs/indicators.md)
   dividend_analysis.py # Dividend metrics behind the dividend dashboard
-  market_comparison.py # Benchmarks, peer averages, relative metrics, valuation multiples
-  fair_value.py        # Fair-value band from peer and own-history multiples
-  price_ranges.py      # Bootstrap price ranges and stretch-from-trend
-  price_stats.py       # Goals-oriented price stats (52w range, YTD, drawdowns)
+  price_models/        # Price models and market comparison (read-only)
+    market_comparison.py # Benchmarks, peer averages, relative metrics, valuation multiples
+    fair_value.py        # Fair-value band from peer and own-history multiples
+    price_ranges.py      # Bootstrap price ranges and stretch-from-trend
+    price_stats.py       # Goals-oriented price stats (52w range, YTD, drawdowns)
   price_retrival/      # Data fetching modules (spelling is intentional)
     ib_api.py          # Interactive Brokers price bars
     edgar_api.py       # SEC EDGAR fundamentals client

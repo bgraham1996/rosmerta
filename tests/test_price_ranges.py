@@ -7,10 +7,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import market_comparison as mc
-import price_ranges as pr
-
-
+from price_models import market_comparison as mc
+from price_models import price_ranges as pr
 def _walk(n_days=1000, sd=0.012, seed=3, start='2020-01-01', drift=0.0003):
     rng = np.random.default_rng(seed)
     idx = pd.bdate_range(start, periods=n_days)

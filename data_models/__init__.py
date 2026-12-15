@@ -260,7 +260,7 @@ class Asset:
             raise ValueError(f"No price data for {self.asset_id}")
         if self.timeframe in ('weekly', 'monthly'):
             raise ValueError(f"Daily closes need a daily or finer timeframe, not {self.timeframe!r}")
-        from price_stats import daily_closes_from_bars
+        from price_models.price_stats import daily_closes_from_bars
         return daily_closes_from_bars(self._prices_cache)
 
     def get_price_stats(self, as_of=None):
@@ -268,7 +268,7 @@ class Asset:
         52-week range, YTD, typical weekly/monthly moves, volatility,
         drawdowns, 20-day move distribution and trend. Not cached: it is
         cheap and depends on ``as_of``. Requires ``get_prices`` first."""
-        from price_stats import stock_stats
+        from price_models.price_stats import stock_stats
         return stock_stats(self.get_daily_closes(), as_of=as_of, symbol=self.ticker)
 
     def get_dividends(self, conn):
@@ -542,7 +542,7 @@ class Market:
         Uses each asset's price cache (call ``populate_assets`` first); assets
         with no bars get an all-NaN row."""
         import pandas as pd
-        from price_stats import breadth, stats_table
+        from price_models.price_stats import breadth, stats_table
         closes = {sym: asset.get_daily_closes() for sym, asset in self.assets.items()
                   if asset is not None and asset._prices_cache is not None}
         panel = pd.DataFrame(closes)

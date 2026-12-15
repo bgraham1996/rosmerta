@@ -31,8 +31,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-import market_comparison as mc
-
+from price_models import market_comparison as mc
 #: Weekly returns used for the bootstrap (~3 years).
 LOOKBACK_WEEKS = 156
 #: Fewer weekly returns than this gives no cone.

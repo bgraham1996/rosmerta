@@ -1,16 +1,18 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: dashboards
 Cycle: "4"
 DependsOn: Asset vs market relative metrics, Valuation multiples history
 StartDate: 2026-12-11
-EndDate: 
+EndDate: 2026-12-15
 tags: 
 ---
 > [!info] Child of [[Price Models and Market Comparison]] (item 6). Added 2026-12-11 mid-[[Cycle 4]].
+
+> [!success] **Done 2026-12-15**: bg reviewed the price models in the dashboard and accepted them. Code: `dashboards/views/market_vs_asset.py` (models in `price_models/`). The four model modules moved into the `price_models/` package the same day.
 
 > [!todo] **2026-12-11: code complete, awaiting bg's browser check** (branch `worktree-market-vs-asset-view`, on top of `worktree-price-ranges`). `dashboards/views/market_vs_asset.py` + `dashboards/figures/market_vs_asset.py`; `tests/test_market_vs_asset_view.py` (7 tests; suite 336 passing).
 > - **Verified against prod by driving the Dash callbacks over HTTP** on a worktree server (port 8051, since stopped). The Chrome extension wasn't connected, so nobody has looked at it in a browser yet.

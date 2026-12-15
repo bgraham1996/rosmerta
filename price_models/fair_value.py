@@ -36,8 +36,7 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-import market_comparison as mc
-
+from price_models import market_comparison as mc
 #: Multiples turned into implied prices (P/B and EV/Sales are not: book value
 #: says little for most of this universe, and EV needs debt the data often lacks).
 FV_MULTIPLES = ('pe', 'ps', 'pfcf')

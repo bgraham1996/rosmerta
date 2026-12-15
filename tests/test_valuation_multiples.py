@@ -7,8 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import market_comparison as mc
-
+from price_models import market_comparison as mc
 COLS = mc.FUNDAMENTAL_COLUMNS
 
 #: fixtures below use 100 shares per company for readable maths

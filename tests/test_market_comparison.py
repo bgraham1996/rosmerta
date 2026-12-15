@@ -9,9 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-import market_comparison as mc
-
-
+from price_models import market_comparison as mc
 def _dates(n, start='2024-01-01'):
     return pd.bdate_range(start, periods=n)
 
