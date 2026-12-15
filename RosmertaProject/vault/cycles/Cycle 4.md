@@ -39,7 +39,7 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 >   - The `holdings` watchlist is refreshed too.
 > - **Portfolio analytics: built.** FIFO engine, `portfolio --db --reconcile`, `holdings` watchlist and the Dash view (phases 1, 2 and 4). Phase 3 needs the Flex changes below.
 > - **Price models epic: all 7 items code complete**, awaiting bg's review.
-> - **2026-12-15:** [[Incremental Fetch and Dedup]] done. [[Reconcile DB schema - init migrations and scripts]] built and verified against prod, awaiting bg's review (and the `align_with_create_bundle.sql` migration on prod). Every engineering item in the cycle is now built; [[Cycle 5]] already holds the composite score.
+> - **2026-12-15:** [[Incremental Fetch and Dedup]] done. [[Reconcile DB schema - init migrations and scripts]] done (the `align_with_create_bundle.sql` migration still to run on prod). Every engineering item in the cycle is now built; [[Cycle 5]] already holds the composite score.
 > - All of it is merged to `main` locally (30 commits ahead of `origin/main`; GitHub SSH failing, so not pushed). 387 tests pass.
 
 > [!warning] Needs bg
@@ -59,7 +59,7 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 
 ## Consolidate:
 - [x] [[Finish Directory Reorg]] 🟡: carried from [[Cycle 3]]. One home for the analysis layer (`data-models/` vs `data_models.py`); fix the `raise:` syntax error in `data-models/time-periods.py`. **Done 2026-12-08**: merged as PR #45 (`a0674de`). `data_models/` is now a package holding the stubs; both repo syntax errors fixed.
-- [ ] [[Reconcile DB schema - init migrations and scripts]] 🟢: carried from [[Cycle 3]]. Add `trade`/`transaction`/`transfer`/`position`, `watchlist_members`, `v_watchlists` and the missing dividend/fundamental columns to the fresh-create bundle; verify on a throwaway Postgres. First to move out if time runs short. **Built 2026-12-15**: fresh-create bundle (`init.sql` + `db/create/`) matches prod's schema; `db/README.md` holds the rules. Awaiting review.
+- [x] [[Reconcile DB schema - init migrations and scripts]] 🟢: carried from [[Cycle 3]]. Add `trade`/`transaction`/`transfer`/`position`, `watchlist_members`, `v_watchlists` and the missing dividend/fundamental columns to the fresh-create bundle; verify on a throwaway Postgres. First to move out if time runs short. **Done 2026-12-15**: merged as `e6807bf`. The fresh-create bundle (`init.sql` + `db/create/`) matches prod's schema, and `db/README.md` holds the rules. `align_with_create_bundle.sql` (3 small prod drifts) is still to be applied to prod.
 
 ## Market vs asset & price models (added 2026-12-11):
 > [!info] Epic [[Price Models and Market Comparison]]; design `project/design/price-models.md`. Order: benchmarks → stats layer → relative metrics ∥ multiples → fair value → movement model → view. If time runs short, the movement model moves out first. Decided by bg 2026-12-11: benchmarks are SPY + XLV, the DCF is deferred, and the composite score ([[Basic Valuation Model]]) waits for [[Cycle 5]].
