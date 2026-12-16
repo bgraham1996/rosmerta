@@ -32,7 +32,7 @@ A Dash view that puts it together: pick a watchlist and a benchmark, screen the 
 - [x] **Peers tab**: the stock's peer group side by side, with which group was used and why (D2).
 - [x] All four model items had landed, so the view ships complete.
 - [x] Figure builders in `dashboards/figures/market_vs_asset.py`; pure helpers tested.
-- [ ] bg checks it in the browser and marks Done.
+- [x] bg checks it in the browser and marks Done. *(2026-12-15)*
 
 # Dependencies
 ##### Depends on

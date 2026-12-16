@@ -40,6 +40,7 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 > - **Portfolio analytics: built.** FIFO engine, `portfolio --db --reconcile`, `holdings` watchlist and the Dash view (phases 1, 2 and 4). Phase 3 needs the Flex changes below.
 > - **Price models epic: all 7 items Done** (bg reviewed them 2026-12-15); the modules now live in `price_models/`.
 > - **2026-12-15:** [[Incremental Fetch and Dedup]] done. [[Reconcile DB schema - init migrations and scripts]] done (the `align_with_create_bundle.sql` migration still to run on prod). Every engineering item in the cycle is now built; [[Cycle 5]] already holds the composite score.
+> - **2026-12-15 board tidy:** 4 stale In Progress items re-filed (Data Refresh Workflows Done; the indicators docs, Feature Generation and the futures epic back to Backlog). [[Cycle 5]] drafted (2026-12-23 → 2027-01-05, [[V1004]]): composite score, portfolio phase 3, [[Price gap repair]] and three small fixes.
 > - All of it is merged to `main` locally (30 commits ahead of `origin/main`; GitHub SSH failing, so not pushed). 387 tests pass.
 
 > [!warning] Needs bg

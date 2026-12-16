@@ -1,7 +1,7 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Backlog
 Priority: 🟢
 Bucket: analysis
 Cycle:
@@ -10,6 +10,8 @@ StartDate: 2026-09-20
 EndDate: 
 tags: 
 ---
+> [!info] 2026-12-15: back to **Backlog** (board tidy). No activity since 2026-09-20 and not in a cycle. The feature scripts in `workflows/basic_feature_generation/` stay as they are. Much of the per-stock stats side now exists in `price_models/price_stats.py` ([[Goals-Oriented Stats Layer]], done 2026-12-15), so a v1 feature set should start from it. Still to decide: the v1 feature set and whether to persist it. Pick this up with [[XGBoost Model]].
+
 # Summary
 A reusable **feature-generation** step that turns raw price/fundamental data into a standard, per-ticker feature set (returns, volatility, indicator values, macro stats) — the shared input other analysis and any future ML consumes. This is the home for the started `workflows/basic_feature_generation/` scaffolding, and it keeps feature logic in one place rather than re-derived per consumer.
 

@@ -1,15 +1,17 @@
 ---
 FileType: 🚥 Dev Item
 Type: Tech-Debt
-Status: Backlog
+Status: Planned
 Priority: 🟢
 Bucket: tech-debt
-Cycle:
+Cycle: "5"
 DependsOn: 
 StartDate: 
 EndDate: 
 tags: 
 ---
+> [!info] 2026-12-15: scheduled into [[Cycle 5]] by bg (draft plan made during the board tidy). Part of the small-fixes bundle; checked 2026-12-15 and still open.
+
 # Summary
 `bulk_fetch_dividends` stuffs the dividend **source** (`edgar` / `ib` / `ib_fallback`) into `FetchResult.error` so the existing results table prints it in the Notes column — a self-documented hack in `bulk_fetch.py`. It conflates "which source succeeded" with "what went wrong", so a successful fetch carries a non-None `error`. Add a proper field instead.
 

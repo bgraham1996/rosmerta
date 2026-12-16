@@ -29,7 +29,7 @@ Measure each stock's price behaviour **relative to** a chosen benchmark (index E
 - [x] `relative_metrics(data, benchmark, as_of)` → one row per stock (`RELATIVE_COLUMNS`); the benchmark is `universe` / `peers` (stock left out) or a stored ETF.
 - [x] Tests on synthetic series with known answers: 2× benchmark → beta 2, capture 2, correlation 1; a constant daily edge → beta 1 and the expected alpha; short or stale histories → NaN.
 - [x] Run against SPY/XLV once their prices are fetched (2026-12-11).
-- [ ] bg reviews and marks Done.
+- [x] bg reviews and marks Done. *(2026-12-15)*
 
 # Dependencies
 ##### Depends on
