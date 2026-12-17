@@ -139,19 +139,21 @@ class Asset:
     def get_growth(self):
         """Per-bar close-to-close percent change.
 
-        Returns (and caches) a DataFrame of ``timestamp`` + ``period_pct_change``.
-        Requires ``get_prices`` to have been called first.
+        Returns (and caches) a DataFrame of ``timestamp`` + ``period_pct_change``;
+        later calls return the cached frame until ``clear_growth`` or
+        ``clear_price_cache`` drops it. Requires ``get_prices`` to have been
+        called first.
         """
         if self._prices_cache is None:
             raise ValueError(f"No prices available for {self.asset_id}")
-        else:
+        if self._growth_cache is None:
             data = self._prices_cache.copy()
             data['period_pct_change'] = data['close'].pct_change()
             data2 = DataFrame()
             data2['timestamp'] = data['timestamp']
             data2['period_pct_change'] = data['period_pct_change']
             self._growth_cache = data2
-            return data2
+        return self._growth_cache
 
     def add_indicator(self, indicator, conn, source='close'):
         """Compute an ``Indicator`` over this asset and cache it by its key.

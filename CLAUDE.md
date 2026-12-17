@@ -158,7 +158,9 @@ commands consistent with this lazy-import + Rich-output style.
   freshness (`get_last_fetch_times`), the incremental price windows shared with `update_core`
   (`incremental_starts`, `get_last_bar_times`, `tomorrow`, `default_start_for`), and
   `bulk_fetch_{prices,fundamentals,dividends}`. Watchlist tickers are de-duplicated by symbol. Each
-  returns a list of `FetchResult` (`status` ∈ `success`/`empty`/`skipped`/`error`). **Bulk price
+  returns a list of `FetchResult` (`status` ∈ `success`/`empty`/`skipped`/`error`; `error` holds
+  the failure or skip reason, `source` where a successful dividend fetch came from, and `note`
+  the Notes-column text). **Bulk price
   fetching opens a fresh IB connection per ticker** (`_fetch_single_ticker`) for isolation.
 
 ### `data_models/` — analysis layer (separate from fetchers)
