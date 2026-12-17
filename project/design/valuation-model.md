@@ -1,8 +1,8 @@
 # Basic valuation model (composite score) — design
 
 Status: **built 2026-12-17** (`price_models/valuation_score.py`, `rosmerta score`). bg settled the
-five open questions the same day (see *Answers from bg*); the dashboard Score tab is not built yet
-(first on the Cycle 5 cut list). Results are under *Findings* at the end. Board item: `RosmertaProject/vault/Dev-Items/Basic Valuation Model.md`
+five open questions the same day (see *Answers from bg*); the dashboard Score tab followed the
+same day. Results are under *Findings* at the end. Board item: `RosmertaProject/vault/Dev-Items/Basic Valuation Model.md`
 (Cycle 5, item 1). It's item 7 of the price-models epic, so it builds on
 `project/design/price-models.md` and the `price_models/` package. A 2026-12-11 note on the item
 said to write this into `price-models.md`; the Cycle 5 plan (2026-12-15) names this file, so it
@@ -147,6 +147,10 @@ shows no edge either, that's the finding, and the score stays a screening aid.
 - `price_models/backtest.py`: `rank_backtest`, factored out of `fair_value_backtest`, which now
   calls it (same output, plus `mean_upside` on an empty result).
 - CLI: `rosmerta score [--lists core,holdings] [--top 25] [--weights …] [--as-of] [--backtest]`.
+- Dashboard: a **Score** tab in Market vs Asset (watchlist + holdings). It has weight inputs, a
+  holdings toggle, the ranked grid, a top-25 stacked points-by-pillar chart and an on-demand
+  backtest table. A row click opens the Stock tab. Helpers `score_lists`, `score_weights`,
+  `score_view_data` and `backtest_rows` are tested in `tests/test_market_vs_asset_view.py`.
 - Tests: `tests/test_valuation_score.py` (17).
 
 ## Findings (prod, 2026-12-17, prices to 2026-12-15)

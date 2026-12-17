@@ -15,8 +15,13 @@ Tabs under one shared controls row (watchlist, benchmark):
 - **Stats**: goals-oriented price stats per stock (``price_stats``: 52-week
   range, YTD, typical moves, volatility, drawdowns, 20-day moves, trend) with
   dividend stats joined, under a watchlist breadth strip.
+- **Score**: the composite valuation score (``valuation_score``) over the
+  watchlist plus ``holdings``: rank, points per pillar (value / momentum /
+  growth), entry context, a contribution chart, editable pillar weights, and
+  an on-demand rank backtest.
 
-All maths lives in ``market_comparison``, ``fair_value`` and ``price_ranges``;
+All maths lives in ``market_comparison``, ``fair_value``, ``price_ranges`` and
+``valuation_score``;
 this module only shapes rows and lays them out. Nothing touches the DB at
 import time, so the dashboard still starts when Postgres is down.
 """
@@ -57,6 +62,9 @@ WINDOWS = {'1y': 1, '3y': 3, '5y': 5}
 DEFAULT_WINDOW = '3y'
 #: Multiples offered on the Stock tab.
 MULTIPLE_LABELS = {'pe': 'P/E', 'ps': 'P/S', 'pfcf': 'P/FCF'}
+#: Score tab: stocks shown in the contribution chart, and the extra list ranked in.
+SCORE_CHART_TOP = 25
+HOLDINGS_LIST = 'holdings'
 
 #: Screener columns pulled from each analysis table.
 _REL = ['excess_3m', 'excess_1y', 'rs_percentile_1y', 'beta', 'alpha', 'up_capture',
@@ -232,6 +240,68 @@ def stats_view_data(data, dividend_metrics=None) -> dict:
             'headline': headline, 'breadth': b}
 
 
+def score_lists(list_name: str, include_holdings: bool) -> list[str]:
+    """Watchlists the Score tab ranks together (design: watchlist + holdings)."""
+    lists = [list_name]
+    if include_holdings and list_name != HOLDINGS_LIST:
+        lists.append(HOLDINGS_LIST)
+    return lists
+
+
+def score_weights(value, momentum, growth) -> dict:
+    """Pillar weights from the tab's inputs (blank = 0). Raises ValueError
+    when they're negative or all zero (``valuation_score.normalise_weights``)."""
+    from price_models import valuation_score as vs
+    raw = {'value': value, 'momentum': momentum, 'growth': growth}
+    w = {k: float(v) if v not in (None, '') else 0.0 for k, v in raw.items()}
+    vs.normalise_weights(w)
+    return w
+
+
+def score_view_data(data, weights: Optional[dict] = None) -> dict:
+    """The Score tab: ranked table, grid rows, headline strip and status
+    (pure; no DB)."""
+    from price_models import valuation_score as vs
+    table = vs.score_table(data, weights=weights)
+    w = vs.normalise_weights(weights)
+    table = table.assign(held=table['lists'].fillna('').astype(str)
+                         .str.contains(HOLDINGS_LIST))
+    scored = table.dropna(subset=['score'])
+    held = scored[scored['held']]
+    best = scored.iloc[0] if not scored.empty else None
+    headline = [
+        ('Scored', f'{len(scored)} of {len(table)}'),
+        ('Top', f"{best['symbol']} {best['score']:.1f}" if best is not None else '—'),
+        ('Median score', f"{scored['score'].median():.1f}" if not scored.empty else '—'),
+        ('Holdings ranked', ', '.join(f'{r.symbol} #{r.score_rank:.0f}'
+                                      for r in held.itertuples()) or '—'),
+        ('Weights', ' / '.join(f'{p.capitalize()} {w[p]:.0%}' for p in vs.PILLARS)),
+    ]
+    unscored = table[table['score'].isna()]
+    status = (f"{data.list_name} as of {table['as_of'].iat[0]:%Y-%m-%d}: pillar columns are "
+              f"points (they add up to the score). Unscored ({len(unscored)}): "
+              f"{', '.join(unscored['symbol']) or 'none'}. Click a row to open the stock.")
+    return {'table': table, 'rows': table_to_rows(table.drop(columns=['as_of'])),
+            'headline': headline, 'status': status}
+
+
+def backtest_rows(res) -> list[dict]:
+    """``score_backtest`` output → display rows (signal, horizon, IC, ...)."""
+    out = []
+    for r in res.to_dict('records'):
+        r = {k: _clean(v) for k, v in r.items()}     # NaN -> None, shown as '—'
+        out.append({
+            'Signal': str(r['signal']).removesuffix('_score'),
+            'Horizon': f"{r['horizon_bars']} bars",
+            'Dates': f"{int(r.get('dates', 0))}",
+            'Mean IC': _fmt_num(r.get('mean_ic'), 3),
+            'IC t-stat': _fmt_num(r.get('ic_t_stat'), 2),
+            'IC > 0': _fmt_pct(r.get('ic_positive_share'), 0),
+            'Top − bottom': _fmt_pct(r.get('mean_spread'), 1, True),
+        })
+    return out
+
+
 def freshness_text(data) -> str:
     parts = []
     if not data.prices.empty:
@@ -369,6 +439,76 @@ function(params) {
     ]
 
 
+_POINTS = """
+function(params) {
+    if (params.value === null || params.value === undefined) return '—';
+    return params.value.toFixed(1);
+}
+"""
+_RANK = """
+function(params) {
+    if (params.value === null || params.value === undefined) return '—';
+    return '#' + params.value.toFixed(0);
+}
+"""
+_TICKER_HELD = """
+function(params) {
+    return params.data && params.data.held ? params.value + ' ●' : params.value;
+}
+"""
+
+
+def score_column_defs() -> list[dict]:
+    signed = _style_if('params.value !== null && params.value < 0', NEGATIVE)
+    entry = {'styleConditions': [
+        {'condition': "params.value === 'pulled back'", 'style': {'color': POSITIVE}},
+        {'condition': "params.value === 'stretched'", 'style': {'color': WARN}}]}
+    cheap = {'styleConditions': [
+        {'condition': "params.value === 'below'", 'style': {'color': POSITIVE}},
+        {'condition': "params.value === 'above'", 'style': {'color': WARN}}]}
+    unscored = _style_if("params.value && params.value.startsWith('unscored')", TEXT_DIM)
+    rank_tip = 'Percentile rank across the ranked stocks (100% = most attractive)'
+    return [
+        _num_col('score_rank', 'Rank', _RANK, width=80, pinned='left', sort='asc'),
+        {'field': 'symbol', 'headerName': 'Ticker', 'pinned': 'left', 'width': 100,
+         'filter': True, 'valueFormatter': {'function': _TICKER_HELD},
+         'headerTooltip': '● = in holdings'},
+        {'field': 'name', 'headerName': 'Name', 'width': 160, 'filter': True,
+         'tooltipField': 'name', 'valueFormatter': {'function': _TEXT}},
+        _num_col('score', 'Score', _POINTS, width=85,
+                 cellStyle={'styleConditions': [{'condition': 'true',
+                                                 'style': {'fontWeight': '600'}}]}),
+        _num_col('value_points', 'Value', _POINTS, width=85,
+                 headerTooltip='Points from the value pillar (renormalised weight × pillar '
+                               'score × 100)'),
+        _num_col('momentum_points', 'Momentum', _POINTS, width=105),
+        _num_col('growth_points', 'Growth', _POINTS, width=90),
+        _num_col('upside', 'FV upside', _SIGNED_PCT1, width=100, cellStyle=signed),
+        _num_col('cheap_vs_peers_rank', 'Cheap vs peers', _PCT0, width=125,
+                 headerTooltip=rank_tip),
+        _num_col('cheap_vs_history_rank', 'Cheap vs own 5y', _PCT0, width=130,
+                 headerTooltip=rank_tip),
+        _num_col('excess_6m', 'Excess 6m', _SIGNED_PCT1, width=100, cellStyle=signed,
+                 headerTooltip='6-month return minus the universe average (stock left out)'),
+        _num_col('excess_1y', 'Excess 1y', _SIGNED_PCT1, width=100, cellStyle=signed),
+        _num_col('revenue_growth', 'Rev growth', _SIGNED_PCT1, width=105, cellStyle=signed,
+                 headerTooltip='TTM revenue vs a year earlier'),
+        _num_col('eps_growth', 'EPS change', _SIGNED_PCT1, width=105, cellStyle=signed,
+                 headerTooltip='TTM EPS change ÷ |prior| (loss → profit shows positive)'),
+        _num_col('fcf_margin', 'FCF margin', _PCT1, width=100),
+        {'field': 'entry', 'headerName': 'Entry', 'width': 110, 'filter': True,
+         'cellStyle': entry, 'valueFormatter': {'function': _TEXT},
+         'headerTooltip': 'Stretch from the 200-day average vs its own 5 years. '
+                          'Context only: not part of the score'},
+        {'field': 'band_position', 'headerName': 'vs band', 'width': 95, 'filter': True,
+         'cellStyle': cheap, 'valueFormatter': {'function': _TEXT}},
+        {'field': 'coverage', 'headerName': 'Coverage', 'width': 160, 'filter': True,
+         'cellStyle': unscored, 'tooltipField': 'coverage'},
+        {'field': 'lists', 'headerName': 'Lists', 'width': 130, 'filter': True,
+         'valueFormatter': {'function': _TEXT}},
+    ]
+
+
 # ── Data access (only inside callbacks) ─────────────────────────────────
 #: (list_name, benchmark) -> (id of the ComparisonData it was built from, table)
 _TABLES: dict = {}
@@ -412,6 +552,23 @@ def _load_stats(list_name: str) -> dict:
     return view
 
 
+def _load_score(lists: list[str], weights: dict) -> tuple:
+    """(data, Score-tab view), reusing the view while the data cache holds."""
+    from price_models import valuation_score as vs
+    conn = _connect()
+    try:
+        data = vs.load_universe(conn, lists)
+    finally:
+        conn.close()
+    key = ('score', tuple(lists), tuple(sorted(weights.items())))
+    cached = _TABLES.get(key)
+    if cached is not None and cached[0] is data:
+        return data, cached[1]
+    view = score_view_data(data, weights)
+    _TABLES[key] = (data, view)
+    return data, view
+
+
 @register_view('market_vs_asset')
 class MarketVsAssetView(View):
     label = 'Market vs Asset'
@@ -445,6 +602,8 @@ class MarketVsAssetView(View):
                         selected_style=_TAB_SELECTED, children=self._peers_layout()),
                 dcc.Tab(label='Stats', value='stats', style=_TAB_STYLE,
                         selected_style=_TAB_SELECTED, children=self._stats_layout()),
+                dcc.Tab(label='Score', value='score', style=_TAB_STYLE,
+                        selected_style=_TAB_SELECTED, children=self._score_layout()),
             ]),
         ])
 
@@ -462,6 +621,60 @@ class MarketVsAssetView(View):
                      style={'margin': '1rem 0 0.75rem', 'color': TEXT_MUTED}),
             html.Div(id=self.cid('stats-headline'), style=_HEADLINE_ROW),
             html.Div(dcc.Loading(grid, type='default', color=ACCENT), className='panel'),
+        ])
+
+    def _score_layout(self) -> html.Div:
+        from price_models import valuation_score as vs
+        grid = dag.AgGrid(
+            id=self.cid('score-grid'), columnDefs=score_column_defs(), rowData=[],
+            getRowId='params.data.symbol',
+            defaultColDef={'resizable': True, 'sortable': True},
+            dashGridOptions={'rowHeight': 34, 'headerHeight': 36, 'animateRows': False,
+                             'rowSelection': 'single', 'tooltipShowDelay': 300,
+                             'suppressCellFocus': True},
+            style={'height': '55vh', 'width': '100%'}, className='ag-theme-alpine-dark')
+
+        def weight(pillar):
+            return html.Div([
+                html.Label(pillar.capitalize()),
+                dcc.Input(id=self.cid(f'weight-{pillar}'), type='number', min=0, step=0.5,
+                          value=vs.DEFAULT_WEIGHTS[pillar], debounce=True,
+                          style={'width': '80px'}),
+            ], className='control-group')
+
+        return html.Div([
+            html.Div([
+                *[weight(p) for p in vs.PILLARS],
+                html.Div([
+                    html.Label('Universe'),
+                    dcc.Checklist(id=self.cid('score-holdings'),
+                                  options=[{'label': 'Include holdings', 'value': 'on'}],
+                                  value=['on'], labelStyle=_CHECK_LABEL,
+                                  inputStyle={'marginRight': '0.35rem'}),
+                ], className='control-group'),
+            ], className='controls-row', style={'marginTop': '1rem', 'flexWrap': 'wrap'}),
+            html.Div(id=self.cid('score-status'),
+                     style={'marginBottom': '0.75rem', 'color': TEXT_MUTED}),
+            html.Div(id=self.cid('score-headline'), style=_HEADLINE_ROW),
+            html.Div(dcc.Loading(grid, type='default', color=ACCENT), className='panel',
+                     style={'marginBottom': '1rem'}),
+            html.Div(dcc.Loading(dcc.Graph(id=self.cid('score-chart'),
+                                           config={'displayModeBar': False}),
+                                 type='default', color=ACCENT),
+                     className='panel', style={'marginBottom': '1rem'}),
+            html.Div([
+                html.Div([
+                    html.Button('Run backtest', id=self.cid('score-backtest-run'), n_clicks=0,
+                                className='control-button'),
+                    html.Span(' Month-end ranks since 2020, forward excess return vs the '
+                              'cross-section at 21 / 63 / 126 bars. Reported, not used to '
+                              'set the weights.',
+                              style={'color': TEXT_DIM, 'fontSize': '12px',
+                                     'marginLeft': '0.75rem'}),
+                ], style={'marginBottom': '0.75rem'}),
+                dcc.Loading(html.Div(id=self.cid('score-backtest')), type='default',
+                            color=ACCENT),
+            ], className='panel', style={'padding': '0.9rem'}),
         ])
 
     def _grid(self, name: str, height: str) -> dag.AgGrid:
@@ -571,12 +784,14 @@ class MarketVsAssetView(View):
             Input(self.cid('grid'), 'selectedRows'),
             Input(self.cid('peers-grid'), 'selectedRows'),
             Input(self.cid('stats-grid'), 'selectedRows'),
+            Input(self.cid('score-grid'), 'selectedRows'),
             prevent_initial_call=True,
         )
-        def _select(selected, peer_selected, stats_selected):
+        def _select(selected, peer_selected, stats_selected, score_selected):
             from dash import ctx
             rows = {self.cid('peers-grid'): peer_selected,
-                    self.cid('stats-grid'): stats_selected}.get(ctx.triggered_id, selected)
+                    self.cid('stats-grid'): stats_selected,
+                    self.cid('score-grid'): score_selected}.get(ctx.triggered_id, selected)
             return rows[0]['symbol'] if rows else None
 
         @app.callback(
@@ -590,7 +805,7 @@ class MarketVsAssetView(View):
             from dash import no_update
             if not symbol:
                 return no_update, no_update
-            return symbol, 'stock' if tab in ('screener', 'stats') else tab
+            return symbol, 'stock' if tab in ('screener', 'stats', 'score') else tab
 
         @app.callback(
             Output(self.cid('headline'), 'children'),
@@ -650,6 +865,65 @@ class MarketVsAssetView(View):
                       'close). 52-week figures need ~a year of history; 20-day moves use '
                       'the last 5 years. Click a row to open the stock.')
             return view['rows'], [_stat(k, v) for k, v in view['headline']], status
+
+        score_inputs = [Input(self.cid('watchlist'), 'value'),
+                        Input(self.cid('weight-value'), 'value'),
+                        Input(self.cid('weight-momentum'), 'value'),
+                        Input(self.cid('weight-growth'), 'value'),
+                        Input(self.cid('score-holdings'), 'value')]
+
+        @app.callback(
+            Output(self.cid('score-grid'), 'rowData'),
+            Output(self.cid('score-headline'), 'children'),
+            Output(self.cid('score-status'), 'children'),
+            Output(self.cid('score-chart'), 'figure'),
+            Output(self.cid('score-backtest'), 'children', allow_duplicate=True),
+            *score_inputs,
+            prevent_initial_call='initial_duplicate',
+        )
+        def _load_score_tab(list_name, w_value, w_momentum, w_growth, holdings):
+            from dashboards.figures import market_vs_asset as figs
+            blank = figs.empty_figure()
+            if not list_name:
+                return [], [], 'No watchlist (is the database reachable?).', blank, None
+            try:
+                weights = score_weights(w_value, w_momentum, w_growth)
+            except ValueError as exc:
+                return [], [], f'Weights: {exc}', blank, None
+            lists = score_lists(list_name, bool(holdings))
+            try:
+                _, view = _load_score(lists, weights)
+            except Exception as exc:
+                return [], [], f"Error scoring {', '.join(lists)}: {exc}", blank, None
+            return (view['rows'], [_stat(k, v) for k, v in view['headline']], view['status'],
+                    figs.score_contribution_figure(view['table'], SCORE_CHART_TOP), None)
+
+        @app.callback(
+            Output(self.cid('score-backtest'), 'children'),
+            Input(self.cid('score-backtest-run'), 'n_clicks'),
+            *[State(i.component_id, i.component_property) for i in score_inputs],
+            prevent_initial_call=True,
+        )
+        def _run_score_backtest(n_clicks, list_name, w_value, w_momentum, w_growth, holdings):
+            from price_models import valuation_score as vs
+            if not n_clicks or not list_name:
+                return None
+            try:
+                weights = score_weights(w_value, w_momentum, w_growth)
+                data, _ = _load_score(score_lists(list_name, bool(holdings)), weights)
+                res = vs.score_backtest(data, weights=weights, start='2020-01-01')
+            except Exception as exc:
+                return html.Div(f'Backtest failed: {exc}', style={'color': NEGATIVE})
+            rows = backtest_rows(res)
+            if not rows:
+                return html.Div('Not enough history to backtest.', style={'color': TEXT_MUTED})
+            cell = {'padding': '0.3rem 0.8rem', 'textAlign': 'right'}
+            head = html.Tr([html.Th(c, style={**cell, 'color': TEXT_DIM}) for c in rows[0]])
+            body = [html.Tr([html.Td(v, style={**cell, 'textAlign': 'left' if k == 'Signal'
+                                               else 'right'}) for k, v in r.items()])
+                    for r in rows]
+            return html.Table([html.Thead(head), html.Tbody(body)],
+                              style={'borderCollapse': 'collapse', 'fontSize': '13px'})
 
         @app.callback(
             Output(self.cid('peers-grid'), 'rowData'),

@@ -81,17 +81,32 @@ SCORE_COLUMNS = (
 # ============================================================
 # Loading
 # ============================================================
+#: tuple(lists) -> (the per-list ComparisonData objects, combined ComparisonData)
+_UNIVERSES: dict = {}
+
+
 def load_universe(conn, lists: Iterable[str] = DEFAULT_LISTS) -> mc.ComparisonData:
     """``ComparisonData`` for the union of ``lists`` (each loaded through the
-    15-minute ``market_comparison`` cache); ``members.lists`` says which."""
-    lists = list(lists)
+    15-minute ``market_comparison`` cache); ``members.lists`` says which.
+
+    The combined object is reused while every per-list load is still the
+    cached one, so its computed panels survive between dashboard callbacks.
+    """
+    lists = list(dict.fromkeys(lists))
     datas = [mc.load_comparison_data(conn, name) for name in lists]
     if len(datas) == 1:
         d = datas[0]
         if 'lists' not in d.members.columns:
             d.members['lists'] = d.list_name
         return d
-    return mc.combine_comparison_data(datas)
+    key = tuple(lists)
+    cached = _UNIVERSES.get(key)
+    # compare by identity, holding the objects so an id can't be recycled
+    if cached is not None and all(a is b for a, b in zip(cached[0], datas)):
+        return cached[1]
+    combined = mc.combine_comparison_data(datas)
+    _UNIVERSES[key] = (tuple(datas), combined)
+    return combined
 
 
 def normalise_weights(weights: Optional[dict] = None) -> dict:
