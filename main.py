@@ -562,6 +562,115 @@ def _portfolio_from_db(reconcile, as_of):
                       "bought before the trade history starts (design decision 3).")
 
 
+# ─── Score command ──────────────────────────────────────────
+def _parse_weights(spec):
+    """'value=40,momentum=30,growth=30' → dict (validated by normalise_weights)."""
+    if not spec:
+        return None
+    out = {}
+    for part in spec.split(','):
+        key, sep, val = part.partition('=')
+        if not sep:
+            raise click.BadParameter(f"expected pillar=number, got {part!r}", param_hint='--weights')
+        try:
+            out[key.strip()] = float(val)
+        except ValueError:
+            raise click.BadParameter(f"{val!r} is not a number", param_hint='--weights')
+    return out
+
+
+@cli.command('score')
+@click.option('--lists', 'lists', default='core,holdings', show_default=True,
+              help='Comma-separated watchlists ranked together')
+@click.option('--top', default=25, show_default=True, help='Rows to show (0 = all)')
+@click.option('--weights', default=None,
+              help='Pillar weights, e.g. value=40,momentum=30,growth=30 (default: equal thirds)')
+@click.option('--as-of', default=None, help='Score as of YYYY-MM-DD (default: latest close)')
+@click.option('--backtest', is_flag=True,
+              help='Also run the month-end rank backtest of the score and each pillar')
+def score(lists, top, weights, as_of, backtest):
+    """Rank the universe by the composite valuation score (value, momentum, growth).
+
+    Each pillar is the mean of its factors' percentile ranks; points show what
+    each pillar contributed. Stretch and band position are entry context only.
+    Design: project/design/valuation-model.md.
+
+    Example: rosmerta score --top 15
+    Example: rosmerta score --weights value=2,momentum=1,growth=1 --backtest
+    """
+    import math
+    import psycopg2
+    from price_models import valuation_score as vs
+
+    try:
+        weights_dict = _parse_weights(weights)
+        vs.normalise_weights(weights_dict)
+    except ValueError as e:
+        raise click.BadParameter(str(e), param_hint='--weights')
+    names = [s.strip() for s in lists.split(',') if s.strip()]
+
+    conn = psycopg2.connect(**get_db_config())
+    try:
+        conn.set_session(readonly=True)
+        with console.status(f"Loading {', '.join(names)}…"):
+            data = vs.load_universe(conn, names)
+    finally:
+        conn.close()
+    if data.prices.empty:
+        console.print(f"[yellow]No prices for {', '.join(names)}.[/yellow]")
+        return
+    with console.status("Scoring…"):
+        table = vs.score_table(data, weights=weights_dict, as_of=as_of)
+
+    def num(v, fmt):
+        return "—" if v is None or (isinstance(v, float) and math.isnan(v)) else format(v, fmt)
+
+    w = vs.normalise_weights(weights_dict)
+    shown = table if top == 0 else table.head(top)
+    t = Table(title=f"Valuation score — {', '.join(names)} — as of "
+                    f"{table['as_of'].iat[0]:%Y-%m-%d}")
+    t.add_column("#", justify="right", style="dim")
+    t.add_column("Symbol", style="cyan bold")
+    t.add_column("Score", justify="right", style="bold")
+    for p in vs.PILLARS:
+        t.add_column(f"{p.capitalize()} ({w[p]:.0%})", justify="right")
+    t.add_column("Upside", justify="right")
+    t.add_column("Excess 1y", justify="right")
+    t.add_column("Rev growth", justify="right")
+    t.add_column("Entry", style="dim")
+    t.add_column("Coverage", style="dim")
+    for _, r in shown.iterrows():
+        held = " [magenta]●[/magenta]" if 'holdings' in str(r['lists']) else ""
+        t.add_row(
+            num(r['score_rank'], '.0f'), f"{r['symbol']}{held}", num(r['score'], '.1f'),
+            *[num(r[f'{p}_points'], '.1f') for p in vs.PILLARS],
+            num(r['upside'], '+.0%'), num(r['excess_1y'], '+.0%'),
+            num(r['revenue_growth'], '+.0%'), r['entry'] or "—", r['coverage'],
+        )
+    console.print(t)
+    n_scored = int(table['score'].notna().sum())
+    console.print(f"[dim]{n_scored} of {len(table)} scored; pillar columns are points "
+                  f"(they add up to the score). ● = in holdings. Entry = stretch from the "
+                  f"200-day average vs its own 5 years; context only.[/dim]")
+
+    if backtest:
+        with console.status("Backtesting (month-ends, point-in-time)…"):
+            res = vs.score_backtest(data, weights=weights_dict)
+        bt_table = Table(title="Rank backtest: forward excess return vs the cross-section")
+        for col, j in (("Signal", "left"), ("Horizon (bars)", "right"), ("Dates", "right"),
+                       ("Mean IC", "right"), ("IC t-stat", "right"), ("IC > 0", "right"),
+                       ("Top − bottom", "right")):
+            bt_table.add_column(col, justify=j)
+        for _, r in res.iterrows():
+            bt_table.add_row(r['signal'].removesuffix('_score'), str(r['horizon_bars']), str(r.get('dates', 0)),
+                             num(r.get('mean_ic'), '+.3f'), num(r.get('ic_t_stat'), '+.2f'),
+                             num(r.get('ic_positive_share'), '.0%'),
+                             num(r.get('mean_spread'), '+.1%'))
+        console.print(bt_table)
+        console.print("[dim]Reported, not used to tune the weights. Overlapping horizons "
+                      "make the t-stat rough.[/dim]")
+
+
 # ─── Gateway command group ──────────────────────────────────
 @cli.group()
 def gateway():

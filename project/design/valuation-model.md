@@ -1,7 +1,8 @@
 # Basic valuation model (composite score) — design
 
-Status: **draft, 2026-12-17. Waiting on bg's review of the factor set and weights (questions at
-the end) before the build.** Board item: `RosmertaProject/vault/Dev-Items/Basic Valuation Model.md`
+Status: **built 2026-12-17** (`price_models/valuation_score.py`, `rosmerta score`). bg settled the
+five open questions the same day (see *Answers from bg*); the dashboard Score tab is not built yet
+(first on the Cycle 5 cut list). Results are under *Findings* at the end. Board item: `RosmertaProject/vault/Dev-Items/Basic Valuation Model.md`
 (Cycle 5, item 1). It's item 7 of the price-models epic, so it builds on
 `project/design/price-models.md` and the `price_models/` package. A 2026-12-11 note on the item
 said to write this into `price-models.md`; the Cycle 5 plan (2026-12-15) names this file, so it
@@ -47,14 +48,15 @@ Rank correlations on 2026-12-15 (Spearman) show two things the design has to han
 **D1 — Pillars, not a flat factor list.** Group factors into three pillars and weight the pillars.
 Factors inside a pillar are averaged, so overlapping inputs (D2's value measures) share one vote.
 
-| Pillar | Proposed weight | Factors (each a percentile rank, high = attractive) |
+| Pillar | Weight | Factors (each a percentile rank, high = attractive) |
 |---|---|---|
-| **Value** | **40%** | (a) fair-value `upside`; (b) cheapness vs peers = mean of `pe/ps/pfcf/ev_sales_vs_peers` that exist, negated; (c) cheapness vs own 5-year history = mean of `*_vs_history`, negated |
-| **Momentum** | **30%** | (a) `excess_6m` and (b) `excess_1y` vs the equal-weight universe |
-| **Growth & quality** | **30%** | (a) TTM revenue growth YoY; (b) TTM diluted EPS change YoY; (c) FCF margin (TTM FCF ÷ TTM revenue) |
+| **Value** | **⅓** | (a) fair-value `upside`; (b) cheapness vs peers: each of P/E, P/S, P/FCF, EV/Sales vs the peer median ranked separately (cheaper = higher), the ranks a stock has averaged, then re-ranked; (c) cheapness vs own 5-year median, built the same way |
+| **Momentum** | **⅓** | (a) `excess_6m` and (b) `excess_1y` vs the equal-weight universe |
+| **Growth & quality** | **⅓** | (a) TTM revenue growth YoY; (b) TTM EPS change YoY; (c) FCF margin (TTM FCF ÷ TTM revenue) |
 
-*Alternative:* equal thirds. 40/30/30 leans to value because that's what the board item and the
-original M5 brief asked for ("valuation model"); equal weights are the more neutral starting point.
+✅ *Equal thirds* (bg, 2026-12-17), over the proposed 40/30/30. `rosmerta score --weights
+value=40,momentum=30,growth=30` tries others. Ranking each multiple before averaging (rather than
+averaging the raw discounts, as first drafted) stops one extreme P/E from deciding the factor.
 
 **D2 — Which value measures.** Use the peer- and history-relative multiples plus fair-value upside,
 **not raw yields**: raw earnings/FCF yield ranked across the whole universe mostly sorts by sector
@@ -63,14 +65,14 @@ groups (−0.82 correlation). Peer cheapness only counts when the peer group is 
 industry/sector (same rule as fair value, finding 2 in `price-models.md`); universe-fallback stocks
 get value from (a) and (c) only.
 
-**D3 — Stretch is context, not a factor.** `stretch_50/200`, the 3-month range and `band_position`
+**D3 — Stretch is context, not a factor.** ✅ *Confirmed 2026-12-17.* `stretch_50/200`, the 3-month range and `band_position`
 are shown next to the score as entry context ("stretched" / "normal" / "pulled back" from the
 `stretch_200_percentile` at 80/20) but don't change it. Reason: they're timing inputs, and the one
 timing-like input already tested (fair value) showed no edge; mixing them in would also partly
 cancel the momentum pillar. *Alternative:* a small (10%) "trend" pillar that rewards being above
 the 200-day average and penalises the top-decile stretch.
 
-**D4 — Normalisation and missing data.**
+**D4 — Normalisation and missing data.** ✅ *Confirmed 2026-12-17 (foreign filers stay unscored).*
 - Each factor → cross-sectional **percentile rank in (0, 1]** within the watchlist on the as-of date
   (pandas `rank(pct=True)`, ties averaged), oriented so higher = more attractive.
 - **Winsorise nothing**: ranks are already robust to the odd P/E of 300.
@@ -127,13 +129,44 @@ shows no edge either, that's the finding, and the score stays a screening aid.
 - Dividend factors (yield, growth streaks). The dividend view already ranks payers; folding income
   in would make this a different model. Could be a fourth, optional pillar later.
 
-## Questions for bg
+## Answers from bg (2026-12-17)
 
-1. **Weights:** 40 / 30 / 30 (value-led), or equal thirds?
-2. **Stretch (D3):** context only, or a small 10% trend pillar?
-3. **Coverage (D4):** OK to leave foreign filers unscored (NaN, sorted last), or score them on
-   value-from-price + momentum only and flag them?
-4. **Momentum window:** 6m + 12m excess as proposed, or the classic "12 months minus the last
-   month" (skips the short-term reversal)?
-5. **Universe:** rank within `core` only, or within `core` + `holdings` so your positions always
-   appear?
+1. Weights: **equal thirds.**
+2. Stretch: **context only.**
+3. Foreign filers: **left unscored** (NaN, sorted last, `coverage` says why).
+4. Momentum: **6m + 12m excess**, as proposed.
+5. Universe: **`core` + `holdings`** ranked together (`load_universe`, via
+   `market_comparison.combine_comparison_data`; `lists` says which list a stock came from).
+
+## As built (2026-12-17)
+
+- `price_models/valuation_score.py`: `load_universe`, `growth_table`, `value_panels` /
+  `growth_panels` (daily, point-in-time, cached on the data), `momentum_factors` (a vectorised
+  leave-one-out version of `relative_metrics`' excess return; a test checks they agree),
+  `factor_ranks`, `combine`, `score_table` (`SCORE_COLUMNS`), `score_panels`, `score_backtest`.
+- `price_models/backtest.py`: `rank_backtest`, factored out of `fair_value_backtest`, which now
+  calls it (same output, plus `mean_upside` on an empty result).
+- CLI: `rosmerta score [--lists core,holdings] [--top 25] [--weights …] [--as-of] [--backtest]`.
+- Tests: `tests/test_valuation_score.py` (17).
+
+## Findings (prod, 2026-12-17, prices to 2026-12-15)
+
+- **83 of 97 stocks scored**, all with full coverage. 14 unscored for lack of a value pillar: the
+  13 foreign filers / pre-revenue names (ALC, ASML, AZN, BNTX, GSK, NVO, NVS, OKLO, RHHBY, SQM,
+  TECK, TSM, TTE) and **V**, which has fundamentals but **no `shares_outstanding`** on its recent
+  rows (no market cap, so no multiples). That's a data gap worth a look (EDGAR tag for Visa's
+  share classes).
+- Top 5 today: MU 74.0, EXEL 73.6, DXCM 70.5, LLY 70.0, ADSK 68.7 (held).
+- **Backtest, 2020–2026, month-ends, ~80 dates:**
+
+  | Signal | IC 21 bars | IC 63 | IC 126 | t-stat at 63 |
+  |---|---|---|---|---|
+  | Composite | +0.025 | +0.024 | +0.030 | +1.1 |
+  | Value | −0.015 | −0.018 | −0.026 | −0.8 |
+  | Momentum | +0.041 | +0.057 | +0.076 | +2.6 |
+  | Growth | +0.014 | +0.015 | +0.017 | +0.7 |
+
+  Only **momentum** shows a (rough) edge; value is slightly negative, as fair value alone was, and
+  growth is about zero. The composite is positive but not significant, because value partly
+  cancels momentum (they're negatively correlated). Per D6 the weights were **not** changed on
+  this; it's the evidence for any future reweighting decision, which is bg's call.
