@@ -36,7 +36,7 @@ ReviewCount: "0"
 > - **Composite score:** review the factor set and weights in `project/design/valuation-model.md` before the build.
 
 ## Valuation:
-- [ ] [[Basic Valuation Model]] 🟢 (raise to 🔴 for this cycle?): design doc first (`project/design/valuation-model.md`), then factors from `price_models/` (multiples vs peers, fair-value upside, relative momentum, stretch), percentile-ranked, combined, with a CLI table and a dashboard view.
+- [ ] [[Basic Valuation Model]] 🟢 — score + CLI built early (2026-12-17); dashboard tab left. (raise to 🔴 for this cycle?): design doc first (`project/design/valuation-model.md`), then factors from `price_models/` (multiples vs peers, fair-value upside, relative momentum, stretch), percentile-ranked, combined, with a CLI table and a dashboard view.
 
 ## Portfolio:
 - [ ] [[Trades and Portfolio Analytics]] 🔴: phase 3 only (D3 widen history, D4 commissions, D6 cash dividends received). Carried from [[Cycle 4]]; blocked until the Flex changes.

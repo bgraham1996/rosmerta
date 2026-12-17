@@ -115,6 +115,9 @@ All commands accept `--no-db` (skip persistence) where persistence applies. Comm
 - `bulk price|fundamentals|dividends --list <WATCHLIST>` — iterate a watchlist. Supports
   `--dry-run`. `bulk price` without `-s` continues each ticker from its own last stored bar (the
   dry run shows each start); `bulk fundamentals` adds freshness skipping (`--max-age`, `--force`).
+- `score [--lists core,holdings] [--top 25] [--weights value=1,momentum=1,growth=1] [--as-of]
+  [--backtest]` — the composite valuation score (`price_models/valuation_score.py`): rank, points
+  per pillar, entry context; `--backtest` adds the month-end rank backtest per pillar. Read-only.
 - `dashboard` — launch Dash.
 
 `main.py` imports fetcher modules lazily *inside* each command so the CLI starts fast and a
@@ -200,7 +203,7 @@ totals, so a December payment slipping into January isn't read as a cut.
 
 ### `price_models/` — price models and market comparison (read-only)
 
-The four modules below live in the `price_models/` package (moved from the repo root on
+The modules below live in the `price_models/` package (moved from the repo root on
 2026-12-15); import them as `from price_models import market_comparison as mc`, etc.
 
 #### `price_models/market_comparison.py` — benchmarks and peer averages
@@ -292,6 +295,27 @@ stock (`RANGE_COLUMNS`):
   data. On prod it averaged 0.795.
 
 `range_cone` gives dated percentile paths for charts. Tested in `tests/test_price_ranges.py`.
+
+#### `price_models/valuation_score.py` — composite valuation score
+
+Design: `project/design/valuation-model.md` (bg's answers 2026-12-17). One 0–100 score per stock
+over `core` + `holdings` (`load_universe` → `market_comparison.combine_comparison_data`, with a
+`lists` column). Three **equally weighted** pillars (`PILLARS`), each the mean of its factors'
+percentile ranks:
+- **value**: fair-value upside, plus cheapness vs peers and vs own 5-year history. Each multiple
+  is ranked separately, then averaged. Peers count only for real industry/sector groups.
+- **momentum**: 6m and 1y excess return vs the leave-one-out universe. It's vectorised, and a test
+  pins it to `relative_metrics`.
+- **growth**: TTM revenue growth, EPS change scaled by |prior| (so loss → profit ranks high), and
+  FCF margin. These come from `growth_table` over `ttm_table`.
+
+Missing data is never filled. Weights renormalise over the pillars present. A stock needs the
+value pillar and ≥ 60% of the weight, or it's unscored (foreign filers; also V, which lacks
+`shares_outstanding`). `<pillar>_points` sum to `score`. Stretch-200 percentile (`entry`) and
+band position are context only. `score_backtest` runs `price_models/backtest.rank_backtest`
+(shared with `fair_value_backtest`) per pillar. On prod 2020–2026 only momentum showed an
+edge (IC ≈ 0.06 at 63 bars, t ≈ 2.6); value was slightly negative and the composite ≈ 0.025.
+Weights are a decision, not fitted. Tested in `tests/test_valuation_score.py`.
 
 ### `data_models/portfolio.py` — portfolio analytics (read-only)
 
@@ -410,7 +434,7 @@ There are two distinct kinds of tests, kept separate on purpose:
 - **`tests/` — the automated pytest suite** (`uv run pytest`). DB-free and network-free: it
   covers the indicator registry (`indicators.py`), OHLCV resampling (`utils/bars.py`), the
   `Asset`/`Market` analysis computations (`data_models/`), the dividend metrics
-  (`dividend_analysis.py`), the market-comparison, fair-value, price-range and price-stats
+  (`dividend_analysis.py`), the market-comparison, fair-value, price-range, price-stats and valuation-score
   modules, portfolio analytics (`data_models/portfolio.py`), the gateway health check and
   scheduled refresh, the dashboard views' data helpers, and the
   futures storage/registry
