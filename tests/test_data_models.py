@@ -153,6 +153,22 @@ def test_get_growth(conn, date_bounds):
     assert growth["period_pct_change"].iloc[1] == pytest.approx(11.0 / 10.5 - 1)
 
 
+def test_get_growth_is_cached_until_cleared(conn, date_bounds):
+    start, end = date_bounds
+    a = Asset(conn, "ACME", start, end)
+    a.get_prices(conn)
+    first = a.get_growth()
+    assert a.get_growth() is first          # second call reuses the cache
+    a.clear_growth()
+    again = a.get_growth()
+    assert again is not first               # recomputed after clear_growth
+    pd.testing.assert_frame_equal(again, first)
+    a.clear_price_cache()
+    assert a._growth_cache is None          # cascades from the price cache
+    a.get_prices(conn)
+    assert a.get_growth() is not again
+
+
 def test_get_growth_requires_prices(conn, date_bounds):
     start, end = date_bounds
     a = Asset(conn, "ACME", start, end)
