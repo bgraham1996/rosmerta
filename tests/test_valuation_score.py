@@ -280,3 +280,30 @@ def test_cli_weights_parsing():
     for bad in ('value', 'value=x'):
         with pytest.raises(click.BadParameter):
             _parse_weights(bad)
+
+
+def test_cli_score_renders_missing_entry(monkeypatch):
+    """`rosmerta score` must render NaN context cells (crashed on 2026-12-17 with
+    --weights value=2, when a top stock had no stretch history)."""
+    from click.testing import CliRunner
+    import psycopg2
+    import main
+
+    data = _universe()
+    table = vs.score_table(data)
+    table.loc[0, 'entry'] = np.nan                 # as pandas stores a missing label
+
+    class _Conn:
+        def set_session(self, **kw):
+            pass
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(psycopg2, 'connect', lambda **kw: _Conn())
+    monkeypatch.setattr(main, 'get_db_config', lambda *a, **k: {})
+    monkeypatch.setattr(vs, 'load_universe', lambda conn, lists: data)
+    monkeypatch.setattr(vs, 'score_table', lambda d, weights=None, as_of=None: table)
+    res = CliRunner().invoke(main.cli, ['score', '--top', '3', '--weights', 'value=2'])
+    assert res.exit_code == 0, res.output
+    assert 'Valuation score' in res.output and '—' in res.output

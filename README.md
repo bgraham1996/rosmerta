@@ -135,6 +135,17 @@ uv run main.py bulk fundamentals --list pharma_top20
 uv run main.py bulk fundamentals --list core --force
 ```
 
+### Valuation Score
+```bash
+# Rank core + holdings by the composite score (value, momentum, growth)
+uv run main.py score
+
+# Lean towards value, and add the month-end backtest
+uv run main.py score --weights value=2,momentum=1,growth=1 --backtest
+```
+The same ranking is on the dashboard's **Market vs Asset → Score** tab. See
+**[docs/valuation-score.md](docs/valuation-score.md)**.
+
 ### Dashboard
 ```bash
 # Launch the Dash app (default 127.0.0.1:8050)
@@ -165,6 +176,10 @@ uv run main.py dashboard --debug
 - `bulk price --list <WATCHLIST>` - Bulk price fetching (`--bar-size`, default `1 hour`)
 - `bulk fundamentals --list <WATCHLIST>` - Bulk fundamentals fetching
 - `bulk dividends --list <WATCHLIST>` - Bulk dividends fetching
+
+### Analysis
+- `score [--lists] [--top] [--weights] [--as-of] [--backtest]` - Rank stocks by the composite
+  valuation score ([guide](docs/valuation-score.md))
 
 ### Visualization
 - `dashboard` - Launch the Dash dashboard
@@ -227,6 +242,12 @@ Technical indicators live in `indicators.py`: register a new one by writing an
 (`days_offset_gain`, `trading_days_offset_gain`, `max_forward_gain`,
 `max_forward_drawdown`, `bars_to_target`). See **[docs/indicators.md](docs/indicators.md)**
 for the full catalog, the `Asset` `source=` contract, and how to add one.
+
+## Documentation
+
+- [docs/valuation-score.md](docs/valuation-score.md) - the valuation score: how it's built, the
+  `score` command, the dashboard Score tab, the backtest and troubleshooting
+- [docs/indicators.md](docs/indicators.md) - technical indicators: catalog and how to add one
 
 ## Configuration
 

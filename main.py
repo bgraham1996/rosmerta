@@ -595,6 +595,7 @@ def score(lists, top, weights, as_of, backtest):
     each pillar contributed. Stretch and band position are entry context only.
     Design: project/design/valuation-model.md.
 
+    \b
     Example: rosmerta score --top 15
     Example: rosmerta score --weights value=2,momentum=1,growth=1 --backtest
     """
@@ -622,8 +623,14 @@ def score(lists, top, weights, as_of, backtest):
     with console.status("Scoring…"):
         table = vs.score_table(data, weights=weights_dict, as_of=as_of)
 
+    def missing(v):
+        return v is None or (isinstance(v, float) and math.isnan(v))
+
     def num(v, fmt):
-        return "—" if v is None or (isinstance(v, float) and math.isnan(v)) else format(v, fmt)
+        return "—" if missing(v) else format(v, fmt)
+
+    def text(v):
+        return "—" if missing(v) or v == "" else str(v)
 
     w = vs.normalise_weights(weights_dict)
     shown = table if top == 0 else table.head(top)
@@ -645,7 +652,7 @@ def score(lists, top, weights, as_of, backtest):
             num(r['score_rank'], '.0f'), f"{r['symbol']}{held}", num(r['score'], '.1f'),
             *[num(r[f'{p}_points'], '.1f') for p in vs.PILLARS],
             num(r['upside'], '+.0%'), num(r['excess_1y'], '+.0%'),
-            num(r['revenue_growth'], '+.0%'), r['entry'] or "—", r['coverage'],
+            num(r['revenue_growth'], '+.0%'), text(r['entry']), text(r['coverage']),
         )
     console.print(t)
     n_scored = int(table['score'].notna().sum())
