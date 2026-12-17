@@ -175,6 +175,44 @@ def load_comparison_data(conn, list_name: str = 'core',
     return data
 
 
+def combine_comparison_data(datas: Iterable[ComparisonData],
+                            list_name: Optional[str] = None) -> ComparisonData:
+    """Union of several watchlists' data, each symbol once.
+
+    ``members`` gains a ``lists`` column naming every watchlist a symbol is in
+    (e.g. ``'core, holdings'``). Benchmark closes come from the first. Pure.
+    """
+    datas = list(datas)
+    if not datas:
+        raise ValueError('combine_comparison_data needs at least one ComparisonData')
+    name = list_name or '+'.join(d.list_name for d in datas)
+    members = []
+    for d in datas:
+        m = d.members.copy()
+        m['lists'] = d.list_name
+        members.append(m)
+    members = pd.concat(members, ignore_index=True)
+    lists = members.groupby('symbol', sort=False)['lists'].agg(
+        lambda s: ', '.join(dict.fromkeys(s)))
+    members = members.drop_duplicates('symbol').drop(columns='lists')
+    members['lists'] = members['symbol'].map(lists)
+
+    def union(frames):
+        # Whole-row de-dup: a symbol in two lists has identical rows in both,
+        # while distinct rows within one list (e.g. restated periods) survive.
+        out = pd.concat([f for f in frames if not f.empty] or [frames[0]], ignore_index=True)
+        return out.drop_duplicates().reset_index(drop=True)
+
+    return ComparisonData(
+        list_name=name,
+        members=members.reset_index(drop=True),
+        closes=union([d.closes for d in datas]),
+        benchmark_closes=datas[0].benchmark_closes,
+        tags=union([d.tags for d in datas]),
+        fundamentals=union([d.fundamentals for d in datas]),
+    )
+
+
 def clear_cache() -> None:
     """Drop every cached load."""
     _CACHE.clear()
