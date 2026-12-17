@@ -154,10 +154,72 @@ def test_view_registered_and_layout_builds_without_db():
     assert {'market_vs_asset--grid', 'market_vs_asset--benchmark', 'market_vs_asset--ticker',
             'market_vs_asset--performance-chart', 'market_vs_asset--fair-value-chart',
             'market_vs_asset--multiple-chart', 'market_vs_asset--peers-grid',
-            'market_vs_asset--stats-grid', 'market_vs_asset--stats-headline'} <= ids
+            'market_vs_asset--stats-grid', 'market_vs_asset--stats-headline',
+            'market_vs_asset--score-grid', 'market_vs_asset--score-chart',
+            'market_vs_asset--weight-value', 'market_vs_asset--score-backtest-run'} <= ids
 
 
 def test_app_builds_with_the_view():
     from dashboards.app import create_app
     app = create_app()
     assert any('market_vs_asset--grid' in k for k in app.callback_map)
+    assert any('market_vs_asset--score-grid' in k for k in app.callback_map)
+
+
+# ---------------------------------------------------------------- score tab
+def test_score_lists_and_weights():
+    assert mva.score_lists('core', True) == ['core', 'holdings']
+    assert mva.score_lists('core', False) == ['core']
+    assert mva.score_lists('holdings', True) == ['holdings']
+    assert mva.score_weights(1, 1, 1) == {'value': 1.0, 'momentum': 1.0, 'growth': 1.0}
+    assert mva.score_weights(2, None, '') == {'value': 2.0, 'momentum': 0.0, 'growth': 0.0}
+    with pytest.raises(ValueError):
+        mva.score_weights(0, 0, 0)
+    with pytest.raises(ValueError):
+        mva.score_weights(-1, 1, 1)
+
+
+def test_score_view_data_rows_headline_and_figure(data):
+    data.members['lists'] = ['core'] * 5 + ['core, holdings']
+    v = mva.score_view_data(data)
+    json.dumps(v['rows'])                              # JSON-safe for AG Grid
+    fields = {c['field'] for c in mva.score_column_defs() if 'field' in c}
+    assert fields <= set(v['table'].columns) | {'held'}
+    assert v['table']['score'].notna().all()
+    head = dict(v['headline'])
+    assert head['Scored'] == '6 of 6'
+    assert head['Holdings ranked'].startswith('S6 #')
+    assert head['Weights'] == 'Value 33% / Momentum 33% / Growth 33%'
+    assert 'Unscored (0): none' in v['status']
+    fig = figs.score_contribution_figure(v['table'], top=4)
+    assert [tr.name for tr in fig.data] == ['Value', 'Momentum', 'Growth']
+    assert len(fig.data[0].y) == 4
+    assert any(label.endswith('●') for label in fig.data[0].y) == \
+        bool(v['table'].head(4)['held'].any())
+    # the bars add up to each stock's score
+    top = v['table'].head(4)
+    totals = sum(np.array(tr.x) for tr in fig.data)[::-1]
+    np.testing.assert_allclose(totals, top['score'])
+
+
+def test_score_view_tilted_weights_and_empty_figure(data):
+    v = mva.score_view_data(data, {'value': 1, 'momentum': 0, 'growth': 0})
+    t = v['table']
+    np.testing.assert_allclose(t['value_points'], t['score'])
+    assert dict(v['headline'])['Holdings ranked'] == '—'
+    empty = figs.score_contribution_figure(t.assign(score=np.nan))
+    assert empty.layout.annotations                       # the "no stocks" message
+
+
+def test_backtest_rows_format():
+    res = pd.DataFrame([{'signal': 'momentum_score', 'horizon_bars': 63, 'dates': 75,
+                         'mean_ic': 0.0571, 'ic_t_stat': 2.574, 'ic_positive_share': 0.613,
+                         'mean_spread': 0.051},
+                        {'signal': 'score', 'horizon_bars': 21, 'dates': 0,
+                         'mean_ic': np.nan, 'ic_t_stat': np.nan,
+                         'ic_positive_share': np.nan, 'mean_spread': np.nan}])
+    rows = mva.backtest_rows(res)
+    assert rows[0] == {'Signal': 'momentum', 'Horizon': '63 bars', 'Dates': '75',
+                       'Mean IC': '0.057', 'IC t-stat': '2.57', 'IC > 0': '61%',
+                       'Top − bottom': '+5.1%'}
+    assert rows[1]['Mean IC'] == '—' and rows[1]['Top − bottom'] == '—'

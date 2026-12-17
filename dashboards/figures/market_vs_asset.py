@@ -19,7 +19,10 @@ from dashboards.theme import (
 )
 
 __all__ = ['empty_figure', 'relative_performance_figure', 'fair_value_figure',
-           'multiple_history_figure']
+           'multiple_history_figure', 'score_contribution_figure']
+
+#: Bar colours for the valuation-score pillars.
+PILLAR_COLOURS = {'value': ACCENT, 'momentum': POSITIVE, 'growth': ACCENT_ALT}
 
 #: Line colours for the comparison series (the stock is always ACCENT).
 _BENCH_COLOURS = {'SPY': WARN, 'XLV': SERIES_PALETTE[3], 'universe': ACCENT_ALT,
@@ -126,4 +129,33 @@ def multiple_history_figure(df: pd.DataFrame, label: str, symbol: str,
     fig.update_layout(template=plotly_template(), height=340, hovermode='x unified',
                       yaxis={'title': label, 'gridcolor': BORDER},
                       legend={'orientation': 'h', 'y': 1.12, 'x': 0})
+    return fig
+
+
+def score_contribution_figure(table: pd.DataFrame, top: int = 25) -> go.Figure:
+    """Horizontal stacked bars: each of the ``top`` scored stocks' points per
+    pillar (they add up to its score), best at the top. Holdings get a ●."""
+    scored = table.dropna(subset=['score']).head(top)
+    if scored.empty:
+        return empty_figure('No stocks could be scored.', height=360)
+    held = scored['held'] if 'held' in scored else pd.Series(False, index=scored.index)
+    labels = [f'{s} ●' if h else s for s, h in zip(scored['symbol'], held)][::-1]
+    height = max(360, 22 * len(scored) + 120)
+    fig = go.Figure()
+    for pillar, colour in PILLAR_COLOURS.items():
+        col = f'{pillar}_points'
+        if col not in scored:
+            continue
+        vals = scored[col].fillna(0.0).to_numpy()[::-1]
+        fig.add_trace(go.Bar(
+            x=vals, y=labels, orientation='h', name=pillar.capitalize(),
+            marker={'color': colour},
+            hovertemplate=f'%{{y}} {pillar}: %{{x:.1f}} pts<extra></extra>'))
+    fig.update_layout(template=plotly_template(), barmode='stack', height=height,
+                      title={'text': f'Top {len(scored)}: points by pillar (sum = score)',
+                             'font': {'size': 14, 'color': TEXT_MUTED}},
+                      xaxis={'title': 'Score points', 'gridcolor': BORDER, 'range': [0, 100]},
+                      yaxis={'tickfont': {'size': 12}},
+                      legend={'orientation': 'h', 'y': 1.06, 'x': 0},
+                      margin={'l': 80, 'r': 20, 't': 70, 'b': 40})
     return fig
