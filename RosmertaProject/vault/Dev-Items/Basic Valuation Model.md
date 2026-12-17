@@ -10,6 +10,8 @@ StartDate:
 EndDate: 
 tags: 
 ---
+> [!info] **2026-12-17: design drafted** in `project/design/valuation-model.md`: three pillars (Value 40 / Momentum 30 / Growth & quality 30), percentile ranks averaged within pillars, stretch shown as context only, a coverage rule instead of waiting for gap detection, and a reported (not fitted) backtest. **Waiting on bg:** the five questions at the end of the doc.
+
 > [!info] 2026-12-15: scheduled into [[Cycle 5]] by bg (draft plan made during the board tidy). Notes for the design step: sector/industry tags now exist in `stock_tags` (used by `price_models.market_comparison.resolve_peer_groups`), so no new `sector` column is needed; decide whether [[Fundamentals Gap Detection]] has to come first or whether factor coverage is just reported (13 foreign filers have no EDGAR fundamentals).
 
 > [!info] 2026-12-11: bg decided the score waits for **[[Cycle 5]]** (not a Cycle 4 stretch goal). It stays in the backlog with `Cycle` blank until the Cycle 5 note exists, then gets scheduled there.

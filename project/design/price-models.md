@@ -2,6 +2,9 @@
 
 Status: **all six Cycle 4 items built and merged to `main` (2026-12-13), awaiting bg's review.** D1 and D5 confirmed by bg 2026-12-11 (SPY + XLV; DCF deferred); the other decisions were built as proposed. Results are under *Findings* at the end. Epic: `RosmertaProject/vault/Dev-Items/Price Models and Market Comparison.md`.
 
+> **2026-12-17:** the composite score (item 7, Cycle 5) is designed in
+> `project/design/valuation-model.md`.
+
 ## Goal
 
 For any stock in a watchlist, answer two questions with transparent numbers:
