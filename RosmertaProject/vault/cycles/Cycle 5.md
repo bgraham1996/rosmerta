@@ -42,7 +42,7 @@ ReviewCount: "0"
 - [ ] [[Trades and Portfolio Analytics]] 🔴: phase 3 only (D3 widen history, D4 commissions, D6 cash dividends received). Carried from [[Cycle 4]]; blocked until the Flex changes.
 
 ## Data quality:
-- [ ] [[Price gap repair]] 🟡: gap detector over stored bars, `check gaps --list`, `--repair` through the IB path.
+- [x] [[Price gap repair]] 🟡 — done early (2026-12-17): gap detector over stored bars, `check gaps --list`, `--repair` through the IB path.
 
 ## Small fixes:
 - [x] [[RSI Divide-by-Zero Guard]] 🟢 (done early, 2026-12-17)

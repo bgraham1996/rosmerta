@@ -115,6 +115,12 @@ All commands accept `--no-db` (skip persistence) where persistence applies. Comm
 - `bulk price|fundamentals|dividends --list <WATCHLIST>` — iterate a watchlist. Supports
   `--dry-run`. `bulk price` without `-s` continues each ticker from its own last stored bar (the
   dry run shows each start); `bulk fundamentals` adds freshness skipping (`--max-age`, `--force`).
+- `check gaps [--list core,holdings,benchmarks] [--bar-size] [--detail|--summary] [--no-stale]
+  [--repair [--apply] [--max-windows 20]]` — holes in stored bars (`price_retrival/gaps.py`):
+  `missing` / `partial` sessions between a stock's first and last bar, and `stale` tails.
+  `--repair` alone is a **dry run** that prints the refetch plan. `--repair --apply` checks the
+  Gateway first, refetches each window via `bulk_fetch._fetch_single_ticker` (upsert), then
+  re-detects and marks each window filled / partly filled / not filled.
 - `score [--lists core,holdings] [--top 25] [--weights value=1,momentum=1,growth=1] [--as-of]
   [--backtest]` — the composite valuation score (`price_models/valuation_score.py`): rank, points
   per pillar, entry context; `--backtest` adds the month-end rank backtest per pillar. Read-only.
@@ -157,6 +163,18 @@ commands consistent with this lazy-import + Rich-output style.
   earlier `ib_adjusted` rows in the fetched window; tickers with records join the `dividends`
   watchlist. `EdgarDividendsFetcher` is cross-check only (EDGAR gives period totals, not payments)
   and is never stored. Dividends actually *received* come from Flex Cash Transactions (not built).
+- `gaps.py` — the price-gap detector behind `check gaps`. Sessions come from the **stored data**,
+  not a holiday calendar. A New York day is a session when ≥ 50% of the usual number of stored
+  equities have bars (rolling 21-day median). Its expected bar count is that day's most common
+  count, which covers holidays and 4-bar half-days. The blind spot is a day missing for every
+  stock.
+  - Detection: `load_reference_days` / `load_stock_days` read; `sessions` → `find_gaps` →
+    `plan_repairs` are pure.
+  - Rules: a stock's short first day isn't flagged (IPOs open mid-session), and days before
+    its first bar never count.
+  - Repair: `repair(plan, fetch, recheck)` takes an injected fetcher. Stale tails are left to the
+    refresh.
+  - Tested in `tests/test_gaps.py`.
 - `bulk_fetch.py` — watchlist resolution (`get_watchlist_tickers`, `get_available_lists`),
   freshness (`get_last_fetch_times`), the incremental price windows shared with `update_core`
   (`incremental_starts`, `get_last_bar_times`, `tomorrow`, `default_start_for`), and
