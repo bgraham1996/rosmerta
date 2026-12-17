@@ -79,6 +79,29 @@ def test_rsi_all_gains_is_100():
     np.testing.assert_allclose(result.iloc[13:].to_numpy(), 100.0)
 
 
+def test_rsi_flat_series_is_neutral_50():
+    # No gains and no losses: explicitly 50, not the NaN that 0/0 gave.
+    s = pd.Series(np.full(30, 10.0))
+    with np.errstate(all="raise"):  # no division warnings either
+        result = rsi(s, window=14)
+    assert result.iloc[:13].isna().all()
+    np.testing.assert_allclose(result.iloc[13:].to_numpy(), 50.0)
+
+
+def test_rsi_all_losses_is_0():
+    s = pd.Series(np.arange(30, 1, -1, dtype=float))
+    result = rsi(s, window=14)
+    np.testing.assert_allclose(result.iloc[13:].to_numpy(), 0.0)
+
+
+def test_rsi_flat_then_rise():
+    # Flat warm-up (50), then the first up-move with no losses pins to 100.
+    s = pd.Series([10.0] * 20 + [11.0, 12.0])
+    result = rsi(s, window=14)
+    assert result.iloc[19] == 50.0
+    np.testing.assert_allclose(result.iloc[20:].to_numpy(), 100.0)
+
+
 def test_rsi_bounds_on_mixed_series():
     rng = np.random.default_rng(0)
     s = pd.Series(np.cumsum(rng.standard_normal(200)) + 100)

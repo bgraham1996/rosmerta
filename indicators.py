@@ -74,14 +74,22 @@ def sma(prices, window):
 
 @register("rsi")
 def rsi(prices, window = 14):
-    """Relative Strength Index using Wilder's smoothing (EWM, ``alpha=1/window``)."""
+    """Relative Strength Index using Wilder's smoothing (EWM, ``alpha=1/window``).
+
+    Edge cases are explicit rather than left to inf/NaN division: no losses
+    but some gains gives 100, a flat series (no gains and no losses) gives a
+    neutral 50, and the warm-up (fewer than ``window`` changes) stays NaN.
+    """
     delta = prices.diff()
     gains = delta.where(delta>0, 0.0)
     losses = -delta.where(delta<0,0.0)
     avg_gain = gains.ewm(alpha=1/window, min_periods=window, adjust=False).mean()
     avg_loss = losses.ewm(alpha=1/window, min_periods=window, adjust=False).mean()
-    rs = avg_gain / avg_loss
-    return 100 - (100 / (1 + rs))
+    no_loss = avg_loss == 0  # False wherever avg_loss is NaN, so warm-up stays NaN
+    rs = avg_gain / avg_loss.mask(no_loss)
+    out = 100 - (100 / (1 + rs))
+    out = out.mask(no_loss & (avg_gain > 0), 100.0)
+    return out.mask(no_loss & (avg_gain == 0), 50.0)
 
 @register("ema")
 def ema(prices, window):
