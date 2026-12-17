@@ -1121,7 +1121,7 @@ def _show_results(results, list_name, record_label='Records'):
             status_str = "[red]✗[/red]"
             count_str = "0"
 
-        summary.add_row(r.symbol, status_str, count_str, r.error or "")
+        summary.add_row(r.symbol, status_str, count_str, r.note)
 
     console.print(summary)
 

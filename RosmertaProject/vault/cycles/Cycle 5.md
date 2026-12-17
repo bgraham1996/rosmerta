@@ -45,6 +45,6 @@ ReviewCount: "0"
 - [ ] [[Price gap repair]] 🟡: gap detector over stored bars, `check gaps --list`, `--repair` through the IB path.
 
 ## Small fixes:
-- [ ] [[RSI Divide-by-Zero Guard]] 🟢
-- [ ] [[Asset get_growth Cache Inconsistency]] 🟢
-- [ ] [[FetchResult Source Field Overloading]] 🟢
+- [x] [[RSI Divide-by-Zero Guard]] 🟢 (done early, 2026-12-17)
+- [x] [[Asset get_growth Cache Inconsistency]] 🟢 (done early, 2026-12-17)
+- [x] [[FetchResult Source Field Overloading]] 🟢 (done early, 2026-12-17)

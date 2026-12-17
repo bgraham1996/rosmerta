@@ -19,7 +19,15 @@ class FetchResult:
     symbol: str
     status: str       # 'success', 'empty', 'error', 'skipped'
     records: int      # bars for price, periods for fundamentals
-    error: str | None = None
+    error: str | None = None   # failure message, or the reason for empty/skipped
+    source: str | None = None  # where a successful fetch's data came from (dividends)
+
+    @property
+    def note(self) -> str:
+        """Text for a results table's Notes column: the error/reason, else the source."""
+        if self.error:
+            return self.error
+        return f"source: {self.source}" if self.source else ""
 
 
 # =============================================================
@@ -472,8 +480,8 @@ def bulk_fetch_dividends(
         on_ticker_complete: optional callback(index, result)
 
     Returns:
-        list of FetchResult (with `error` field used to carry the source
-        used, 'ib_adjusted', or the error message on failure)
+        list of FetchResult (``source`` holds the source used on success,
+        e.g. 'ib_adjusted'; ``error`` holds the message on failure)
     """
     from price_retrival.dividends_api import get_dividends
 
@@ -501,15 +509,11 @@ def bulk_fetch_dividends(
             )
 
             if records:
-                # Stuff the source into the `error` field for display
-                # purposes — repurposing the slot rather than extending
-                # FetchResult, since the existing _show_results helper
-                # already prints `error` as the Notes column.
                 result = FetchResult(
                     symbol=symbol,
                     status='success',
                     records=len(records),
-                    error=f"source: {source}",
+                    source=source,
                 )
             else:
                 result = FetchResult(
