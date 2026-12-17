@@ -1,9 +1,10 @@
 {
   "version":"1.0.0.1",
+  "projectCode": "ROSM001",
+
   "version-manifest": {
     "release-date": "31-10-2026",
-    "release-summary": "Futures (contracts-as-stocks, IB retrieval, continuous series) and configurable bar sizes (1-minute through hourly) end to end",
-    "project-code": ""
+    "release-summary": "Futures (contracts-as-stocks, IB retrieval, continuous series) and configurable bar sizes (1-minute through hourly) end to end"
   },
   "deployment-manifest": {
     "components": ["mm", "bl"]

@@ -4,9 +4,6 @@ A working reference of pharmaceutical **compounds** (marketed drugs + material c
 pipeline) relevant to the asset prices of the pharma/biotech companies represented in the
 rosmerta book, plus the direct competitor compounds that move those prices.
 
-> **This list is a research aid, not investment advice, and is intentionally _not_ stored in
-> the database** (per request — Markdown wiki only).
-
 ## Scope & method
 
 - **Universe:** anchored on the pharma/biotech tickers in the `stocks` table (LLY, MRK, PFE,
