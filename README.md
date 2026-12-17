@@ -177,6 +177,10 @@ uv run main.py dashboard --debug
 - `bulk fundamentals --list <WATCHLIST>` - Bulk fundamentals fetching
 - `bulk dividends --list <WATCHLIST>` - Bulk dividends fetching
 
+### Data Quality
+- `check gaps [--list] [--summary] [--repair [--apply]]` - Find holes in stored price bars; `--repair`
+  shows the refetch plan, `--repair --apply` refetches them from IB
+
 ### Analysis
 - `score [--lists] [--top] [--weights] [--as-of] [--backtest]` - Rank stocks by the composite
   valuation score ([guide](docs/valuation-score.md))

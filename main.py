@@ -678,6 +678,157 @@ def score(lists, top, weights, as_of, backtest):
                       "make the t-stat rough.[/dim]")
 
 
+# ─── Check command group ────────────────────────────────────
+@cli.group()
+def check():
+    """Data-quality checks on stored data."""
+    pass
+
+
+@check.command('gaps')
+@click.option('--list', 'lists', default='core,holdings,benchmarks', show_default=True,
+              help='Comma-separated watchlists to check')
+@click.option('--bar-size', default='1 hour', show_default=True,
+              type=click.Choice(BAR_SIZES), help='Bar size to check')
+@click.option('--detail/--summary', default=True, show_default=True,
+              help='List every gap window, or one line per stock with gaps')
+@click.option('--no-stale', is_flag=True,
+              help='Leave out stocks whose bars stop before the latest session')
+@click.option('--repair', is_flag=True,
+              help='Plan a refetch of the missing/partial windows (a dry run unless --apply)')
+@click.option('--apply', 'apply_', is_flag=True,
+              help='With --repair: refetch the windows from IB (needs the Gateway) and recheck')
+@click.option('--max-windows', default=20, show_default=True,
+              help='With --repair: refetch at most this many windows, biggest first')
+def check_gaps(lists, bar_size, detail, no_stale, repair, apply_, max_windows):
+    """Find holes in stored price bars, and optionally refetch them.
+
+    A session is a New York day on which most stored stocks have bars (so
+    holidays and half-days need no calendar). Between a stock's first and last
+    bar, a session with no bars is 'missing' and one with too few is 'partial';
+    'stale' means its bars stop before the latest session.
+
+    \b
+    Example: rosmerta check gaps
+    Example: rosmerta check gaps --list core --repair            # show the plan
+    Example: rosmerta check gaps --list core --repair --apply    # refetch (Gateway)
+    """
+    import psycopg2
+    from price_retrival import gaps as gp
+
+    if apply_ and not repair:
+        raise click.UsageError('--apply only makes sense with --repair')
+    names = [s.strip() for s in lists.split(',') if s.strip()]
+
+    def detect():
+        conn = psycopg2.connect(**get_db_config())
+        try:
+            conn.set_session(readonly=True)
+            ref = gp.load_reference_days(conn, bar_size)
+            days = gp.load_stock_days(conn, names, bar_size)
+        finally:
+            conn.close()
+        return days, gp.find_gaps(days, gp.sessions(ref), include_stale=not no_stale)
+
+    with console.status("Checking stored bars…"):
+        days, found = detect()
+    if days.empty:
+        console.print(f"[yellow]No {bar_size} bars for {', '.join(names)}.[/yellow]")
+        return
+
+    def d(ts):
+        return f"{ts:%Y-%m-%d}"
+
+    kind_style = {gp.MISSING: 'red', gp.PARTIAL: 'yellow', gp.STALE: 'magenta'}
+    n_stocks = days['symbol'].nunique()
+    title = f"Price gaps — {', '.join(names)} — {bar_size}"
+    if found.empty:
+        console.print(f"[green]✓ No gaps:[/green] {n_stocks} stocks, sessions to "
+                      f"{d(days['day'].max())}.")
+    elif detail:
+        t = Table(title=title)
+        for col, j in (("Symbol", "left"), ("Kind", "left"), ("From", "left"), ("To", "left"),
+                       ("Sessions", "right"), ("Bars missing", "right")):
+            t.add_column(col, justify=j)
+        for r in found.itertuples():
+            st = kind_style[r.kind]
+            t.add_row(f"[cyan]{r.symbol}[/cyan]", f"[{st}]{r.kind}[/{st}]", d(r.start), d(r.end),
+                      str(r.sessions), str(r.bars_missing))
+        console.print(t)
+    else:
+        summ = gp.summarise(found, found['symbol'])
+        t = Table(title=title)
+        for col in ("Symbol", "Windows", "Missing", "Partial", "Stale", "Bars missing"):
+            t.add_column(col, justify="left" if col == "Symbol" else "right")
+        for r in summ.itertuples():
+            t.add_row(f"[cyan]{r.symbol}[/cyan]", str(r.windows), str(r.missing_sessions),
+                      str(r.partial_sessions), str(r.stale_sessions), str(r.bars_missing))
+        console.print(t)
+    if not found.empty:
+        console.print(f"[dim]{found['symbol'].nunique()} of {n_stocks} stocks have gaps; "
+                      f"{int(found['bars_missing'].sum())} bars missing in total. Stale means "
+                      f"the refresh hasn't reached them (`refresh status`).[/dim]")
+
+    if not repair:
+        return
+    plan = gp.plan_repairs(found, max_windows=max_windows)
+    if plan.empty:
+        console.print("[green]Nothing to repair[/green] (stale tails are left to the refresh).")
+        return
+    pt = Table(title=f"Repair plan ({len(plan)} window{'s' if len(plan) != 1 else ''}, "
+                     f"biggest first)")
+    for col, j in (("Symbol", "left"), ("Kind", "left"), ("Fetch from", "left"),
+                   ("Fetch to", "left"), ("Bars missing", "right")):
+        pt.add_column(col, justify=j)
+    for r in plan.itertuples():
+        pt.add_row(r.symbol, r.kind, r.fetch_start, r.fetch_end, str(r.bars_missing))
+    console.print(pt)
+    if not apply_:
+        console.print("[dim]Dry run: nothing fetched. Add --apply to refetch these windows "
+                      "from IB (upsert; needs the Gateway).[/dim]")
+        return
+
+    from price_retrival.bulk_fetch import _fetch_single_ticker
+    from price_retrival.gateway import gateway_status, summary_line
+    gw = gateway_status()
+    if not gw['ok']:
+        console.print(f"[red]✗ Gateway not ready:[/red] {summary_line(gw)}. Nothing fetched.")
+        raise SystemExit(1)
+    currency = {}
+    conn = psycopg2.connect(**get_db_config())
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SELECT symbol, currency FROM stocks WHERE symbol = ANY(%s)",
+                        (list(plan['symbol'].unique()),))
+            currency = dict(cur.fetchall())
+    finally:
+        conn.close()
+    db_config = get_db_config()
+
+    def fetch(symbol, start, end):
+        return _fetch_single_ticker(symbol, currency.get(symbol) or 'USD', start, end,
+                                    db_config, '127.0.0.1', 4001, 'SMART', bar_size)
+
+    def on_window(i, r):
+        mark = "[red]✗[/red]" if r.status == 'error' else "[green]↻[/green]"
+        console.print(f"  {mark} {r.symbol} {d(r.start)} → {d(r.end)}: "
+                      f"{r.bars_fetched} bars{(' — ' + r.note) if r.note else ''}")
+
+    console.print(f"[cyan]Refetching {len(plan)} window(s) from IB…[/cyan]")
+    results = gp.repair(plan, fetch, recheck=lambda: detect()[1], on_window=on_window)
+    style = {'filled': 'green', 'partly filled': 'yellow', 'not filled': 'red', 'error': 'red'}
+    rt = Table(title="Repair result")
+    for col in ("Symbol", "Window", "Bars fetched", "Result"):
+        rt.add_column(col)
+    for r in results:
+        st = style.get(r.status, 'white')
+        rt.add_row(r.symbol, f"{d(r.start)} → {d(r.end)}", str(r.bars_fetched),
+                   f"[{st}]{r.status}[/{st}]" + (f" ({r.note})" if r.status == 'error' else ''))
+    console.print(rt)
+    console.print("[dim]'not filled' usually means IB has no bars for those days (a trading "
+                  "halt, or before the stock traded under this symbol).[/dim]")
+
+
 # ─── Gateway command group ──────────────────────────────────
 @cli.group()
 def gateway():
