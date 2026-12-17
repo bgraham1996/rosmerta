@@ -1,15 +1,17 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Done
 Priority: 🟢
 Bucket: analysis
 Cycle: "5"
 DependsOn: Valuation multiples history, Fair-value price model, Asset vs market relative metrics
 StartDate: 2026-12-17
-EndDate: 
+EndDate: 2026-12-17
 tags: 
 ---
+> [!success] **2026-12-17: Done.** The Score tab in Market vs Asset (branch `worktree-score-tab`) has editable weights, a holdings toggle, the ranked grid, a top-25 points-by-pillar chart and an on-demand backtest. Row click opens the Stock tab.
+
 > [!success] **2026-12-17: score and CLI built** (branch `worktree-valuation-score`). bg answered the design questions: equal thirds, stretch as context only, foreign filers unscored, 6m + 12m momentum, `core` + `holdings`. `price_models/valuation_score.py` + `rosmerta score [--backtest]`; 83 of 97 scored (V unscored: no `shares_outstanding`). Backtest 2020–2026: only the momentum pillar shows an edge (IC ≈ 0.06 at 63 bars); value slightly negative; composite ≈ 0.025, not significant. **Left:** the dashboard Score tab (first on the Cycle 5 cut list). Details in the design doc's *Findings*.
 
 > [!info] **2026-12-17: design drafted** in `project/design/valuation-model.md`: three pillars (Value 40 / Momentum 30 / Growth & quality 30), percentile ranks averaged within pillars, stretch shown as context only, a coverage rule instead of waiting for gap detection, and a reported (not fitted) backtest. **Waiting on bg:** the five questions at the end of the doc.
@@ -27,7 +29,7 @@ Milestone **M5** — a composite, **transparent** valuation score (no ML yet), s
 - [x] Define the factor set + weights in `project/design/valuation-model.md` (design first).
 - [x] Compute each factor across the universe (`core` + `holdings`, on `ComparisonData` rather than `Market`); percentile-rank within it.
 - [x] Combine into one score; sortable CLI table (`rosmerta score`).
-- [ ] Dashboard view: a Score tab in `market_vs_asset` (cuttable).
+- [x] Dashboard view: a Score tab in `market_vs_asset`.
 - [x] Keep it inspectable — show the per-factor contributions, not just the total.
 - [x] Tests for the factor maths and ranking (`tests/test_valuation_score.py`, DB-free).
 

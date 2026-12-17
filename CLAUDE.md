@@ -366,8 +366,8 @@ Views: `asset_deep_dive`, `watchlist_overview`, `dividend_returns`, `market_vs_a
 It says throughout that P&L is gross. Helpers (`book_view_data`, `symbol_trades`, `avg_cost_for`)
 are tested in `tests/test_portfolio_view.py`; figures live in `dashboards/figures/portfolio.py`.
 
-`market_vs_asset` (watchlist + benchmark: SPY / XLV / watchlist average / peer group) has four tabs
-(the fourth, **Stats**, is described under `price_models/price_stats.py` above):
+`market_vs_asset` (watchlist + benchmark: SPY / XLV / watchlist average / peer group) has five tabs
+(**Stats** is described under `price_models/price_stats.py` above):
 - **Screener**: an AG Grid joining `relative_metrics`, `multiples_snapshot`, `fair_value_snapshot`
   and `range_snapshot` (`screener_table`). It's cached per (watchlist, benchmark) while the
   `market_comparison` data cache holds; the cold load is ~11 s on prod.
@@ -375,6 +375,16 @@ are tested in `tests/test_portfolio_view.py`; figures live in `dashboards/figure
   relative-strength line; price with the fair-value band and the 3-month cone; a multiple vs its
   peer median.
 - **Peers**: the resolved peer group.
+- **Score**: the composite valuation score (`valuation_score.score_table` via `score_view_data`)
+  over the watchlist plus `holdings`. That union is cached by `load_universe`, which reuses the
+  combined data while the per-list caches hold. The tab has:
+  - editable pillar weights and an "Include holdings" toggle;
+  - a headline strip that includes where your holdings rank;
+  - a grid of rank, points per pillar, factor inputs, entry context and coverage (● = held);
+  - a stacked points-by-pillar chart of the top 25;
+  - a "Run backtest" button for `score_backtest` since 2020.
+
+  A row click opens the Stock tab, which only finds stocks in the selected watchlist.
 
 It reuses the dividend view's grid helpers and `_connect`; its figures are in
 `dashboards/figures/market_vs_asset.py`, and it's tested in `tests/test_market_vs_asset_view.py`.
