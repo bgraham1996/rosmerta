@@ -1,10 +1,13 @@
 # Headless IB Gateway — design
 
-Status: **built; waiting on the first login under launchd (2026-12-14).** D2 decided by bg
+Status: **done (2026-12-17); started by hand, no launch agent.** bg decided on 2026-12-17 to
+start the Gateway by hand (`rosmerta gateway start`) rather than at login: once it's up, IBC's
+restarts keep it running and IBKR Mobile pings for 2FA when a re-login is needed. The installed
+plist was moved to `~/ibc/disabled/`; the template stays in `ops/ibc/`. History below. D2 decided by bg
 2026-12-11: stay on the live login. IBC 3.24.2 is installed in `~/ibc`, bg typed the
 credentials into `~/ibc/config.ini` (chmod 600, never in the repo), and the Gateway was verified
-under IBC (live, read-only API). The launch agent `~/Library/LaunchAgents/com.rosmerta.ibgateway.plist`
-is installed but not loaded: it takes over at bg's next login. D1, D3 and D4 are as proposed.
+under IBC (live, read-only API). The launch agent was installed on 2026-12-11 but never loaded, and was
+removed on 2026-12-17 (see above). D1, D3 and D4 are as proposed.
 Board item: `Headless IB`.
 Runbook and templates: `ops/ibc/`.
 

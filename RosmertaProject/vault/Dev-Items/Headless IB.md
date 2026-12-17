@@ -1,15 +1,17 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Done
 Priority: 🔴
 Bucket: ingestion
 Cycle: "4"
 DependsOn: 
 StartDate: 2026-12-11
-EndDate: 
+EndDate: 2026-12-17
 tags: 
 ---
+> [!success] **2026-12-17: Done, without the launch agent.** bg prefers starting the Gateway by hand (`rosmerta gateway start`): once it's up, IBC's daily and Sunday restarts keep it going and IBKR Mobile pings when 2FA is needed. The plist was never loaded; it was moved to `~/ibc/disabled/` (template still in `ops/ibc/`). Consequence: after a reboot or power-off, nothing starts it, and the 22:35 refresh skips prices until bg runs `gateway start`.
+
 > [!info] **2026-12-14: no longer blocked.** IBC runs the Gateway and the 13 Dec Sunday cold restart worked. Left: confirm the launch agent takes over at bg's next login, then mark Done.
 
 > [!warning] **2026-12-11: groundwork done, blocked on bg** (branch `worktree-headless-ib`, on top of `worktree-stats-layer`).
@@ -39,10 +41,10 @@ Run the IB **Gateway headless** (no manual desktop login) so scheduled/automated
 # Development Plan
 - [x] Evaluate IBC for automated login and IB's 2FA / session handling. IBC can type the credentials and restart daily, but can't approve 2FA, so a live login means a weekly tap. Details in `project/design/headless-ib.md`.
 - [x] Health check for the scheduler and for verifying the setup: `rosmerta gateway status [-q]`.
-- [x] Supervise and auto-restart: launch agent installed (2026-12-11); it takes effect at the next login. IBC does the daily restart and the Sunday cold restart. Containerising is deferred (design D1: native on the Mac first).
+- [x] Supervise and auto-restart: IBC's own restarts. The launch agent (installed 2026-12-11) was dropped on 2026-12-17 in favour of starting by hand. IBC does the daily restart and the Sunday cold restart. Containerising is deferred (design D1: native on the Mac first).
 - [x] Credentials out of the repo: `~/ibc/config.ini`, chmod 600, typed in by bg; `.gitignore` guards the repo.
 - [x] Confirm the Sunday cold restart: IBC's log shows it closed and reloaded the Gateway at 2026-12-13 13:00 (bg approved 2FA), plus the 23:45 auto-restart. `gateway status` on 2026-12-13 at 23:46 was OK (live). The next cold restart is 2026-12-20 13:00.
-- [ ] Confirm the launch agent after bg's next login (IBC is still the terminal-started instance).
+- [x] ~~Confirm the launch agent after bg's next login.~~ Dropped 2026-12-17: bg starts the Gateway by hand; the plist was moved to `~/ibc/disabled/`.
 - [x] Install and configure IBC 3.24.2 in `~/ibc` (2026-12-11, with bg's permission). Credentials are left blank for bg.
 - [x] Run `~/ibc/gatewaystartmacos.sh -inline` by hand once and approve 2FA (bg, 2026-12-11).
 - [x] Confirm the existing fetchers connect unchanged to the headless endpoint: `gateway status` OK and `fetch price SPY --no-db` returned 14 bars (2026-12-11).
