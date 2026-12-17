@@ -174,6 +174,36 @@ historical requests (IB paces them hard), so keep the window tight. The `update_
 rebuild for sub-hourly (that stays an hourly feature); `update_core` accepts `main(bar_size='1 min')` and
 backfills only a bounded recent window for a contract/ticker with no bars of that size yet.
 
+## Historical depth: what IB can supply (probed 2026-12-17)
+
+A read-only probe (`reqContractDetails` with `includeExpired`, `reqHeadTimeStamp`, and one-day
+1-min requests per quarterly contract back to Dec 2022) found these limits:
+
+- **IB drops an expired contract about 2 years after its expiry.** On 2026-12-17, ESZ24 (expired
+  2024-12-20) was the oldest ES contract IB would still qualify. ESU24 (expired 2024-09-20) and
+  everything older came back "cannot qualify", so no bar size can be fetched for them.
+- **Early bars of a surviving contract don't help.** IB serves 1-min bars for ESZ24 back to
+  2021-06, but before it became the front month they are nearly empty: 984 contracts traded on
+  2024-08-14 and 6 on 2024-03-13, against ~1.1M a day as front. They can't stand in for
+  front-month history.
+- **IB's `ContFuture` is daily only.** It gives daily bars back to 2021-06-07. Its 1-min bars
+  cover only the latest day, because a `ContFuture` request can't take an `endDateTime`.
+
+**State after the 2026-12-17 backfills:** `ES.c1` at `1 min` runs from 2024-09-11 22:00 UTC to
+2026-12-17 (802,426 bars, 9 contracts ESZ24 → ESZ26, 8 volume rolls). The only short weekdays are
+holidays and early closes. That start date is the floor for front-month 1-min ES from IB. Older
+history needs another vendor: `[[Historical futures data acquisition]]`.
+
+**The window moves.** Each quarter another contract ages past the cutoff, so a contract's 1-min
+history must be fetched within ~2 years of its expiry or IB no longer has it. Nothing does this
+automatically yet: `refresh run` skips futures.
+
+Notes from running the backfills:
+- Pass no `-e` to fetch up to now. A future end date such as tomorrow made IB stop at the
+  previous day's close.
+- Rebuild the 1-min series with `futures continuous ES --bar-size '1 min'` after each fetch. The
+  next contract joins only once it is front, i.e. after the current front expires.
+
 ## Key files
 
 | Concern                         | File                                                        |
