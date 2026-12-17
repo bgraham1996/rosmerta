@@ -63,7 +63,7 @@ The README documents an `rosmerta ...` entry point via `pip install -e .`, but t
 Interactive Brokers: a TWS/IB **Gateway** must be reachable at `127.0.0.1:4001`. It is a **live**
 login, not paper (checked 2026-12-11 with `gateway status`); nothing in rosmerta places orders.
 The gateway runs on the Mac (Gateway 10.51 in `~/Applications`), and so does the prod DB (see
-Configuration above). The headless setup (IBC + launchd; credentials only in `~/ibc/config.ini`,
+Configuration above). The headless setup (IBC, started by hand with `gateway start`; no launch agent since 2026-12-17; credentials only in `~/ibc/config.ini`,
 never in the repo) is documented in `ops/ibc/README.md` and `project/design/headless-ib.md`.
 
 ## CLI surface (`main.py`)
@@ -94,7 +94,8 @@ All commands accept `--no-db` (skip persistence) where persistence applies. Comm
   (killing the process would read as a crash and launchd would relaunch it), else kills IBC's
   wrapper scripts **before** the JVM, because `ibcstart.sh` relaunches the JVM when it finds an
   autorestart file. Start bootstraps/kickstarts the agent if its plist is installed, else runs
-  `~/ibc/gatewaystartmacos.sh -inline`; both mean a full login, so 2FA on the phone.
+  `~/ibc/gatewaystartmacos.sh -inline` detached (the normal path: the plist was removed on
+  2026-12-17 because bg prefers starting it by hand); both mean a full login, so 2FA on the phone.
 - `refresh run [--lists core,benchmarks,holdings] [--no-prices] [--no-trades] [--no-fundamentals]` —
   the scheduled refresh
   (`workflows/refresh_data/scheduled.py`). The steps run in order:

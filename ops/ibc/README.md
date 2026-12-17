@@ -54,7 +54,10 @@ exit 0 = logged in, 1 = not running, 2 = running but not logged in).
    first run IBC renames `~/Applications/IB Gateway 10.51/IB Gateway 10.51.app` to
    `IB Gateway 10.51-1.app`. That's deliberate, so the Gateway can't restart itself
    outside IBC. To go back to the desktop app, rename it back.
-5. ✅ **launchd** (installed 2026-12-11; loads at the next login). `cp ops/ibc/com.rosmerta.ibgateway.plist.example
+5. ⏸️ **launchd: not used.** bg prefers starting the Gateway by hand with `rosmerta gateway start`;
+   once it's up, IBC's restarts keep it going and IBKR Mobile pings when 2FA is needed. The plist
+   installed on 2026-12-11 was never loaded and was moved to `~/ibc/disabled/` on 2026-12-17. To
+   opt back in: `cp ops/ibc/com.rosmerta.ibgateway.plist.example
    ~/Library/LaunchAgents/com.rosmerta.ibgateway.plist`, fix the paths in it
    (`/Users/bengraham/ibc` if IBC is elsewhere), then
    `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.rosmerta.ibgateway.plist`.
@@ -72,12 +75,12 @@ IBKR allows one login at a time on a live account, and IBC is set to take the se
 
 ```bash
 rosmerta gateway stop      # launchd agent → bootout; started by hand → kills IBC's scripts, then the JVM
-rosmerta gateway start     # loads the agent (or runs the IBC script); approve 2FA; waits for the login
+rosmerta gateway start     # runs the IBC script detached (or loads the agent if installed); approve 2FA; waits for the login
 ```
 
 Don't just `pkill` the Java process: under launchd that looks like a crash (relaunch after 10
 minutes), and by hand `ibcstart.sh` relaunches it if an autorestart file exists. While it's
-stopped, the 22:35 refresh skips prices (the Flex trades step still runs) and records a failed run.
+stopped (including after a reboot, since nothing starts it at login), the 22:35 refresh skips prices (the Flex trades step still runs) and records a failed run.
 
 ## Things to keep in mind
 
