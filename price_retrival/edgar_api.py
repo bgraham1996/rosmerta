@@ -981,7 +981,7 @@ class EdgarFundamentalsFetcher:
     # Main Fetch Method
     # ---------------------------------------------------------
     def get_fundamentals(self, ticker, start_date=None, end_date=None,
-                         save_to_db=True):
+                         save_to_db=True, replace=False):
         """
         Fetch fundamental data for a stock from SEC EDGAR.
 
@@ -993,10 +993,15 @@ class EdgarFundamentalsFetcher:
                          If None, fetches up to present.
             save_to_db:  If True and db_config was provided, save
                          directly to PostgreSQL.
+            replace:     Delete the stock's stored EDGAR rows before saving
+                         (one transaction). Full history only: refused with
+                         a start or end date, which would drop the rest.
 
         Returns:
             List of dicts (one per period), or None on error.
         """
+        if replace and (start_date or end_date):
+            raise ValueError("replace=True needs a full-history fetch (no start/end date)")
         self.last_save_ok = None
 
         # Parse dates
@@ -1149,7 +1154,7 @@ class EdgarFundamentalsFetcher:
             )
             saved = False
             if stock_id:
-                saved = self._save_fundamentals_to_db(stock_id, records)
+                saved = self._save_fundamentals_to_db(stock_id, records, replace=replace)
             self.last_save_ok = bool(saved)
             if stock_id:
                 if saved:
@@ -1254,10 +1259,15 @@ class EdgarFundamentalsFetcher:
     # ---------------------------------------------------------
     # Save to Database
     # ---------------------------------------------------------
-    def _save_fundamentals_to_db(self, stock_id, records):
+    def _save_fundamentals_to_db(self, stock_id, records, replace=False):
         """
         Upsert fundamental records into the fundamentals table.
         Uses ON CONFLICT to handle re-fetches gracefully.
+
+        With ``replace``, the stock's existing ``source = 'edgar'`` rows are
+        deleted first, in the same transaction as the insert, so a relabelled
+        period can't leave its old row behind (fundamentals-quality D4). A
+        failure rolls back both.
         """
         if not self.db_conn or self.db_conn.closed:
             if not self.connect_db():
@@ -1345,11 +1355,19 @@ class EdgarFundamentalsFetcher:
         """
 
         try:
+            deleted = 0
             with self.db_conn.cursor() as cur:
+                if replace:
+                    cur.execute(
+                        "DELETE FROM fundamentals WHERE stock_id = %s AND source = 'edgar'",
+                        (stock_id,),
+                    )
+                    deleted = cur.rowcount
                 execute_values(cur, insert_sql, rows)
             self.db_conn.commit()
             self.logger.info(
                 f"Saved {len(rows)} fundamental records for stock_id={stock_id}"
+                + (f" (replaced {deleted})" if replace else "")
             )
             return True
         except Exception as e:

@@ -323,9 +323,14 @@ def bulk_fetch_fundamentals(
     force=False,
     on_ticker_start=None,
     on_ticker_complete=None,
+    replace=False,
 ):
     """
     Fetch fundamental data from SEC EDGAR for a list of tickers.
+
+    ``replace`` deletes each ticker's stored EDGAR rows before saving its
+    re-fetched set (one transaction per ticker; full history only, and it
+    implies ``force``). A ticker that fetches nothing keeps its rows.
 
     Uses a single EdgarFundamentalsFetcher instance for the whole batch
     since EDGAR is HTTP-based (no persistent connection like IB Gateway).
@@ -351,6 +356,10 @@ def bulk_fetch_fundamentals(
     import psycopg2
 
     results = []
+    if replace:
+        if start or end:
+            raise ValueError("replace needs a full-history fetch (no start/end)")
+        force = True
 
     # --- Freshness check (single upfront query) ---
     skip_symbols = set()
@@ -407,6 +416,7 @@ def bulk_fetch_fundamentals(
                     start_date=start,
                     end_date=end,
                     save_to_db=True,
+                    replace=replace,
                 )
 
                 if records and fetcher.last_save_ok is False:

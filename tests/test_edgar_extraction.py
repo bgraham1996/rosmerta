@@ -115,7 +115,7 @@ def test_last_save_ok_false_when_save_fails(fetcher, monkeypatch):
         "Revenues": {"units": {"USD": [_fact("2025-01-01", "2025-12-31", 10, "10-K")]}}}}})
     monkeypatch.setattr(edgar_api, "XBRL_TAG_MAP", {"revenue": ["Revenues"]})
     monkeypatch.setattr(fetcher, "_get_or_create_stock", lambda *a: 1)
-    monkeypatch.setattr(fetcher, "_save_fundamentals_to_db", lambda *a: False)
+    monkeypatch.setattr(fetcher, "_save_fundamentals_to_db", lambda *a, **k: False)
     monkeypatch.setattr(fetcher, "_log_fetch", lambda *a, **k: None)
 
     recs = fetcher.get_fundamentals("X", save_to_db=True)

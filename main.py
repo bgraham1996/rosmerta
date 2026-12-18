@@ -1203,18 +1203,52 @@ def bulk_price(list_name, start, end, exchange, delay, bar_size, dry_run):
               help='Force re-fetch all tickers, ignoring freshness check')
 @click.option('--max-age', default=30, type=int,
               help='Skip tickers fetched within this many days (default: 30)')
-def bulk_fundamentals(list_name, start, end, dry_run, force, max_age):
+@click.option('--replace', is_flag=True, default=False,
+              help="Delete each stock's stored EDGAR rows before saving the re-fetch "
+                   "(one transaction per stock; full history only; implies --force). "
+                   "Backs up the fundamentals table to CSV first.")
+@click.option('--backup-dir', default=None, type=click.Path(file_okay=False),
+              help='With --replace: where the CSV backup goes (default: db_exports/)')
+def bulk_fundamentals(list_name, start, end, dry_run, force, max_age, replace, backup_dir):
     """Fetch fundamental data from SEC EDGAR for all stocks in a watchlist.
 
     Tickers with a successful fetch within --max-age days are skipped
-    unless --force is used.
+    unless --force is used. --replace is for reloading after a fetcher fix
+    that changes labels (an upsert would keep the old rows beside the new).
 
     Example: rosmerta bulk fundamentals --list core
     Example: rosmerta bulk fundamentals --list core --start 2020-01-01 --end 2024-12-31
     Example: rosmerta bulk fundamentals --list core --force
+    Example: rosmerta bulk fundamentals --list core --replace
     """
+    if replace:
+        if start or end:
+            raise click.UsageError('--replace needs the full history: drop --start/--end')
+        force = True
+        if not dry_run:
+            path = _backup_fundamentals(backup_dir)
+            console.print(f"[green]✓ Backed up fundamentals[/green] → {path}")
     _run_bulk_fetch(list_name, start, end, dry_run, 'fundamentals',
-                    force=force, max_age_days=max_age)
+                    force=force, max_age_days=max_age, replace=replace)
+
+
+def _backup_fundamentals(backup_dir=None):
+    """COPY the whole fundamentals table to a timestamped CSV (with header);
+    returns the path. Restore with COPY fundamentals FROM ... CSV HEADER."""
+    import psycopg2
+    from datetime import datetime as _dt
+    from pathlib import Path
+    out_dir = Path(backup_dir) if backup_dir else Path(__file__).resolve().parent / 'db_exports'
+    out_dir.mkdir(parents=True, exist_ok=True)
+    path = out_dir / f"fundamentals-backup-{_dt.now():%Y%m%d-%H%M%S}.csv"
+    conn = psycopg2.connect(**get_db_config())
+    try:
+        with conn.cursor() as cur, open(path, 'w', newline='') as fh:
+            cur.copy_expert("COPY (SELECT * FROM fundamentals ORDER BY fundamental_id) "
+                            "TO STDOUT WITH CSV HEADER", fh)
+    finally:
+        conn.close()
+    return path
 
 @bulk.command('dividends')
 @click.option('--list', '-l', 'list_name', required=True,
@@ -1570,7 +1604,7 @@ def _show_results(results, list_name, record_label='Records'):
 
 def _run_bulk_fetch(list_name, start, end, dry_run, fetch_type,
                     exchange='SMART', delay=2, force=False, max_age_days=30,
-                    bar_size='1 hour'):
+                    bar_size='1 hour', replace=False):
     """Shared implementation for bulk price, fundamentals, and dividends."""
     from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, MofNCompleteColumn
     from price_retrival.bulk_fetch import (
@@ -1652,7 +1686,10 @@ def _run_bulk_fetch(list_name, start, end, dry_run, fetch_type,
             record_label = 'Bars'
  
         elif fetch_type == 'fundamentals':
-            if force:
+            if replace:
+                console.print("[yellow]--replace: each stock's EDGAR rows are deleted and "
+                              "re-saved in one transaction[/yellow]")
+            elif force:
                 console.print("[yellow]--force: re-fetching all tickers[/yellow]")
             else:
                 console.print(
@@ -1670,6 +1707,7 @@ def _run_bulk_fetch(list_name, start, end, dry_run, fetch_type,
                 force=force,
                 on_ticker_start=on_start,
                 on_ticker_complete=on_complete,
+                replace=replace,
             )
             record_label = 'Periods'
  
