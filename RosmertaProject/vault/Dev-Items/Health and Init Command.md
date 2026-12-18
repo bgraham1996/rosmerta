@@ -1,15 +1,17 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: Backlog
+Status: Planned
 Priority: 🟡
 Bucket: workflows
-Cycle:
+Cycle: "6"
 DependsOn: 
 StartDate: 
 EndDate: 
 tags: 
 ---
+> [!info] **2026-12-18: scheduled into [[Cycle 6]]** (bg).
+
 # Summary
 A single `health` (and/or `init`) command that answers "is the system ready and how current is my data?" in one shot: is PostgreSQL reachable, is the IB Gateway up at `127.0.0.1:4001`, is EDGAR responding — and, per watchlist, how stale is each ticker's price/fundamentals data. Removes the guesswork before a fetch run and gives a fast daily "am I up to date" check.
 

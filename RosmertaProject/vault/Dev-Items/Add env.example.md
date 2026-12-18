@@ -1,15 +1,17 @@
 ---
 FileType: 🚥 Dev Item
 Type: Chore
-Status: Backlog
+Status: Planned
 Priority: 🟢
 Bucket: tech-debt
-Cycle:
+Cycle: "6"
 DependsOn: 
 StartDate: 
 EndDate: 
 tags: 
 ---
+> [!info] **2026-12-18: scheduled into [[Cycle 6]]** (bg).
+
 # Summary
 There's no `.env.example`, so a new setup has to reverse-engineer the required environment variables from `db_config.py` and `main.py`. `.env` is (correctly) gitignored — but that means the *shape* of the config is undocumented in-repo. Add a committed template listing every variable with placeholder values and a comment on each.
 

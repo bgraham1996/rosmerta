@@ -1,15 +1,17 @@
 ---
 FileType: 🚥 Dev Item
 Type: Enhancement
-Status: Backlog
+Status: Planned
 Priority: 🟡
 Bucket: data-quality
-Cycle:
+Cycle: "6"
 DependsOn: 
 StartDate: 
 EndDate: 
 tags: 
 ---
+> [!info] **2026-12-18: scheduled into [[Cycle 6]]** (bg), as its main item. Design doc first; leads from the fundamentals reload are in `project/design/fundamentals-quality.md` (*Findings*).
+
 > [!note] Your item — drafted from the title. Edit freely. Migrated to the new schema + Cycle 2.
 
 # Summary
