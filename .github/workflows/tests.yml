@@ -1,0 +1,36 @@
+# Runs the DB-free, network-free pytest suite under tests/ (see tests/README.md).
+# The root *_test.py scripts and dev_test/ need a live PostgreSQL / IB Gateway and are
+# excluded by testpaths in pyproject.toml, so nothing here touches a database or a broker.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      # psycopg2 (not -binary) builds from source and needs pg_config / libpq headers.
+      - name: Install libpq headers
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libpq-dev
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      # Python 3.13 comes from .python-version; --locked fails if uv.lock is out of date.
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Run tests
+        run: uv run pytest
