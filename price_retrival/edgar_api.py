@@ -21,7 +21,7 @@ import logging
 import requests
 import psycopg2
 from psycopg2.extras import execute_values
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from pathlib import Path
 from dotenv import load_dotenv
 load_dotenv()
@@ -175,6 +175,28 @@ INSTANT_TAGS = {
     'total_assets', 'total_liabilities', 'total_equity',
     'cash_and_equivalents', 'total_debt', 'shares_outstanding',
 }
+
+# Duration fields whose single quarters are never derived from year-to-date
+# differences (per-share values don't subtract cleanly).
+NO_DECUMULATE = {'eps_basic', 'eps_diluted'}
+
+# A period ending in the first SNAP_DAYS days of a month is labelled as if it
+# ended on the last day of the previous month (52/53-week fiscal calendars:
+# JNJ's 2021-04-04 quarter is Q1, its 2021-01-03 year is fiscal 2020).
+SNAP_DAYS = 10
+
+# Single-quarter steps between cumulative facts: 12- to 16-week quarters
+# (PEP/COST run 12/12/12/16 weeks) plus slack.
+QUARTER_STEP_DAYS = (60, 125)
+
+
+def snap_month_end(d):
+    """``d`` moved to the previous month's last day when it falls in the first
+    ``SNAP_DAYS`` days of a month; otherwise ``d``. Labelling only: stored
+    ``period_end`` keeps the real date."""
+    if d.day <= SNAP_DAYS:
+        return d.replace(day=1) - timedelta(days=1)
+    return d
 
 
 class EdgarFundamentalsFetcher:
@@ -466,6 +488,9 @@ class EdgarFundamentalsFetcher:
             return {}
 
         is_instant = db_column in INSTANT_TAGS
+        # Per-share figures don't subtract cleanly (share counts move between
+        # periods), so EPS quarters are never derived from YTD differences.
+        decumulate = not is_instant and db_column not in NO_DECUMULATE
 
         # Try us-gaap first, then dei (for shares outstanding)
         taxonomies_to_try = ['us-gaap', 'dei']
@@ -491,7 +516,8 @@ class EdgarFundamentalsFetcher:
 
                 # Process this tag's facts through the standard pipeline
                 tag_result = self._deduplicate_facts(
-                    tag_facts, is_instant, start_date, end_date
+                    tag_facts, is_instant, start_date, end_date,
+                    decumulate=decumulate,
                 )
 
                 # Merge: only add periods not already covered by a
@@ -502,12 +528,82 @@ class EdgarFundamentalsFetcher:
 
         return merged_result
 
-    def _deduplicate_facts(self, facts, is_instant, start_date, end_date):
+    def _deduplicate_facts(self, facts, is_instant, start_date, end_date,
+                           decumulate=False):
         """
         Filter, classify, and deduplicate a list of XBRL facts.
 
+        With ``decumulate``, year-to-date facts fill in single quarters that
+        weren't reported on their own: 10-Qs report cash flow as 6- and
+        9-month figures, so Q2 = H1 − Q1 and Q3 = 9M − H1. Only facts sharing
+        a ``start`` (one fiscal year's cumulative chain) are subtracted, and a
+        reported quarter always wins over a derived one. Q4 is left to
+        ``_derive_q4_records`` (FY − Q1 − Q2 − Q3, which equals FY − 9M).
+
+        A windowed fetch reads a year before ``start_date`` so the chain still
+        has its Q1, then keeps only periods ending on or after ``start_date``.
+
         Returns a dict: {(period_end_str, period_type): value}
         """
+        read_from = start_date
+        if decumulate and start_date:
+            read_from = start_date - timedelta(days=400)
+        quarters, ytd = self._classify_facts(facts, is_instant, read_from, end_date)
+        out = {
+            key: entry['value']
+            for key, entry in quarters.items()
+            if entry['value'] is not None
+        }
+        if decumulate and ytd:
+            for key, value in self._decumulate(quarters, ytd).items():
+                out.setdefault(key, value)
+        if read_from != start_date:
+            cutoff = start_date.isoformat()
+            out = {k: v for k, v in out.items() if k[0] >= cutoff}
+        return out
+
+    @staticmethod
+    def _decumulate(quarters, ytd):
+        """Single quarters derived from cumulative chains: ``{(end, 'QR'): value}``.
+
+        ``quarters`` are the reported facts (keyed ``(end, type)``; QR entries
+        carry their ``start``) and ``ytd`` the 6/9-month facts keyed
+        ``(start, end)``. Within one start date, consecutive cumulative facts a
+        quarter apart differ by exactly the quarter that ends at the later one.
+        """
+        chains = {}
+        for (start, end), entry in ytd.items():
+            chains.setdefault(start, {})[end] = entry['value']
+        for (end, ptype), entry in quarters.items():
+            if ptype == 'QR' and entry.get('start') in chains:
+                chains[entry['start']].setdefault(end, entry['value'])
+
+        derived = {}
+        for start, points in chains.items():
+            ends = sorted(points)
+            for prev, nxt in zip(ends, ends[1:]):
+                step = (datetime.strptime(nxt, '%Y-%m-%d')
+                        - datetime.strptime(prev, '%Y-%m-%d')).days
+                if not (QUARTER_STEP_DAYS[0] <= step <= QUARTER_STEP_DAYS[1]):
+                    continue
+                a, b = points[prev], points[nxt]
+                if a is None or b is None:
+                    continue
+                key = (nxt, 'QR')
+                if key in quarters and quarters[key]['value'] is not None:
+                    continue   # reported quarter wins
+                derived.setdefault(key, b - a)
+        return derived
+
+    def _classify_facts(self, facts, is_instant, start_date, end_date):
+        """Filter to 10-K/10-Q facts in the date range, classify and dedupe
+        (latest filing wins).
+
+        Returns ``(quarters, ytd)``: ``quarters`` maps ``(end, 'QR'|'FY')`` to
+        an entry dict (value, filed, form, start); ``ytd`` maps
+        ``(start, end)`` to the entry for 6- and 9-month cumulative facts.
+        """
+        ytd_facts = {}
         # Filter to 10-K and 10-Q filings only (most reliable)
         valid_forms = {'10-K', '10-K/A', '10-Q', '10-Q/A'}
         filtered = [f for f in facts if f.get('form') in valid_forms]
@@ -569,10 +665,18 @@ class EdgarFundamentalsFetcher:
                     if not form.startswith('10-K'):
                         continue
                     period_type = 'FY'
-                elif duration_days <= 115:
-                    period_type = 'QR'  # true single quarter
+                elif duration_days <= QUARTER_STEP_DAYS[1]:
+                    # True single quarter, up to 17 weeks (the long quarter
+                    # of a 53-week 12/12/12/16-week year).
+                    period_type = 'QR'
                 else:
-                    # Cumulative YTD (e.g. 6-month or 9-month) — skip
+                    # Cumulative YTD (6- or 9-month): kept aside for
+                    # de-cumulation, latest filing wins per (start, end).
+                    ykey = (start, period_end)
+                    filed = fact.get('filed', '')
+                    prev = ytd_facts.get(ykey)
+                    if not prev or filed > prev.get('filed', ''):
+                        ytd_facts[ykey] = {'value': fact.get('val'), 'filed': filed}
                     continue
 
             # Deduplicate: keep the fact with the latest filing date
@@ -584,16 +688,12 @@ class EdgarFundamentalsFetcher:
                     'value': fact.get('val'),
                     'filed': filed,
                     'form': form,
+                    'start': start,
                     'period_end': period_end,
                     'period_type': period_type,
                 }
 
-        # Return clean mapping
-        return {
-            key: entry['value']
-            for key, entry in period_facts.items()
-            if entry['value'] is not None
-        }
+        return period_facts, ytd_facts
 
     def _detect_fy_end_month(self, all_periods):
         """
@@ -608,7 +708,7 @@ class EdgarFundamentalsFetcher:
             if period_type == 'FY':
                 try:
                     pe = datetime.strptime(period_end_str, '%Y-%m-%d').date()
-                    fy_months.append(pe.month)
+                    fy_months.append(snap_month_end(pe).month)
                 except (ValueError, TypeError):
                     continue
 
@@ -635,12 +735,17 @@ class EdgarFundamentalsFetcher:
           Calendar FY (Dec): Q1=Mar, Q2=Jun, Q3=Sep, Q4=Dec
           Apple FY (Sep):    Q1=Dec, Q2=Mar, Q3=Jun, Q4=Sep
 
+        The end date is snapped first (``snap_month_end``): 52/53-week
+        calendars end periods in the first days of a month, which belong to
+        the month before (JNJ 2021-04-04 → Q1; 2021-01-03 FY → fiscal 2020).
+
         Returns: ('Q1'|'Q2'|'Q3'|'Q4'|'FY', fiscal_year)
         """
         try:
             pe = datetime.strptime(period_end_str, '%Y-%m-%d').date()
         except (ValueError, TypeError):
             return None, None
+        pe = snap_month_end(pe)
 
         if period_type == 'FY':
             return 'FY', pe.year

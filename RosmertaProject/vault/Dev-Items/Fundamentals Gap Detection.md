@@ -23,8 +23,10 @@ Milestone **M4** + the carried-over EDGAR threads. The fundamentals data has *lo
 
 # Development Plan
 - [x] `check fundamentals [--list <watchlist>]` — report expected vs present `(period_end, period_type)` per stock; a gap-analysis SQL under `db/scripts/`. *Phase 1 done 2026-12-18: `price_retrival/fundamentals_check.py` + `rosmerta check fundamentals` (18 tests; Python, not SQL, following `check gaps`). Prod baseline since 2021: 45 missing quarters (44 are underived Q4s at 52/53-week filers), 1,429 empty field groups (cash flow filled in 32% of quarters), 18 label clashes (61 all-time), 6 stale, 12 no data. Details in the design doc's Findings.*
-- [ ] Extend `XBRL_TAG_MAP` in `edgar_api.py` for concepts currently missed; log unmapped tags encountered.
-- [ ] Derive Q4 from annual − sum(Q1..Q3) when only the annual figure is filed.
+- [x] **Phase 2, fetcher fixes** (2026-12-18, code only): quarter labels snap 52/53-week period ends to the previous month end (D3); 6/9-month facts are de-cumulated into Q2/Q3 within one start date (D2); 17-week quarters count. `tests/test_edgar_quarters.py` (34). Checked without writing on 10 stocks: quarterly operating cash flow 5–6 → 23–24 per stock since 2021, label clashes to 0, missing Q4s now derived. V's EPS/shares are per-class facts companyfacts doesn't carry: not fixable here.
+- [ ] **Phase 3, reload prod**: needs bg's D4 call (and D6). Then re-run `check fundamentals` and the score/backtests.
+- [ ] Extend `XBRL_TAG_MAP` in `edgar_api.py` for concepts currently missed; log unmapped tags encountered. *Out of this item's scope per the design (belongs to Better financials coverage and processing); e.g. MS revenue.*
+- [x] Derive Q4 from annual − sum(Q1..Q3) when only the annual figure is filed. *Already existed; it now works for 52/53-week filers and for cash flow, after the phase-2 fixes.*
 - [ ] IB fallback for still-missing quarters (`--source ib`), mirroring the dividends fallback pattern.
 
 # Dependencies

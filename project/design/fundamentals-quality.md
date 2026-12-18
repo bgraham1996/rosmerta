@@ -1,7 +1,7 @@
 # Fundamentals gap detection and quarterly repair — design
 
-Status: **in progress**. Proposed 2026-12-18; phase 1 (the report) built 2026-12-18, baseline
-under *Findings*. Phase 3 still needs bg's calls on D4 and D6. Board item:
+Status: **in progress**. Proposed 2026-12-18; phases 1 (the report) and 2 (fetcher fixes)
+built 2026-12-18, results under *Findings*. Phase 3 still needs bg's calls on D4 and D6. Board item:
 `RosmertaProject/vault/Dev-Items/Fundamentals Gap Detection.md` (Cycle 5). Builds on
 `price-models.md` (`ttm_table`, the D7 filing lag) and follows `check gaps`
 (`price_retrival/gaps.py`) for the report's shape. Related, not overlapping:
@@ -267,6 +267,48 @@ Outliers worth a phase-2 look:
   (probably `RevenuesNetOfInterestExpense`). That belongs to `XBRL_TAG_MAP`, so it may sit
   under `Better financials coverage and processing` rather than here.
 - **OKLO:** no revenue (pre-revenue) and patchy shares/EPS. That's real, not a fetch bug.
+
+### Phase 2: fetcher fixes (2026-12-18, code only; prod not reloaded)
+
+**Built** in `price_retrival/edgar_api.py`, tested in `tests/test_edgar_quarters.py` (34 tests;
+suite 525):
+- **D3:** `snap_month_end` (≤ 10th of a month → previous month end), used by
+  `_detect_fy_end_month` and `_determine_fiscal_quarter`. `period_end` stays unchanged.
+- **D2:** `_deduplicate_facts` now goes through `_classify_facts`, which keeps 6/9-month facts
+  by `(start, end)`, and then `_decumulate`, which takes consecutive differences within one start
+  date. Reported quarters win. EPS is excluded (`NO_DECUMULATE`). A windowed fetch reads 400
+  days earlier so the chain keeps its Q1.
+- **Single quarters up to 125 days** (was 115), so 17-week Q4s in 53-week years count.
+
+Departures from the plan:
+- **Q4:** `_derive_q4_records` is unchanged. Q4 = FY − (Q1+Q2+Q3) equals FY − 9M once Q2/Q3
+  come from the same chain, so the separate "FY − 9M" path wasn't needed.
+- **No `basis` column yet** (D3 optional, still open below).
+
+**Checked against EDGAR without writing** (a full-history fetch compared with stored rows since
+2021):
+
+| Stock | Quarters stored → fetched | Op. cash flow filled | Label clashes | Relabelled |
+|---|---|---|---|---|
+| JNJ | 20 → 23 | 6 → 23 | 0 → 0 | 9 |
+| KO | 21 → 23 | 6 → 23 | 1 → 0 | 8 |
+| NVDA | 22 → 23 | 6 → 23 | 2 → 0 | 3 |
+| DE | 21 → 24 | 6 → 24 | 1 → 0 | 6 |
+| PEP | 23 → 23 | 6 → 23 | 0 → 0 | 0 |
+| AAPL | 22 → 23 | 5 → 23 | 0 → 0 | 2 |
+| COST | 23 → 24 | 5 → 24 | 0 → 0 | 0 |
+| GOOGL | 23 → 23 | 6 → 23 | 0 → 0 | 0 |
+| V | 23 → 23 | 5 → 23 | 0 → 0 | 0 |
+| MSFT | 23 → 23 | 23 → 23 | 0 → 0 | 0 |
+
+JNJ's four de-cumulated 2021 quarters sum to its FY operating cash flow (23.41B). The extra
+quarters are the Q4s that couldn't be derived before, plus a few periods filed since the last
+fetch.
+
+**V:** its companyfacts has no company-level `EarningsPerShareBasic`/`Diluted` and only 2
+cover-page share counts. V reports EPS and shares per class (A/B/C) as dimensioned facts,
+which companyfacts leaves out. No `XBRL_TAG_MAP` change can fix that; it would need the filing's
+XBRL instance or another source. V stays unscored.
 
 ## Open questions
 

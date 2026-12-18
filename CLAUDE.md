@@ -175,6 +175,16 @@ commands consistent with this lazy-import + Rich-output style.
   by expiry) — the only model function built now; front-month/roll/aggregation are deferred.
 - `edgar_api.py` — `EdgarFundamentalsFetcher`; `XBRL_TAG_MAP` maps DB columns to ordered lists of
   US-GAAP XBRL tags (companies use different tags for the same concept — first match wins).
+  Since 2026-12-18 (design `fundamentals-quality.md` D2/D3; prod not yet reloaded):
+  - **Labels:** period ends in the first 10 days of a month are labelled as the previous month's
+    end (`snap_month_end`), so 52/53-week filers (JNJ, KO, NVDA, …) get the right Q1–Q4 and fiscal
+    year. The stored `period_end` stays the real date.
+  - **Year-to-date de-cumulation:** 6/9-month facts are kept, and within one start date Q2 = H1 − Q1,
+    Q3 = 9M − H1 (reported quarters win; EPS never). Q4 still derives as FY − (Q1+Q2+Q3). This
+    fills quarterly cash flow, which 10-Qs only report year-to-date. Single quarters run up to
+    125 days (17-week quarters). Tested in `tests/test_edgar_quarters.py`.
+  - V's EPS and share counts are per share class (dimensioned) and absent from companyfacts, so
+    V stays without them.
 - `dividends_api.py` — `get_dividends(...)` fetches from `IBDividendsFetcher`, which pulls daily
   `TRADES` and `ADJUSTED_LAST` bars and derives ex-dates + cash amounts with the pure
   `derive_dividends_from_bars` (`source='ib_adjusted'`; no pay/declaration dates). IB's
