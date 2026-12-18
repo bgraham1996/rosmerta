@@ -17,7 +17,7 @@ tags:
 `tests/README.md` treats `uv run pytest` as the CI/pre-commit gate, but the repo has **no CI** and the fetchers (`price_retrival/`) have **no tests**. Add a minimal GitHub Actions workflow that runs the DB-free/network-free pytest suite on push, and grow coverage — especially a way to exercise the fetchers without hitting live IB/EDGAR.
 
 # Development Plan
-- [x] `.github/workflows/tests.yml` — `uv sync --locked` + `uv run pytest` on push to `main`, on PRs and by hand (added 2026-12-18). It installs `libpq-dev` first because `psycopg2` builds from source. The suite (470 tests) passed locally with `TZ=UTC` and no `.env`. Waiting on the first run on GitHub.
+- [x] `.github/workflows/tests.yml` — `uv sync --locked` + `uv run pytest` on push to `main`, on PRs and by hand (added 2026-12-18). It installs `libpq-dev` first because `psycopg2` builds from source. The suite (470 tests) passed locally with `TZ=UTC` and no `.env`. First run on GitHub green 2026-12-18 (run 50304062081, 1m13s). The cycle-5 step is done; the item stays In Progress for the remaining three steps.
 - [ ] Extend analysis-layer tests (`data_models.py`, more indicators) using the existing `FakeConnection` fixture.
 - [ ] Introduce fetcher tests: mock IB (`ib-insync`) and EDGAR HTTP so `price_retrival/` logic (chunking, XBRL mapping, dividend dispatch) is covered offline.
 - [ ] Wire a pre-commit hook or document the CI gate.

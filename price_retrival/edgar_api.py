@@ -196,7 +196,7 @@ class EdgarFundamentalsFetcher:
         """
         Args:
             db_config:   Dict with PostgreSQL connection params, e.g.:
-                         {'host': '10.0.0.1', 'port': 5432,
+                         {'host': 'localhost', 'port': 5432,
                           'dbname': 'stocks', 'user': 'stock_user',
                           'password': '...'}
                          If None, database features are disabled.

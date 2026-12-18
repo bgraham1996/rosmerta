@@ -42,7 +42,7 @@ Rosmerta is a [uv](https://docs.astral.sh/uv/) project (Python 3.13, pinned via
    ```bash
    email=your-email@domain.com   # Required: SEC EDGAR User-Agent contact
 
-   DB_HOST=10.0.0.1              # PostgreSQL connection
+   DB_HOST=localhost             # PostgreSQL connection (the default)
    DB_PORT=5432
    DB_NAME=stocks
    DB_USER=your-db-user
@@ -56,8 +56,7 @@ Rosmerta is a [uv](https://docs.astral.sh/uv/) project (Python 3.13, pinned via
 ## Prerequisites
 
 - **Python 3.13+** with **uv**
-- **PostgreSQL** (for data storage; prod runs locally with `DB_HOST=localhost`, though the code
-  defaults still point at the old LAN host `10.0.0.1:5432/stocks`)
+- **PostgreSQL** (for data storage; runs locally, and the code defaults to `localhost:5432/stocks`)
 - **Interactive Brokers Gateway** reachable at `127.0.0.1:4001` (a **live** login; the API is
   read-only and nothing places orders) for price data and portfolio. Headless setup:
   [`ops/ibc/README.md`](ops/ibc/README.md)

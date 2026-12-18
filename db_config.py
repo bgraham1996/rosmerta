@@ -11,7 +11,7 @@ def get_db_config(no_db=False):
     if no_db:
         return None
     return {
-        'host': os.getenv('DB_HOST', '10.0.0.1'),
+        'host': os.getenv('DB_HOST', 'localhost'),
         'port': int(os.getenv('DB_PORT', 5432)),
         'dbname': os.getenv('DB_NAME', 'stocks'),
         'user': os.getenv('DB_USER', 'stock_user'),

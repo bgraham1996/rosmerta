@@ -54,10 +54,11 @@ The README documents an `rosmerta ...` entry point via `pip install -e .`, but t
 
 - `DB_HOST` / `DB_PORT` / `DB_NAME` / `DB_USER` / `DB_PASS` — PostgreSQL connection. `get_db_config()`
   returns a psycopg2-style dict (keys: `host, port, dbname, user, password`), or `None` when
-  `no_db=True`. The code defaults point at the old LAN Postgres (`10.0.0.1:5432/stocks`), but
-  prod (`rosmerta__prod`) runs **locally on the Mac**: `.env` has `DB_HOST=localhost`, Homebrew
-  PostgreSQL 15 on port 5432 (found 2026-12-15; the rest of the move is the "Move PostgreSQL
-  Local" board item).
+  `no_db=True`. Prod (`rosmerta__prod`) runs **locally on the Mac** (Homebrew PostgreSQL 15 on
+  `localhost:5432`, found 2026-12-15). The code defaults (`db_config.py`, `db/rebuild.sh`) are
+  `localhost:5432/stocks` as `stock_user` since 2026-12-18; `.env` sets the prod name and user.
+  The old LAN box (`10.0.0.1`) is no longer used by rosmerta; old migration/seed comments that
+  mention it are historical.
 - `email` — required User-Agent for the SEC EDGAR API (SEC mandates a contact email; 10 req/s limit).
 
 Interactive Brokers: a TWS/IB **Gateway** must be reachable at `127.0.0.1:4001`. It is a **live**

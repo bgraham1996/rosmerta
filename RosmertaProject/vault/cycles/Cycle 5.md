@@ -49,8 +49,8 @@ ReviewCount: "0"
 - [ ] [[Fundamentals Gap Detection]] 🟡: `check fundamentals` report, then fix the fetcher's 52/53-week quarter labels and the year-to-date cash flow it discards, then reload prod. Design: `project/design/fundamentals-quality.md`.
 
 ## Tech debt (added 2026-12-18):
-- [ ] [[CI and Fetcher Test Coverage]] 🟡: first step only, a GitHub Actions `uv run pytest` workflow. `.github/workflows/tests.yml` added 2026-12-18; tick it once the first run on GitHub is green.
-- [ ] [[Move PostgreSQL Local]] 🟡: finish it: localhost code defaults, the `server-*` aliases, a check with the LAN box off.
+- [x] [[CI and Fetcher Test Coverage]] 🟡: first step only, a GitHub Actions `uv run pytest` workflow. Done early (2026-12-18): `.github/workflows/tests.yml`, first run green (run 50304062081, 1m13s).
+- [x] [[Move PostgreSQL Local]] 🟡: finish it: localhost code defaults, the `server-*` aliases, a check with the LAN box off. *Done early (2026-12-18): localhost defaults, verified with the box off, aliases kept (bg). bg drops the old `stocks` DB on the Ubuntu box by hand later.*
 
 ## Small fixes:
 - [x] [[RSI Divide-by-Zero Guard]] 🟢 (done early, 2026-12-17)
