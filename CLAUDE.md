@@ -377,7 +377,7 @@ Weights are a decision, not fitted. Tested in `tests/test_valuation_score.py`.
 
 #### `price_models/sector_moves.py` — sector moves (model for the sector view)
 
-The model for the Cycle 6 Sector movement view; the view itself isn't built yet. Pure functions
+The model behind the `sector_moves` dashboard view (Cycle 6). Pure functions
 on `ComparisonData`, grouped by the `sector` tag (a stock with several takes the alphabetically
 first; no tag → `untagged`). Periods `1d / 1w / 1m / 3m / ytd / 1y` use `window_return` over
 `(start, as_of]`.
@@ -443,7 +443,22 @@ the package is what triggers registration). `theme.py`, `figures/` (Plotly figur
 `assets/style.css` support the views.
 
 Views: `asset_deep_dive`, `watchlist_overview`, `dividend_returns`, `market_vs_asset`, `portfolio`,
-`placeholder`.
+`sector_moves`, `placeholder`.
+
+`sector_moves` (over `price_models/sector_moves.py`) is one page.
+- **Controls:** watchlist, an "Include holdings" toggle (default on, loaded through
+  `valuation_score.load_universe`), period (1d → 1y) and weighting (equal / cap / median).
+- **Panels:**
+  - a headline strip (universe vs SPY, breadth, top and bottom sector);
+  - a sector × period heatmap, coloured per column;
+  - a contribution bar chart, with small sectors dimmed;
+  - the sector grid;
+  - rebased lines, our sectors or the SPDR ETFs over 1/3/5 years, with the selected sector
+    highlighted;
+  - a members drill-down for the clicked sector.
+- **Code:** helpers (`sector_view_data`, `member_rows`, `line_levels`) are tested in
+  `tests/test_sector_moves_view.py`; figures live in `dashboards/figures/sector_moves.py`. The cold
+  load is ~3 s on prod.
 
 `portfolio` (over `data_models.portfolio`, with an as-of date) has three tabs:
 - **Holdings**: headline strip, open holdings grid, completeness warnings (unmatched sells,
