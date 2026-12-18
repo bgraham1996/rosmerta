@@ -375,6 +375,25 @@ band position are context only. `score_backtest` runs `price_models/backtest.ran
 edge (IC ≈ 0.06 at 63 bars, t ≈ 2.6); value was slightly negative and the composite ≈ 0.025.
 Weights are a decision, not fitted. Tested in `tests/test_valuation_score.py`.
 
+#### `price_models/sector_moves.py` — sector moves (model for the sector view)
+
+The model for the Cycle 6 Sector movement view; the view itself isn't built yet. Pure functions
+on `ComparisonData`, grouped by the `sector` tag (a stock with several takes the alphabetically
+first; no tag → `untagged`). Periods `1d / 1w / 1m / 3m / ytd / 1y` use `window_return` over
+`(start, as_of]`.
+- `sector_table(data, period, method, as_of)` gives one row per sector (`SECTOR_COLUMNS`): return,
+  start weight, **contribution**, breadth, best/worst member, the SPDR ETF's return and the gap
+  to it, and a `small` flag (< 3 members; flagged, never hidden).
+- Contributions treat the period as buy-and-hold with weights fixed at the start (`equal`, or
+  `cap` from the start-day market cap, which leaves out members with no known cap; see
+  `n_weighted`). They sum exactly to `.attrs['universe_return']`, which differs slightly from
+  compounding the daily-rebalanced universe index. `median` gives returns only.
+- `member_moves` is the drill-down. `sector_period_matrix` (sector × period, plus a `universe`
+  row) is for the heatmap. `sector_index_lines` gives rebased daily lines, ours or the ETFs
+  (`etfs=True`, labelled by sector, plus SPY as `market`).
+
+Tested in `tests/test_sector_moves.py`.
+
 ### `data_models/portfolio.py` — portfolio analytics (read-only)
 
 Design: `project/design/portfolio-analytics.md`, applied with its recommended defaults. `trade` is
