@@ -10,6 +10,8 @@ StartDate:
 EndDate: 
 tags: 
 ---
+> [!info] 2026-12-18: its FX-source step is now its own item, [[Exchange rate data acquisition]] ([[Cycle 6]]). This item keeps the conversion and timezone work.
+
 > [!note] Your item — drafted from the title. Edit freely. Migrated to the new schema + Cycle 2.
 
 # Summary

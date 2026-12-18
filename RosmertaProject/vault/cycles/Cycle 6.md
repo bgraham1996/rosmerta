@@ -18,6 +18,7 @@ ReviewCount: "0"
 2. **Operability:** [[Centralised Logging]] and a one-shot [[Health and Init Command]].
 3. **Hygiene:** [[Prune pyproject Dependencies]], [[Add env.example]], [[Install process]]. CI now runs on every push, so these are cheap to check.
 4. **Carry-over:** [[Scheduled data refresh]] closes after a few clean 22:35 runs with the Gateway left up (moved here on 2026-12-18).
+5. **Added 2026-12-18, before the start** (bg): [[Exchange rate data acquisition]] (GBPUSD, EURUSD, EURGBP, daily and hourly, in `stocks`/`price_bars`) and a [[Sector movement dashboard view]] (sector moves and contributions from the existing tags, plus SPDR sector ETFs). Nothing is replaced, because the cycle hasn't started (the same call as Cycle 5's additions). It is now a full cycle for a holiday fortnight, so the cut order below matters.
 
 # Cycle Metadata
 
@@ -28,8 +29,17 @@ ReviewCount: "0"
 
 # Dev Items in Cycle
 
-> [!info] Suggested order: small chores first (an afternoon; they warm up the cycle and CI catches breakage) → Centralised Logging (the financials work then logs unmapped tags through it) → Better financials: design doc, then the stale filers, bank revenue and tag logging, then derived metrics → Health command.
-> **Cut order if time runs short:** derived metrics, then the Health command, then Install process.
+> [!info] Suggested order:
+> 1. Small chores (an afternoon; CI catches breakage).
+> 2. Sector ETFs into `benchmarks` and their backfill, early, so the history is there when the view is built.
+> 3. Centralised Logging.
+> 4. Better financials: design doc, then the stale filers, bank revenue and tag logging, then derived metrics.
+> 5. Exchange rates (schema, fetch, backfill, read helper).
+> 6. The sector view.
+> 7. The Health command.
+>
+> The FX and sector work need the Gateway, so they fit days it's up.
+> **Cut order if time runs short:** derived metrics, then the Health command, then FX hourly bars (keep daily), then Install process.
 
 > [!warning] Needs bg
 > - **Better financials:** the item is broad, so its design doc will propose a first-cut scope. Review it before building.
@@ -42,6 +52,10 @@ ReviewCount: "0"
   - Unmapped-tag logging, so coverage gaps are visible.
   - Derived metrics (margins, growth) last.
   - Known limit: V's per-class EPS and shares aren't in companyfacts.
+
+## Market data and views (added 2026-12-18):
+- [ ] [[Exchange rate data acquisition]] 🟡: `sec_type 'CASH'` rows (migration + create bundle), an IB `Forex` contract with `MIDPOINT` bars at `1 day` and `1 hour`, an `fx` watchlist in `refresh run`, and an `fx_rate()` helper that reads any direction or cross. First step of [[Cross currency and timezone support]].
+- [ ] [[Sector movement dashboard view]] 🟡: sector returns, contributions to the universe move, breadth and rebased lines by `sector` tag (96/97 tagged). Add XLK, XLF, XLE, XLI, XLB, XLU, XLP, XLY, XLRE and XLC to `benchmarks`.
 
 ## Operability:
 - [ ] [[Centralised Logging]] 🟡: one logging setup instead of `basicConfig` inside each fetcher.

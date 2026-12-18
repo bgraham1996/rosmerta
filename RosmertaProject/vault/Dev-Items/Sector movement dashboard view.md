@@ -1,0 +1,46 @@
+---
+FileType: 🚥 Dev Item
+Type: Feature
+Status: Planned
+Priority: 🟡
+Bucket: dashboards
+Cycle: "6"
+DependsOn: 
+StartDate: 
+EndDate: 
+tags: 
+---
+> [!info] **2026-12-18: added to [[Cycle 6]] before its start** (bg). Decided the same day: add the SPDR sector ETFs to `benchmarks` for a market-wide view beside our own universe.
+
+# Summary
+A dashboard view that breaks market movements down by sector: which sectors moved, by how much, and how much of the overall move each one explains. The tags already exist. On 2026-12-18, 96 of the 97 `core` + `holdings` stocks had an active `sector` tag across 11 sectors (and an `industry` tag, 42 values). The universe is lopsided, though: healthcare 37, technology 12, materials 10, industrials 10, utilities 6, financials 6, communication services 5, consumer staples 4, consumer discretionary 3, real estate 2, energy 1. So the SPDR sector ETFs give the market-wide picture next to it.
+
+# Development Plan
+- [ ] **Sector ETFs:** add XLK, XLF, XLE, XLI, XLB, XLU, XLP, XLY, XLRE and XLC to the `benchmarks` watchlist beside SPY and XLV (seed in `db/db_scripts/seeds/benchmarks_watchlist.sql`), then `bulk price --list benchmarks`. XLRE starts in 2015 and XLC in 2018, so their history is shorter.
+- [ ] **Model (pure, tested):** a `price_models/sector_moves.py` (or functions in `market_comparison`). It reuses `load_comparison_data` and `average_returns` (equal / median / cap weighting) grouped by the `sector` tag.
+  - Sector returns over 1d / 1w / 1m / 3m / YTD / 1y.
+  - **Contribution** to the universe's move: sector weight × sector return, summing to the universe return.
+  - Breadth per sector (% of members up) and the top / bottom movers within each.
+  - Rebased sector index lines.
+  - Sectors with < 3 members are flagged, not hidden.
+- [ ] **View:** `dashboards/views/sector_moves.py`, registered in `dashboards/views/__init__.py`, with a period selector and a weighting toggle. Panels:
+  - a sector × period heatmap;
+  - a contribution waterfall or bar chart for the chosen period;
+  - rebased sector lines with an "ETFs vs our universe" toggle;
+  - a drill-down table of a sector's members.
+
+  No DB queries at import time, per the dashboard rule.
+- [ ] Tests (`tests/test_sector_moves.py`, synthetic data), and the view's data helpers like the other views'.
+- [ ] Docs: `CLAUDE.md` views list, README.
+
+# Dependencies
+##### Depends on
+- Nothing hard. The tags are already populated (`db/db_scripts/seeds/seed_stock_tags.sql`).
+##### Requires
+- The sector ETF price history (Gateway, one `bulk price` run).
+
+# Links
+##### Relevant Docs
+- `price_models/market_comparison.py` (`average_returns`, `resolve_peer_groups`), `dashboards/views/market_vs_asset.py` (grid/figure helpers to reuse), `db/init.sql` (`stock_tags`, `v_active_tags`).
+##### Prerequisite for
+- Sector-aware screens and regime views later (e.g. [[Basic clustering analysis]]).
