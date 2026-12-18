@@ -132,6 +132,14 @@ All commands accept `--no-db` (skip persistence) where persistence applies. Comm
   `--repair` alone is a **dry run** that prints the refetch plan. `--repair --apply` checks the
   Gateway first, refetches each window via `bulk_fetch._fetch_single_ticker` (upsert), then
   re-detects and marks each window filled / partly filled / not filled.
+- `check fundamentals [--list core,holdings] [--since 2021] [--summary|--detail] [--kind K]
+  [--symbol S] [--as-of]` — read-only holes in stored EDGAR fundamentals
+  (`price_retrival/fundamentals_check.py`; design `project/design/fundamentals-quality.md`).
+  Expected quarters come from each stock's own quarter ends (steps rounded to whole quarters),
+  **never the Q1–Q4 labels**, which are wrong for 52/53-week filers until the phase-2 fetcher
+  fix. Kinds: `missing_quarter`, `missing_fields` (revenue / net_income / cash_flow / shares /
+  eps all-NULL in a quarter), `label_clash`, `stale` (> 135 days), `no_data`. Summary is the
+  default; it also prints field-group fill rates. Tested in `tests/test_fundamentals_check.py`.
 - `score [--lists core,holdings] [--top 25] [--weights value=1,momentum=1,growth=1] [--as-of]
   [--backtest]` — the composite valuation score (`price_models/valuation_score.py`): rank, points
   per pillar, entry context; `--backtest` adds the month-end rank backtest per pillar. Read-only.

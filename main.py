@@ -890,6 +890,111 @@ def check_gaps(lists, bar_size, detail, no_stale, repair, apply_, max_windows):
                   "halt, or before the stock traded under this symbol).[/dim]")
 
 
+@check.command('fundamentals')
+@click.option('--list', 'lists', default='core,holdings', show_default=True,
+              help='Comma-separated watchlists to check')
+@click.option('--since', default=2021, show_default=True, type=int,
+              help='Only report periods ending in or after this year (0 = all history)')
+@click.option('--detail/--summary', default=False, show_default=True,
+              help='List every finding, or one line per stock with counts per kind')
+@click.option('--kind', 'kinds', multiple=True,
+              type=click.Choice(['missing_quarter', 'missing_fields', 'label_clash', 'stale',
+                                 'no_data']),
+              help='With --detail: only these kinds (repeatable)')
+@click.option('--symbol', 'symbols', multiple=True,
+              help='Only these symbols (repeatable, case-insensitive)')
+@click.option('--as-of', default=None, help='Date the stale check counts from (default today)')
+def check_fundamentals(lists, since, detail, kinds, symbols, as_of):
+    """Find holes in stored EDGAR fundamentals (read-only).
+
+    Expected quarters come from each stock's own quarter ends, not from the
+    Q1-Q4 labels (which are wrong for 52/53-week fiscal years). Kinds:
+    missing_quarter, missing_fields (revenue / net_income / cash_flow / shares /
+    eps empty in a quarter), label_clash (two period ends under one fiscal-year
+    label), stale (latest period > 135 days old) and no_data (no EDGAR rows).
+
+    \b
+    Example: rosmerta check fundamentals
+    Example: rosmerta check fundamentals --detail --symbol JNJ
+    Example: rosmerta check fundamentals --detail --kind label_clash --since 0
+    """
+    import pandas as pd
+    import psycopg2
+    from price_retrival import fundamentals_check as fc
+
+    names = [s.strip() for s in lists.split(',') if s.strip()]
+    since_ts = pd.Timestamp(year=since, month=1, day=1) if since else None
+    with console.status("Checking stored fundamentals…"):
+        conn = psycopg2.connect(**get_db_config())
+        try:
+            conn.set_session(readonly=True)
+            members = fc.load_members(conn, names)
+            rows = fc.load_rows(conn, names)
+        finally:
+            conn.close()
+    if symbols:
+        wanted = {s.upper() for s in symbols}
+        members = [m for m in members if m.upper() in wanted]
+        rows = rows[rows['symbol'].str.upper().isin(wanted)]
+        missing = wanted - {m.upper() for m in members}
+        if missing:
+            console.print(f"[yellow]Not in {', '.join(names)}: {', '.join(sorted(missing))}[/yellow]")
+    if not members:
+        console.print(f"[yellow]No stocks in {', '.join(names)}.[/yellow]")
+        return
+
+    issues = fc.find_issues(rows, members, as_of=as_of, since=since_ts)
+    scope = f"since {since}" if since else "all history"
+    title = f"Fundamentals — {', '.join(names)} — {scope}"
+    kind_style = {fc.MISSING_QUARTER: 'red', fc.MISSING_FIELDS: 'yellow',
+                  fc.LABEL_CLASH: 'magenta', fc.STALE: 'blue', fc.NO_DATA: 'red'}
+
+    def d(ts):
+        return '' if pd.isna(ts) else f"{ts:%Y-%m-%d}"
+
+    if issues.empty:
+        console.print(f"[green]✓ No findings[/green] for {len(members)} stocks ({scope}).")
+    elif detail:
+        shown = issues[issues['kind'].isin(kinds)] if kinds else issues
+        t = Table(title=title)
+        for col in ("Symbol", "Kind", "Period end", "Detail"):
+            t.add_column(col)
+        for r in shown.itertuples():
+            st = kind_style[r.kind]
+            t.add_row(f"[cyan]{r.symbol}[/cyan]", f"[{st}]{r.kind}[/{st}]", d(r.period_end),
+                      r.detail)
+        console.print(t)
+    else:
+        summ = fc.summarise(issues, members)
+        summ = summ[summ[fc.KINDS].sum(axis=1) > 0]
+        t = Table(title=title)
+        t.add_column("Symbol")
+        for k in fc.KINDS:
+            t.add_column(k.replace('_', ' ').capitalize(), justify="right")
+        for r in summ.itertuples(index=False):
+            cells = [str(getattr(r, k)) if getattr(r, k) else "[dim]·[/dim]" for k in fc.KINDS]
+            t.add_row(f"[cyan]{r.symbol}[/cyan]", *cells)
+        console.print(t)
+
+    cov = fc.field_coverage(rows, since=since_ts)
+    if cov['quarters'].iloc[0]:
+        ct = Table(title=f"Stored quarters with each field group filled ({scope})")
+        for col, j in (("Group", "left"), ("Filled", "right"), ("Quarters", "right"),
+                       ("Share", "right")):
+            ct.add_column(col, justify=j)
+        for r in cov.itertuples(index=False):
+            st = 'green' if r.share >= 0.95 else 'yellow' if r.share >= 0.5 else 'red'
+            ct.add_row(r.group, str(r.filled), str(r.quarters), f"[{st}]{r.share:.0%}[/{st}]")
+        console.print(ct)
+
+    if not issues.empty:
+        counts = issues['kind'].value_counts()
+        parts = [f"{counts[k]} {k}" for k in fc.KINDS if k in counts]
+        console.print(f"[dim]{issues['symbol'].nunique()} of {len(members)} stocks have findings: "
+                      f"{', '.join(parts)}. --detail lists them; see "
+                      f"project/design/fundamentals-quality.md.[/dim]")
+
+
 # ─── Gateway command group ──────────────────────────────────
 @cli.group()
 def gateway():

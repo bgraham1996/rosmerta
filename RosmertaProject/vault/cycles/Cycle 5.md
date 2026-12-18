@@ -46,7 +46,7 @@ ReviewCount: "0"
 - [x] [[Price gap repair]] 🟡 — done early (2026-12-17): gap detector over stored bars, `check gaps --list`, `--repair` through the IB path.
 
 ## Data quality (added 2026-12-18):
-- [ ] [[Fundamentals Gap Detection]] 🟡: `check fundamentals` report, then fix the fetcher's 52/53-week quarter labels and the year-to-date cash flow it discards, then reload prod. Design: `project/design/fundamentals-quality.md`.
+- [ ] [[Fundamentals Gap Detection]] 🟡: `check fundamentals` report, then fix the fetcher's 52/53-week quarter labels and the year-to-date cash flow it discards, then reload prod. Design: `project/design/fundamentals-quality.md`. *2026-12-18: phase 1 (the report) done early; phases 2 (fetcher fixes) and 3 (reload, needs D4) left.*
 
 ## Tech debt (added 2026-12-18):
 - [x] [[CI and Fetcher Test Coverage]] 🟡: first step only, a GitHub Actions `uv run pytest` workflow. Done early (2026-12-18): `.github/workflows/tests.yml`, first run green (run 50304062081, 1m13s).

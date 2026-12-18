@@ -1,12 +1,12 @@
 ---
 FileType: 🚥 Dev Item
 Type: Enhancement
-Status: Planned
+Status: In Progress
 Priority: 🟡
 Bucket: data-quality
 Cycle: "5"
 DependsOn: 
-StartDate: 
+StartDate: 2026-12-18
 EndDate: 
 tags: 
 ---
@@ -22,7 +22,7 @@ tags:
 Milestone **M4** + the carried-over EDGAR threads. The fundamentals data has *lots of gaps* (noted 2026-03-19). Build a diagnostic that flags missing quarters per stock (e.g. "AMGN missing Q2/Q3 2022"), improve the XBRL tag mapping so fewer concepts fall through, and handle the **Q4-only-in-annual** reporting case (many filers report Q4 only inside the 10-K, so Q4 = annual − (Q1+Q2+Q3)). Add an IB fallback path for gaps EDGAR can't fill.
 
 # Development Plan
-- [ ] `check fundamentals [--list <watchlist>]` — report expected vs present `(period_end, period_type)` per stock; a gap-analysis SQL under `db/scripts/`.
+- [x] `check fundamentals [--list <watchlist>]` — report expected vs present `(period_end, period_type)` per stock; a gap-analysis SQL under `db/scripts/`. *Phase 1 done 2026-12-18: `price_retrival/fundamentals_check.py` + `rosmerta check fundamentals` (18 tests; Python, not SQL, following `check gaps`). Prod baseline since 2021: 45 missing quarters (44 are underived Q4s at 52/53-week filers), 1,429 empty field groups (cash flow filled in 32% of quarters), 18 label clashes (61 all-time), 6 stale, 12 no data. Details in the design doc's Findings.*
 - [ ] Extend `XBRL_TAG_MAP` in `edgar_api.py` for concepts currently missed; log unmapped tags encountered.
 - [ ] Derive Q4 from annual − sum(Q1..Q3) when only the annual figure is filed.
 - [ ] IB fallback for still-missing quarters (`--source ib`), mirroring the dividends fallback pattern.

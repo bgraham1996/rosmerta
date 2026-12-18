@@ -1,6 +1,7 @@
 # Fundamentals gap detection and quarterly repair — design
 
-Status: **proposed 2026-12-18** (draft, needs bg's calls on D4 and D6). Board item:
+Status: **in progress**. Proposed 2026-12-18; phase 1 (the report) built 2026-12-18, baseline
+under *Findings*. Phase 3 still needs bg's calls on D4 and D6. Board item:
 `RosmertaProject/vault/Dev-Items/Fundamentals Gap Detection.md` (Cycle 5). Builds on
 `price-models.md` (`ttm_table`, the D7 filing lag) and follows `check gaps`
 (`price_retrival/gaps.py`) for the report's shape. Related, not overlapping:
@@ -232,6 +233,40 @@ Remove the step from the item rather than leaving it open.
    - Update `CLAUDE.md`: the "labels drift" note and the `ttm_table` cash-flow wording.
 
 Phases 1 and 2 are code-only and safe. Phase 3 touches prod data and waits for D4.
+
+## Findings
+
+### Phase 1 baseline: `check fundamentals` on prod (2026-12-18, before any fetcher fix)
+
+**Built:** `price_retrival/fundamentals_check.py` (`load_members`, `load_rows`, then pure
+`find_issues` / `summarise` / `field_coverage` / `expected_gaps`), `rosmerta check
+fundamentals`, and `tests/test_fundamentals_check.py` (18 tests). Two departures from D5:
+- **Missing quarters:** a step between stored quarter ends is rounded to whole quarters
+  (≥ 137 days means one or more are missing), not "91 ± 20 days". The first run showed PEP
+  and COST, whose fiscal years run 12/12/12/16 weeks, have real 112–119-day quarters, and
+  ±20 flagged 11 of them falsely.
+- **`--summary` is the default.** Missing cash flow alone produces ~1,400 findings, so the
+  default view is one line per stock. Add `--detail`, `--kind` or `--symbol` for the rows.
+
+`core` + `holdings` = 97 stocks, periods ending since 2021:
+
+| Kind | Findings | Notes |
+|---|---|---|
+| `missing_quarter` | 45 | 44 sit on an FY row (Q4 never derived), all among the 21 52/53-week filers: the D3 bug. The other is DOW 2026-06-30, with no row near it. |
+| `missing_fields` | 1,429 | Nearly all `cash_flow` (Q2–Q4). |
+| `label_clash` | 18 | 61 with `--since 0`, matching the hand count above. |
+| `stale` | 6 | DUK, PLD, SO (262 days), CEG (171), A (140), DE (138). |
+| `no_data` | 12 | The foreign filers listed above. |
+
+Field groups filled in stored quarters (1,906 quarters): revenue 98%, net income 100%,
+**cash flow 32%**, shares 98%, EPS 98%. 95 of the 97 stocks have at least one finding.
+
+Outliers worth a phase-2 look:
+- **V:** shares and EPS empty in every quarter. That's the share-class question from D5.
+- **MS:** revenue empty in every quarter. Banks tag net revenue differently
+  (probably `RevenuesNetOfInterestExpense`). That belongs to `XBRL_TAG_MAP`, so it may sit
+  under `Better financials coverage and processing` rather than here.
+- **OKLO:** no revenue (pre-revenue) and patchy shares/EPS. That's real, not a fetch bug.
 
 ## Open questions
 
