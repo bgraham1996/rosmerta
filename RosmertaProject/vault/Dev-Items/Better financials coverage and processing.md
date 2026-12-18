@@ -1,15 +1,20 @@
 ---
 FileType: 🚥 Dev Item
 Type: Enhancement
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: data-quality
 Cycle: "6"
 DependsOn: 
 StartDate: 2026-12-18
-EndDate: 
+EndDate: 2026-12-18
 tags: 
 ---
+> [!info] 2026-12-18: **Done.** bg asked for D8 too.
+> - `price_models/fundamental_metrics.py` computes at read time: TTM margins, ROE and ROA on average balances, net debt and net debt ÷ operating income, OCF ÷ net income, and YoY revenue and operating-income growth.
+> - `rosmerta metrics` shows them, point in time.
+> - 7 tests; suite 596.
+> - Not part of the score.
 > [!info] 2026-12-18: **phases 1–3 done and prod reloaded** (bg: D4 b, D6 a, D9 back up and reload). Fetcher fixes in cf07ae9. Effects of the reload:
 > - `total_liabilities` = assets: 847 rows → 0;
 > - gross profit filled: 28% → 67%;
@@ -33,7 +38,7 @@ Broaden and clean the fundamentals pipeline beyond the current EDGAR pull: captu
 # Development Plan
 - [x] Audit captured vs desired line-items across income statement / balance sheet / cash flow. *(design doc, What exists now)*
 - [x] Extend `XBRL_TAG_MAP` in `edgar_api.py`; log unmapped concepts to find gaps. *(D3 revenue, D2/D4/D5 via `COMPONENT_TAGS`; unmapped concepts via `check edgar-tags`, D7)*
-- [ ] Compute derived metrics into `fundamentals` (or a view): margins, YoY/QoQ growth, key ratios. *(D8: read time in `price_models`; not built, the optional last step)*
+- [x] Compute derived metrics into `fundamentals` (or a view): margins, YoY/QoQ growth, key ratios. *(D8: read time in `price_models/fundamental_metrics.py` + `rosmerta metrics`; not stored)*
 - [x] Fix wrong stored fields: liabilities, broker revenue, debt definition, gross profit (D2–D5); back up and reload prod (D9).
 - [x] Report filers whose companyfacts lag their filings (`check fundamentals --filings`, D6 a); parser follow-up: [[EDGAR filing fallback for lagging filers]] (Cycle 7).
 - [x] Normalise units and handle restated periods so downstream analysis is consistent. *(checked: latest filing already wins and units are per tag; no change needed)*

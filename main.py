@@ -650,6 +650,85 @@ def _parse_weights(spec):
     return out
 
 
+@cli.command('metrics')
+@click.option('--lists', 'lists', default='core,holdings', show_default=True,
+              help='Comma-separated watchlists')
+@click.option('--symbol', 'symbols', multiple=True,
+              help='Only these symbols (repeatable, case-insensitive)')
+@click.option('--sort', 'sort_by', default='operating_margin', show_default=True,
+              type=click.Choice(['symbol', 'gross_margin', 'operating_margin', 'net_margin',
+                                 'fcf_margin', 'roe', 'roa', 'net_debt_to_op_income',
+                                 'ocf_to_net_income', 'revenue_growth', 'op_income_growth']),
+              help='Column to sort by (best first)')
+@click.option('--as-of', default=None, help='As of YYYY-MM-DD (default: latest close)')
+def metrics(lists, symbols, sort_by, as_of):
+    """Derived fundamental metrics per stock, point in time (read-only).
+
+    TTM margins (gross / operating / net / FCF), ROE and ROA on average
+    balances, net debt and net debt / operating income (operating income stands
+    in for EBITDA), OCF / net income, and YoY revenue and operating-income
+    growth. Computed at read time from stored EDGAR rows; nothing is written.
+    Design: project/design/financials-coverage.md (D8).
+
+    \b
+    Example: rosmerta metrics --sort roe
+    Example: rosmerta metrics --symbol KO --symbol PEP
+    """
+    import math
+    import psycopg2
+    from price_models import fundamental_metrics as fm
+    from price_models import valuation_score as vs
+
+    names = [s.strip() for s in lists.split(',') if s.strip()]
+    conn = psycopg2.connect(**get_db_config())
+    try:
+        conn.set_session(readonly=True)
+        with console.status(f"Loading {', '.join(names)}…"):
+            data = vs.load_universe(conn, names)
+    finally:
+        conn.close()
+    if data.prices.empty:
+        console.print(f"[yellow]No prices for {', '.join(names)}.[/yellow]")
+        return
+    snap = fm.metrics_snapshot(data, as_of=as_of)
+    if symbols:
+        wanted = {s.upper() for s in symbols}
+        snap = snap[snap['symbol'].str.upper().isin(wanted)]
+    if sort_by == 'symbol':
+        snap = snap.sort_values('symbol')
+    else:
+        snap = snap.sort_values(sort_by, ascending=sort_by in fm.LOWER_IS_BETTER,
+                                na_position='last')
+
+    def pct(v):
+        return "—" if v is None or (isinstance(v, float) and math.isnan(v)) else f"{v:.1%}"
+
+    def num(v, fmt):
+        return "—" if v is None or (isinstance(v, float) and math.isnan(v)) else format(v, fmt)
+
+    t = Table(title=f"Fundamental metrics — {', '.join(names)} — as of "
+                    f"{snap['as_of'].iat[0]:%Y-%m-%d}" if not snap.empty else "Fundamental metrics")
+    for col, j in (("Symbol", "left"), ("Period", "left"), ("Gross", "right"), ("Op", "right"),
+                   ("Net", "right"), ("FCF", "right"), ("ROE", "right"), ("ROA", "right"),
+                   ("Net debt", "right"), ("ND/OpInc", "right"), ("OCF/NI", "right"),
+                   ("Rev g", "right"), ("OpInc g", "right")):
+        t.add_column(col, justify=j, style="cyan bold" if col == "Symbol" else None)
+    for _, r in snap.iterrows():
+        period = "—" if r['period_end'] is None or (isinstance(r['period_end'], float)) \
+            or str(r['period_end']) == 'NaT' else f"{r['period_end']:%Y-%m-%d}"
+        nd = r['net_debt']
+        t.add_row(r['symbol'], period, pct(r['gross_margin']), pct(r['operating_margin']),
+                  pct(r['net_margin']), pct(r['fcf_margin']), pct(r['roe']), pct(r['roa']),
+                  num(nd / 1e9 if nd == nd else nd, ',.1f') + ("bn" if nd == nd else ""),
+                  num(r['net_debt_to_op_income'], '.1f'), num(r['ocf_to_net_income'], '.2f'),
+                  pct(r['revenue_growth']), pct(r['op_income_growth']))
+    console.print(t)
+    console.print("[dim]TTM figures from stored EDGAR rows, counted from their filing lag. "
+                  "ND/OpInc uses operating income (no D&A stored), so it reads higher than "
+                  "net debt / EBITDA. Banks and brokers have no gross or operating line, and "
+                  "their OCF moves with client funds, so OCF/NI means little for them.[/dim]")
+
+
 @cli.command('score')
 @click.option('--lists', 'lists', default='core,holdings', show_default=True,
               help='Comma-separated watchlists ranked together')

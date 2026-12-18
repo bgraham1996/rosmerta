@@ -156,6 +156,9 @@ Conventions). Command groups:
 - `score [--lists core,holdings] [--top 25] [--weights value=1,momentum=1,growth=1] [--as-of]
   [--backtest]` — the composite valuation score (`price_models/valuation_score.py`): rank, points
   per pillar, entry context; `--backtest` adds the month-end rank backtest per pillar. Read-only.
+- `metrics [--lists core,holdings] [--symbol S] [--sort operating_margin] [--as-of]` — derived
+  fundamental metrics per stock, point in time (`price_models/fundamental_metrics.py`).
+  Read-only.
 - `dashboard` — launch Dash.
 
 `main.py` imports fetcher modules lazily *inside* each command so the CLI starts fast and a
@@ -415,6 +418,21 @@ first; no tag → `untagged`). Periods `1d / 1w / 1m / 3m / ytd / 1y` use `windo
   (`etfs=True`, labelled by sector, plus SPY as `market`).
 
 Tested in `tests/test_sector_moves.py`.
+
+#### `price_models/fundamental_metrics.py` — derived fundamental metrics (read-only)
+
+Design: `project/design/financials-coverage.md` D8. Read time, never stored.
+- `metrics_table(fundamentals)` works over `ttm_table(…, FLOW_FIELDS, STOCK_FIELDS)` (the extra
+  fields include gross profit, operating income, OCF and total assets). It gives:
+  - TTM gross / operating / net / FCF margin (NaN unless revenue > 0);
+  - ROE and ROA on the average of the period-end and year-earlier balance;
+  - `net_debt` (total borrowings − cash) and `net_debt_to_op_income` (operating income stands
+    in for EBITDA);
+  - `ocf_to_net_income`;
+  - YoY `revenue_growth` and `op_income_growth` (change ÷ |prior|).
+- `metrics_snapshot(data, as_of)` is point in time with `<metric>_rank` percentiles. The
+  `rosmerta metrics` CLI shows it.
+- Not part of the valuation score. Tested in `tests/test_fundamental_metrics.py`.
 
 ### `data_models/portfolio.py` — portfolio analytics (read-only)
 

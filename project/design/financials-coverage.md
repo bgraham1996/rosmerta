@@ -1,8 +1,8 @@
 # Better financials coverage and processing — design
 
-Status: **phases 1–3 built and prod reloaded 2026-12-18** (bg: D4 b, D6 a with a Cycle 7
-follow-up, D9 back up and reload). D8 (derived metrics) is not built: it's the optional last
-step. Results are under *Findings*. Board item:
+Status: **done 2026-12-18.** All four phases were built and prod reloaded (bg: D4 b, D6 a
+with a Cycle 7 follow-up, D9 back up and reload, then "build D8"). Results are under
+*Findings*. Board item:
 `RosmertaProject/vault/Dev-Items/Better financials coverage and processing.md` (Cycle 6, main
 item). It picks up where `fundamentals-quality.md` stopped: that work fixed quarter labels and
 year-to-date cash flow and reloaded prod, and its *Findings* left four leads (MS revenue, the
@@ -284,13 +284,36 @@ backup first and takes one transaction per stock. A `pg_dump` of the table goes 
   - Follow-up: `Dev-Items/EDGAR filing fallback for lagging filers.md` in **Cycle 7** (bg).
 - Tests: `tests/test_financials_visibility.py` (5). Suite 589.
 
+### Phase 4: derived metrics at read time (D8, 2026-12-18)
+
+- **`price_models/fundamental_metrics.py`:**
+  - `metrics_table(fundamentals)` gives per stock and period end: TTM gross, operating, net and
+    FCF margin; ROE and ROA on average balances (period end and a year earlier); net debt and
+    net debt ÷ TTM operating income; OCF ÷ net income; YoY revenue and operating-income growth.
+  - `metrics_snapshot(data, as_of)` is point in time (`known_from`, max age 450 days), with
+    `<metric>_rank` percentiles (lower is better for the debt pair).
+  - It needed `ttm_table(…, flow_fields, stock_fields)` to accept extra fields (the defaults are
+    unchanged), and `FUNDAMENTAL_COLUMNS` gained `gross_profit`, `operating_income` and
+    `total_assets`.
+- **`rosmerta metrics [--lists] [--symbol] [--sort] [--as-of]`** is the read-only table.
+- **Not in the score:** joining it is a `valuation-model.md` decision.
+- **Interest cover** waits for `InterestExpense` to be mapped.
+- **On prod** (as of 2026-12-18):
+  - KO: operating margin 30.0%, ROE 42.6%, net debt 28.1 bn = 1.8× operating income.
+  - NVDA: operating margin 66.1%, revenue +93%.
+  - DUK: net debt / operating income 9.8. Utilities are leveraged, and this ratio uses
+    operating income, not EBITDA.
+  - For brokers (IBKR, MS), OCF / net income is meaningless because client funds move OCF;
+    the CLI footer says so.
+- Tests: `tests/test_fundamental_metrics.py` (7). Suite 596.
+
 ## Open questions
 
 - **D4:** ~~debt definition~~: answered (b), total borrowings. Done.
 - **D6:** ~~stale filers~~: answered (a), report only. The parser is the Cycle 7 item.
 - **D9:** ~~reload~~: answered, back up and reload. Done 2026-12-18.
-- **D8:** derived metrics at read time aren't built. Build them in Cycle 6 if there's time,
-  or drop them.
+- **D8:** ~~build or drop~~: bg said build. Done (phase 4). Whether any metric joins the score
+  is still open (`valuation-model.md`).
 
 ## Links
 

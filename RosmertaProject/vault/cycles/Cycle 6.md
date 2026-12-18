@@ -20,7 +20,7 @@ ReviewCount: "0"
 4. **Carry-over:** [[Scheduled data refresh]] closes after a few clean 22:35 runs with the Gateway left up (moved here on 2026-12-18).
 5. **Added 2026-12-18, before the start** (bg): [[Exchange rate data acquisition]] (GBPUSD, EURUSD, EURGBP, daily and hourly, in `stocks`/`price_bars`) and a [[Sector movement dashboard view]] (sector moves and contributions from the existing tags, plus SPDR sector ETFs). Nothing is replaced, because the cycle hasn't started (the same call as Cycle 5's additions). It is now a full cycle for a holiday fortnight, so the cut order below matters.
 
-> [!summary] **Status 2026-12-18, before the start:** five items done early: [[Centralised Logging]], the three hygiene chores ([[Prune pyproject Dependencies]], [[Add env.example]], [[Install process]]) and the [[Sector movement dashboard view]] (sector ETFs in `benchmarks` with full history, `price_models/sector_moves.py`, and the Sector Moves page, pushed as c3f6d95). [[Better financials coverage and processing]] is mostly done too: fixes, reload and reports, with only the optional derived metrics left. The filing parser follow-up went to [[Cycle 7]]. Next in the suggested order: exchange rates, then the Health command.
+> [!summary] **Status 2026-12-18, before the start:** five items done early: [[Centralised Logging]], the three hygiene chores ([[Prune pyproject Dependencies]], [[Add env.example]], [[Install process]]) and the [[Sector movement dashboard view]] (sector ETFs in `benchmarks` with full history, `price_models/sector_moves.py`, and the Sector Moves page, pushed as c3f6d95). [[Better financials coverage and processing]] is done too: fixes, prod reload, reports and read-time metrics. The filing parser follow-up went to [[Cycle 7]]. Next in the suggested order: exchange rates, then the Health command.
 
 # Cycle Metadata
 
@@ -48,7 +48,7 @@ ReviewCount: "0"
 > - **Scheduled data refresh:** leave the Gateway up overnight a few times so the 22:35 runs can come back clean.
 
 ## Data quality:
-- [ ] [[Better financials coverage and processing]] 🟡: design doc first (`project/design/financials-coverage.md`). Leads from the 2026-12-18 reload (`project/design/fundamentals-quality.md`, *Findings*):
+- [x] [[Better financials coverage and processing]] 🟡: design doc first (`project/design/financials-coverage.md`). Leads from the 2026-12-18 reload (`project/design/fundamentals-quality.md`, *Findings*):
   - MS has no revenue (banks tag net revenue differently).
   - DUK, PLD and SO end at 2026-03-31 even after a fresh fetch.
   - Unmapped-tag logging, so coverage gaps are visible.
