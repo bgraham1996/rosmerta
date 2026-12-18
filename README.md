@@ -182,6 +182,9 @@ uv run main.py dashboard --debug
 ### Data Quality
 - `check gaps [--list] [--summary] [--repair [--apply]]` - Find holes in stored price bars; `--repair`
   shows the refetch plan, `--repair --apply` refetches them from IB
+- `check fundamentals [--list] [--since 2021] [--detail] [--kind K] [--symbol S]` - Read-only report
+  of holes in stored EDGAR fundamentals: missing quarters, empty field groups (e.g. cash flow),
+  label clashes, stale latest periods and stocks with no data, plus field fill rates
 
 ### Analysis
 - `score [--lists] [--top] [--weights] [--as-of] [--backtest]` - Rank stocks by the composite

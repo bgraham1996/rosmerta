@@ -4,12 +4,14 @@ Type: Feature
 Status: In Progress
 Priority: 🔴
 Bucket: ingestion
-Cycle: "4"
+Cycle: "6"
 DependsOn: Headless IB
 StartDate:
 EndDate:
 tags:
 ---
+> [!info] **2026-12-18: moved to Cycle 6** (bg), skipping [[Cycle 5]]. Still In Progress: it closes after a few clean 22:35 runs with the Gateway left up.
+
 > [!info] **2026-12-18 board sync:**
 > - **The `pmset` wake is set:** `pmset -g sched` shows `wakepoweron at 10:30PM weekdays only`, so "To finish" step 1 is done.
 > - The refresh launch agent (`com.rosmerta.refresh.plist`) is still loaded and has run every weekday since. Results from `refresh.jsonl`: 2026-12-15 ✓ prices and trades. 2026-12-16 and 12-17: **the Gateway was down, so prices were skipped**, but trades worked on 12-16 and the Flex download failed on 12-17.

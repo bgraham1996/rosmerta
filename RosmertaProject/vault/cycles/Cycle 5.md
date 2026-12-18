@@ -23,7 +23,7 @@ ReviewCount: "0"
 - **Version:** [[V1004]] (1.0.0.4)
 - **Window:** 2026-12-23 → 2027-01-05 (two weeks, straight on from [[Cycle 4]], over the holidays). Expect less time than a normal cycle; the cut order is below.
 - **Predecessor:** [[Cycle 4]] (V1.0.0.3, ends 2026-12-22).
-- **Carry-over from Cycle 4** (decided at its close): [[Scheduled data refresh]] if it hasn't had its clean nightly runs yet. ([[Trades and Portfolio Analytics]] phase 3 finished 2026-12-18; [[Headless IB]] is done.)
+- **Carry-over from Cycle 4:** none. [[Scheduled data refresh]] went to Cycle 6 instead (bg, 2026-12-18); [[Trades and Portfolio Analytics]] phase 3 finished 2026-12-18; [[Headless IB]] is done.
 - **Rule from the Cycle 3 retro:** anything added mid-cycle replaces a named item, which moves back to the backlog.
 
 # Dev Items in Cycle
@@ -46,7 +46,7 @@ ReviewCount: "0"
 - [x] [[Price gap repair]] 🟡 — done early (2026-12-17): gap detector over stored bars, `check gaps --list`, `--repair` through the IB path.
 
 ## Data quality (added 2026-12-18):
-- [ ] [[Fundamentals Gap Detection]] 🟡: `check fundamentals` report, then fix the fetcher's 52/53-week quarter labels and the year-to-date cash flow it discards, then reload prod. Design: `project/design/fundamentals-quality.md`.
+- [ ] [[Fundamentals Gap Detection]] 🟡: `check fundamentals` report, then fix the fetcher's 52/53-week quarter labels and the year-to-date cash flow it discards, then reload prod. Design: `project/design/fundamentals-quality.md`. *2026-12-18: phase 1 (the report) done early; phases 2 (fetcher fixes) and 3 (reload, needs D4) left.*
 
 ## Tech debt (added 2026-12-18):
 - [x] [[CI and Fetcher Test Coverage]] 🟡: first step only, a GitHub Actions `uv run pytest` workflow. Done early (2026-12-18): `.github/workflows/tests.yml`, first run green (run 50304062081, 1m13s).
