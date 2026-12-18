@@ -1,22 +1,23 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: Planned
+Status: In Progress
 Priority: 🟡
 Bucket: dashboards
 Cycle: "6"
 DependsOn: 
-StartDate: 
+StartDate: 2026-12-18
 EndDate: 
 tags: 
 ---
+> [!todo] 2026-12-18: started early, before the cycle opens. The ten ETFs are added to `benchmarks_watchlist.sql` and **seeded in prod**: `benchmarks` now has 12 members, and the 10 new ones have 0 bars. `market_comparison.SECTOR_ETFS` maps each of the 11 `sector` tags to its ETF. `stock_vs_benchmarks` now shows SPY, XLV and the stock's own sector ETF only, so the Stock tab chart doesn't get 12 lines. 3 new tests; suite 534. **Left:** the history fetch, which needs the Gateway: `uv run main.py bulk price --list benchmarks` (the dry run shows the new ETFs from 2020-01-01, the same start as SPY/XLV). The nightly `refresh run` would also pick them up from 2020 on its own once the Gateway is up.
 > [!info] **2026-12-18: added to [[Cycle 6]] before its start** (bg). Decided the same day: add the SPDR sector ETFs to `benchmarks` for a market-wide view beside our own universe.
 
 # Summary
 A dashboard view that breaks market movements down by sector: which sectors moved, by how much, and how much of the overall move each one explains. The tags already exist. On 2026-12-18, 96 of the 97 `core` + `holdings` stocks had an active `sector` tag across 11 sectors (and an `industry` tag, 42 values). The universe is lopsided, though: healthcare 37, technology 12, materials 10, industrials 10, utilities 6, financials 6, communication services 5, consumer staples 4, consumer discretionary 3, real estate 2, energy 1. So the SPDR sector ETFs give the market-wide picture next to it.
 
 # Development Plan
-- [ ] **Sector ETFs:** add XLK, XLF, XLE, XLI, XLB, XLU, XLP, XLY, XLRE and XLC to the `benchmarks` watchlist beside SPY and XLV (seed in `db/db_scripts/seeds/benchmarks_watchlist.sql`), then `bulk price --list benchmarks`. XLRE starts in 2015 and XLC in 2018, so their history is shorter.
+- [ ] **Sector ETFs:** *(seeded 2026-12-18; history fetch waits for the Gateway)* add XLK, XLF, XLE, XLI, XLB, XLU, XLP, XLY, XLRE and XLC to the `benchmarks` watchlist beside SPY and XLV (seed in `db/db_scripts/seeds/benchmarks_watchlist.sql`), then `bulk price --list benchmarks`. XLRE starts in 2015 and XLC in 2018, so their history is shorter.
 - [ ] **Model (pure, tested):** a `price_models/sector_moves.py` (or functions in `market_comparison`). It reuses `load_comparison_data` and `average_returns` (equal / median / cap weighting) grouped by the `sector` tag.
   - Sector returns over 1d / 1w / 1m / 3m / YTD / 1y.
   - **Contribution** to the universe's move: sector weight × sector return, summing to the universe return.
