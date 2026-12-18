@@ -1,15 +1,17 @@
 ---
 FileType: 🚥 Dev Item
 Type: Tech-Debt
-Status: Backlog
+Status: Planned
 Priority: 🟢
 Bucket: tech-debt
-Cycle:
+Cycle: "6"
 DependsOn: 
 StartDate: 
 EndDate: 
 tags: 
 ---
+> [!info] **2026-12-18: scheduled into [[Cycle 6]]** (bg).
+
 
 # Summary (Tech Debt)
 The README advertises a `rosmerta ...` entry point (via `pip install -e .`), but `pyproject.toml` has **no `[project.scripts]`**, so in practice everything runs as `uv run main.py <command>`. Either wire up the console script or fix the docs so the install story is honest.

@@ -1,15 +1,17 @@
 ---
 FileType: 🚥 Dev Item
 Type: Tech-Debt
-Status: Backlog
+Status: Planned
 Priority: 🟡
 Bucket: tech-debt
-Cycle:
+Cycle: "6"
 DependsOn: 
 StartDate: 
 EndDate: 
 tags: 
 ---
+> [!info] **2026-12-18: scheduled into [[Cycle 6]]** (bg).
+
 # Summary
 `pyproject.toml` declares several dependencies that are **standard library** on Python 3.13 and pull dead — sometimes install-breaking — PyPI backports: `argparse`, `dataclasses` (the `dataclasses` backport is for <3.7 and misbehaves on modern Python), and `pathlib` (the PyPI `pathlib` backport is known to break builds). `dotenv>=0.9.9` is also suspect — the package that provides `import dotenv` / `load_dotenv` is **`python-dotenv`**, not `dotenv`. Plus some heavy deps look unused (`marimo`, `seaborn`, `dash-ag-grid`?), and the metadata is placeholder (`description = "Add your description here"`, `version = "0.1.0"` vs metadata.json's 1.0.0.0).
 
