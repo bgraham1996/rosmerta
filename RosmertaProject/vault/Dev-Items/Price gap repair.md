@@ -10,6 +10,14 @@ StartDate: 2026-12-17
 EndDate: 2026-12-17
 tags:
 ---
+> [!info] **2026-12-18: the 5 gaps left are missing at IB too, so don't chase them.** bg ran `check gaps --repair --apply` after the catch-up refresh. It filled **BIIB 2020-11-06** (7 bars). `check gaps --detail` now shows 5 windows, 26 bars, in 4 of 99 stocks:
+> - BIIB 2023-06-09 (missing, 7 bars)
+> - GSK 2022-07-22 (missing, 7 bars)
+> - TTE 2025-12-08 (missing, 7 bars)
+> - CEG 2022-01-24 → 01-25 (partial, 3 bars) and 2022-01-28 (partial, 2 bars), just after its spin-off
+>
+> A direct `fetch price <T> -s <day> -e <day+1> --no-db` against IB returned **0 bars** for BIIB, GSK and TTE, so IB has no data for those days and re-running the repair won't fill them. CEG wasn't probed, but its partial days at that point are very likely the same. They will keep appearing in `check gaps`. That's too little to affect the models, and an ignore list isn't built (only if bg asks).
+
 > [!success] **2026-12-17: Done** (branch `worktree-price-gap-repair`). `price_retrival/gaps.py` + `rosmerta check gaps [--repair [--apply]]`; 12 tests.
 > - **Sessions from the data, not a calendar:** a NY day is a session when ≥ 50% of the usual number of stored equities have bars; expected bars = that day's most common count (holidays and 4-bar half-days come out right; no new dependency). Blind spot: a day missing for every stock.
 > - **Prod, 2026-12-17** (core + holdings + benchmarks, 99 stocks, 1748 sessions since 2020-01-02): 7 gap windows in 5 stocks. TMO had 56 missing sessions (2026-07-20 → 2026-10-06; 392 bars). Smaller ones: BIIB 2020-11-06 and 2023-06-09, GSK 2022-07-22, TTE 2025-12-08, and CEG partial days in late Jan 2022 (just after its spin-off).
