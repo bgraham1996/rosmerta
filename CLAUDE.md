@@ -47,8 +47,11 @@ uv run main.py dashboard         # launch the Dash app (default 127.0.0.1:8050)
 uv run main.py dashboard --debug # auto-reload + dev tools
 ```
 
-The README documents an `rosmerta ...` entry point via `pip install -e .`, but there is no
-`[project.scripts]` in `pyproject.toml` — in practice invoke `uv run main.py <command>`.
+`pyproject.toml` declares `[project.scripts] rosmerta = "main:cli"` (since 2026-12-18), so
+`uv run rosmerta <command>` works too. The build is hatchling with `dev-mode-dirs = ["."]`: the
+flat-layout repo root goes on `sys.path` in an editable install, and nothing is built for
+distribution. `--version` reads the `pyproject` version through package metadata, so a `.venv`
+from before the change needs one `uv sync`. Configuration template: `.env.example`.
 
 ### Configuration (`.env`, read by `db_config.py` and `main.py`)
 

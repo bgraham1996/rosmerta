@@ -1,30 +1,24 @@
 [project]
 name = "rosmerta"
-version = "0.1.0"
-description = "Add your description here"
+version = "1.0.0.4"
+description = "Stock analysis and portfolio CLI: Interactive Brokers and SEC EDGAR data into PostgreSQL, with a Dash dashboard"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
-    "argparse>=1.4.0",
     "click>=8.3.1",
     "dash>=4.1.0",
     "dash-ag-grid>=35.2.0",
-    "dataclasses>=0.8",
-    "dotenv>=0.9.9",
-    "flask-caching>=2.4.0",
     "ib-insync>=0.9.86",
-    "marimo>=0.23.2",
     "matplotlib>=3.10.8",
     "nest-asyncio>=1.6.0",
     "numpy>=2.4.2",
     "pandas>=3.0.1",
-    "pathlib>=1.0.1",
+    "plotly>=6.0.0",
     "psycopg2>=2.9.11",
+    "python-dotenv>=1.0.0",
     "requests>=2.32.5",
     "rich>=14.3.3",
     "scipy>=1.17.1",
-    "seaborn>=0.13.2",
-    "statsmodels>=0.14.6",
 ]
 
 [dependency-groups]
@@ -39,3 +33,18 @@ dev = [
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra"
+
+[project.scripts]
+rosmerta = "main:cli"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# Flat layout: the modules and packages sit at the repo root, so the editable
+# install just puts the root on sys.path (no wheel is built for distribution).
+[tool.hatch.build]
+dev-mode-dirs = ["."]
+
+[tool.hatch.build.targets.wheel]
+bypass-selection = true

@@ -38,20 +38,18 @@ Rosmerta is a [uv](https://docs.astral.sh/uv/) project (Python 3.13, pinned via
    ```
 
 3. **Environment setup**
-   Create a `.env` file (read by `db_config.py` and `main.py`):
+   Copy the template and fill in your values. `.env` is gitignored, and the template
+   (`.env.example`) lists every variable with a comment:
    ```bash
-   email=your-email@domain.com   # Required: SEC EDGAR User-Agent contact
-
-   DB_HOST=localhost             # PostgreSQL connection (the default)
-   DB_PORT=5432
-   DB_NAME=stocks
-   DB_USER=your-db-user
-   DB_PASS=your-db-password
+   cp .env.example .env
    ```
+   The required ones are `email` (the SEC EDGAR User-Agent contact) and the `DB_*`
+   PostgreSQL settings. `IB_FLEX_TOKEN` / `IB_FLEX_TRADES_QUERY_ID` are needed for
+   `fetch trades` and `refresh run`.
 
-> **Note:** there is no `[project.scripts]` entry point, so the CLI is invoked
-> as `uv run main.py <command>` (not a bare `rosmerta` command). The examples
-> below use that form.
+> **Running the CLI:** `uv sync` installs a `rosmerta` console script into `.venv`, so
+> `uv run rosmerta <command>` and `uv run main.py <command>` are the same thing. The
+> examples below use `uv run main.py`.
 
 ## Prerequisites
 

@@ -27,7 +27,7 @@ BAR_SIZES = ('1 min', '5 mins', '15 mins', '30 mins', '1 hour')
 
 
 @click.group()
-@click.version_option(version='0.1.0', prog_name='rosmerta')
+@click.version_option(package_name='rosmerta', prog_name='rosmerta')
 def cli():
     """Rosmerta — stock analysis and position management."""
     pass
