@@ -14,6 +14,8 @@ Rosmerta is a comprehensive command-line tool for financial data analysis, combi
   dividends, opening lots for shares transferred in, and reconciliation against live IB positions
 - **Market vs Asset**: SPY/XLV and peer-group benchmarks, relative performance, valuation
   multiples, a fair-value band and statistical price ranges
+- **Sector Moves**: sector returns over 1 day to 1 year, each sector's contribution to the
+  universe move, breadth, our sectors vs the SPDR sector ETFs, and a members drill-down
 - **Unattended refresh**: headless IB Gateway (IBC) and a scheduled nightly data refresh
 - **Bulk Operations**: Process entire watchlists efficiently
 - **Analysis Layer**: `Asset` / `Market` models with stats, growth, volume-by-price, and indicators
