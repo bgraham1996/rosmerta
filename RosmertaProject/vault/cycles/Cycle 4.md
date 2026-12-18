@@ -32,6 +32,13 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 
 > [!info] Suggested order: reorg (an hour; clears the syntax error) → Headless IB → scheduler, then portfolio analytics while the scheduler beds in → incremental fetch → schema. If time runs short, the schema reconcile moves out first, then incremental fetch.
 
+> [!summary] **Status 2026-12-18** (day 10 of 14)
+> - [[Headless IB]] **Done** 2026-12-17, without the launch agent: bg starts the Gateway by hand, and IBC's restarts keep it up.
+> - [[Scheduled data refresh]]: the agent runs nightly and the `pmset` wake is set. It isn't marked Done yet because the Gateway was down on 12-16 and 12-17, so those nights' prices were skipped.
+> - [[Trades and Portfolio Analytics]]: phases 1, 2 and 4 are built. Phase 3 is still waiting on the Flex query changes.
+> - **Pulled forward from [[Cycle 5]] on 2026-12-17:** [[Basic Valuation Model]] (score, CLI, Score tab), [[Price gap repair]] and the three small fixes are all Done.
+> - `main` is pushed to GitHub at `50898ce`. 449 tests pass.
+
 > [!summary] **Status 2026-12-14** (day 6 of 14)
 > - **Unattended refresh: working.**
 >   - IBC runs the Gateway (live login, read-only API). The Sunday cold restart worked on 2026-12-13.
@@ -44,14 +51,14 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 > - All of it is merged to `main` locally (30 commits ahead of `origin/main`; GitHub SSH failing, so not pushed). 387 tests pass.
 
 > [!warning] Needs bg
-> - **`sudo pmset repeat wake MTWRF 22:30:00`.** Not set yet; without it the 22:35 refresh only runs if the Mac is awake.
+> - ~~**`sudo pmset repeat wake MTWRF 22:30:00`.**~~ Set (`wakepoweron` weekdays 22:30, seen 2026-12-18).
 > - **IB portal, Flex query 1571459:** widen the period, add `ibCommission`, add Cash Transactions (portfolio D3/D4/D6). Reconcile shows SMR +15, ABT 4 and ADSK 14 held from before the history starts.
 > - **Browser check** of the Portfolio view (`uv run main.py dashboard`). Market vs Asset reviewed 2026-12-15.
-> - **Reviews to mark Done:** Scheduled data refresh after a few clean nightly runs; Headless IB after the launch agent takes over at the next login.
+> - **Reviews to mark Done:** Scheduled data refresh after a few clean nightly runs; ~~Headless IB~~ (Done 2026-12-17; the launch agent was dropped).
 > - ~~Headless IB credentials + 2FA decision~~ (done 2026-12-11: live login, weekly tap Sunday 13:00). ~~Portfolio design decisions~~ (recommended defaults applied 2026-12-14; D3/D4/D6 completion waits on the Flex changes).
 
 ## Unattended refresh:
-- [ ] [[Headless IB]] 🔴: IBC auto-login and restart for the Gateway; prerequisite for the scheduler.
+- [x] [[Headless IB]] 🔴: IBC auto-login and restart for the Gateway; prerequisite for the scheduler.
 - [ ] [[Scheduled data refresh]] 🔴: launchd jobs for prices/trades (then fundamentals/futures), plus a last-bar-age check. Depends on [[Headless IB]].
 - [x] [[Incremental Fetch and Dedup]] 🟡: carried from [[Cycle 3]]. CLI `fetch`/`bulk price` paths, fundamentals skip, write + read `fetch_log` (the staleness check can use it), `set()` ticker dedupe. **Done 2026-12-15**: merged as `6e44d83`. `fetch price` / `bulk price` continue from the last stored bar when `--start` is omitted, sharing the date-range logic with `update_core`; watchlist tickers are de-duplicated. The per-period fundamentals skip was dropped on purpose (it saves no EDGAR request and would block restatements), and `fetch_log` was already written and read.
 

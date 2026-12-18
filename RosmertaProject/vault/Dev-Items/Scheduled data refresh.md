@@ -10,6 +10,12 @@ StartDate:
 EndDate:
 tags:
 ---
+> [!info] **2026-12-18 board sync:**
+> - **The `pmset` wake is set:** `pmset -g sched` shows `wakepoweron at 10:30PM weekdays only`, so "To finish" step 1 is done.
+> - The refresh launch agent (`com.rosmerta.refresh.plist`) is still loaded and has run every weekday since. Results from `refresh.jsonl`: 2026-12-15 ✓ prices and trades. 2026-12-16 and 12-17: **the Gateway was down, so prices were skipped**, but trades worked on 12-16 and the Flex download failed on 12-17.
+> - **What changed:** [[Headless IB]] went Done on 2026-12-17 *without* its launch agent, because bg starts the Gateway by hand. So a night's prices now depend on the Gateway having been started. Skipping when it's down is the designed behaviour, and the staleness check flags it after 2 business days.
+> - **Left:** a clean run of the week with the Gateway up, then Done.
+
 > [!info] Split out of [[Refresh stale equity prices and trades]] on 2026-11-18, where it was the "decide on a cadence" step. Scheduled into [[Cycle 4]] with [[Headless IB]]: the Gateway's manual login is what has kept this off the board.
 
 > [!info] 2026-12-11: [[Headless IB]] is done apart from confirming over the next login and the first Sunday. The Gateway runs under IBC with a read-only API, and `rosmerta gateway status -q` (exit 0/1/2) is the pre-flight check for the price job.
@@ -40,7 +46,7 @@ tags:
 > - **2026-12-15: weekly fundamentals step added** to `refresh run`, after trades. A pass over `core` + `holdings` runs when the newest successful EDGAR fetch in `fetch_log` is ≥ 7 days old; other nights it reports "not due". Foreign filers (13 names: ASML, NVO, TSM, …) come back empty every pass and are reported, not errors. The fundamentals staleness limit drops from 45 to 14 days. Flag `--no-fundamentals`. The first pass is due on the next run (last success 2026-11-17). Daily futures left out on purpose: nothing held or watched is a future.
 > - **2026-12-15:** the 2026-12-14 22:35 run was missed (the Mac was off). A manual `refresh run` at 20:18 UTC passed (2,110 bars, 1 new trade, all fresh).
 > - **To finish:**
->   1. bg runs `sudo pmset repeat wakeorpoweron MTWRF 22:30:00` (`wakeorpoweron` also starts a Mac that's shut down). `pmset -g sched` was still empty on 2026-12-14; without it, the 22:35 run only happens if the Mac is awake.
+>   1. ~~bg runs `sudo pmset repeat wakeorpoweron MTWRF 22:30:00` (`wakeorpoweron` also starts a Mac that's shut down). `pmset -g sched` was still empty on 2026-12-14; without it, the 22:35 run only happens if the Mac is awake.~~ Done (seen 2026-12-18).
 >   2. Watch the first week of scheduled runs (`rosmerta refresh status`). Then mark this Done (weekly fundamentals added 2026-12-15; futures not needed yet).
 
 # Summary
@@ -51,12 +57,12 @@ Every data refresh is a manual command today, and nothing is scheduled: no cron 
 - [x] Log each run to a file: `~/Library/Logs/rosmerta/refresh.jsonl` (per-step status, counts, errors, staleness).
 - [x] **Staleness check:** `refresh status` and the last step of every run. Prices ≤ 2 business days (judged on a list's oldest ticker), fundamentals ≤ 14 days (45 until the weekly step landed on 2026-12-15), trades step ≤ 4 days.
 - [x] Install the launchd agent: weekdays 22:35, installed and loaded 2026-12-14; a kickstart test run passed.
-- [ ] bg sets the 22:30 `pmset` wake.
-- [ ] **Scheduler:** a launchd job (macOS) on weekdays after the US close. Start with:
+- [x] bg sets the 22:30 `pmset` wake. *Set as `wakepoweron` weekdays 22:30 (checked 2026-12-18 with `pmset -g sched`).*
+- [x] **Scheduler:** a launchd job (macOS) on weekdays after the US close. Start with:
   - `workflows/refresh_data/update_core.py` (prices; needs the Gateway)
   - **one** `fetch trades` attempt (Flex; no Gateway). Never retry in a loop: repeated SendRequests caused the 2026-11-12 lockout. If a run fails, wait for the next one.
-- [ ] Log each run to a file (per-job status, rows written, errors).
-- [ ] **Staleness check:** report the age of the newest `price_bars` bar for `core`, the newest `trade`, and the latest fundamentals fetch, with a threshold. Could live in [[Health and Init Command]] or a line in the weekly report.
+- [x] Log each run to a file (per-job status, rows written, errors). *Same as the `refresh.jsonl` step above.*
+- [x] **Staleness check:** report the age of the newest `price_bars` bar for `core`, the newest `trade`, and the latest fundamentals fetch, with a threshold. Could live in [[Health and Init Command]] or a line in the weekly report.
 - [x] Once the price job has run reliably for a while, add `bulk fundamentals --list core` (weekly) and `update_futures.py` (daily). *Weekly fundamentals added 2026-12-15 (`core` + `holdings`, inside `refresh run`); `update_futures.py` deferred until a future is held or watched.*
 - [ ] Note what has to be awake: the Mac, the LAN DB box, and the headless Gateway.
 
