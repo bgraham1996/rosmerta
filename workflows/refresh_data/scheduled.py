@@ -40,10 +40,12 @@ from typing import Callable, Optional
 
 import numpy as np
 
+from utils.logs import default_log_dir, quiet_loggers
+
 #: Watchlists refreshed by default.
 DEFAULT_LISTS = ('core', 'benchmarks', 'holdings')
 #: Run log (JSON lines). Override with the ROSMERTA_LOG_DIR environment variable.
-LOG_DIR = Path(os.environ.get('ROSMERTA_LOG_DIR', Path.home() / 'Library' / 'Logs' / 'rosmerta'))
+LOG_DIR = default_log_dir()
 RUN_LOG = LOG_DIR / 'refresh.jsonl'
 
 #: Staleness thresholds. Prices: business days since a list's *oldest* last bar
@@ -346,17 +348,13 @@ def step_staleness(lists=DEFAULT_LISTS, today: Optional[date] = None) -> tuple[S
 # ============================================================
 # Orchestration
 # ============================================================
-#: Loggers turned down to WARNING for scheduled runs. ib_insync logs every
-#: portfolio / position / account-value update at INFO, account ids included:
-#: ~2,100 lines (~400 KB) per run in refresh.err.log on 2026-12-14. Its
-#: warnings and errors (e.g. "Error 200: No security definition") still show.
-QUIET_LOGGERS = ('ib_insync',)
-
-
 def quiet_ib_logging(level: int = logging.WARNING) -> None:
-    """Keep ib_insync's INFO chatter (with account details) out of the run logs."""
-    for name in QUIET_LOGGERS:
-        logging.getLogger(name).setLevel(level)
+    """Keep ib_insync's INFO chatter (with account details) out of the run logs.
+
+    ``setup_logging`` already does this for the CLI; this covers ``run()``
+    called directly (tests, other scripts). See ``utils.logs.QUIET_LOGGERS``.
+    """
+    quiet_loggers(level)
 
 
 def credit_trades_refresh(report: dict, when: datetime) -> dict:

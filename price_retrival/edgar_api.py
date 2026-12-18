@@ -255,7 +255,6 @@ class EdgarFundamentalsFetcher:
         # (bulk fetch, CLI) must check this before reporting success.
         self.last_save_ok = None
 
-        logging.basicConfig(level=logging.INFO)
         self.logger = logging.getLogger(__name__)
 
     # ---------------------------------------------------------
@@ -1406,6 +1405,8 @@ def fetch_fundamentals(ticker, start_date=None, end_date=None,
 # Example usage
 # =============================================================
 if __name__ == "__main__":
+    from utils.logs import setup_logging
+    setup_logging()
     # PostgreSQL on the Ubuntu server
     from db_config import get_db_config
     DB_CONFIG = get_db_config()

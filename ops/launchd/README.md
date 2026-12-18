@@ -20,7 +20,9 @@ Board: `RosmertaProject/vault/Dev-Items/Scheduled data refresh.md`. The Gateway 
    fundamentals at most 14 days, and the last successful trades step at most 4 days.
 
 Each run appends a JSON line to `~/Library/Logs/rosmerta/refresh.jsonl`; stdout and
-stderr go to `refresh.out.log` / `refresh.err.log` beside it. Exit 0 = all good.
+stderr go to `refresh.out.log` / `refresh.err.log` beside it, and the log lines also go
+to the rotating `rosmerta.log` there (shared with every other `rosmerta` command).
+Exit 0 = all good.
 
 Check any time: `rosmerta refresh status` (freshness table + recent runs; exit 1 if
 anything is stale).

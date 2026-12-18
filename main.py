@@ -28,9 +28,19 @@ BAR_SIZES = ('1 min', '5 mins', '15 mins', '30 mins', '1 hour')
 
 @click.group()
 @click.version_option(package_name='rosmerta', prog_name='rosmerta')
-def cli():
+@click.option('-v', '--verbose', is_flag=True, help='Log at DEBUG (console and log file).')
+@click.option('--log-level', default=None, metavar='LEVEL',
+              help='Console log level (DEBUG, INFO, WARNING, ERROR). '
+                   'Default: ROSMERTA_LOG_LEVEL or INFO.')
+@click.option('--no-log-file', is_flag=True,
+              help='Skip the rotating log file (ROSMERTA_LOG_DIR/rosmerta.log).')
+def cli(verbose, log_level, no_log_file):
     """Rosmerta — stock analysis and position management."""
-    pass
+    from utils.logs import setup_logging
+    try:
+        setup_logging(level=log_level, verbose=verbose, log_file=not no_log_file)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), param_hint='--log-level')
 
 
 

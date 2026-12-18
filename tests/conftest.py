@@ -265,3 +265,19 @@ END = "2024-12-31 00:00:00"
 @pytest.fixture
 def date_bounds():
     return START, END
+
+
+@pytest.fixture(autouse=True)
+def _isolated_logging(tmp_path, monkeypatch):
+    """Keep ``utils.logs.setup_logging`` (run by every CLI invocation) out of
+    ``~/Library/Logs`` and from leaking handlers or levels between tests."""
+    import logging
+    monkeypatch.setenv('ROSMERTA_LOG_DIR', str(tmp_path / 'logs'))
+    monkeypatch.delenv('ROSMERTA_LOG_LEVEL', raising=False)
+    root = logging.getLogger()
+    level = root.level
+    yield
+    for h in [h for h in root.handlers if getattr(h, '_rosmerta_handler', False)]:
+        root.removeHandler(h)
+        h.close()
+    root.setLevel(level)

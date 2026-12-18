@@ -72,7 +72,9 @@ never in the repo) is documented in `ops/ibc/README.md` and `project/design/head
 
 ## CLI surface (`main.py`)
 
-All commands accept `--no-db` (skip persistence) where persistence applies. Command groups:
+All commands accept `--no-db` (skip persistence) where persistence applies. The group itself takes
+`-v/--verbose`, `--log-level LEVEL` and `--no-log-file`, before the subcommand (see Logging under
+Conventions). Command groups:
 
 - `fetch price <TICKER> [-s <date>] [-e <date>]` — OHLCV bars from IB (`--bar-size`, default
   hourly). Without `-s` it continues from the last stored bar at that bar size; `-e` defaults to
@@ -583,3 +585,14 @@ suite asserts the correct behaviour: `Asset.get_price_levels` bins `avg_price` o
 - New CLI commands: lazy-import heavy deps inside the command body and render with Rich, matching
   the existing `fetch`/`bulk` commands.
 - `.env`, `*.csv`, `*.png`, and `db_exports/` are gitignored — don't commit generated data.
+- **Logging** (`utils/logs.py`, since 2026-12-18): modules only do
+  `logger = logging.getLogger(__name__)`; never call `logging.basicConfig` in a module.
+  - Only entry points call `setup_logging()`: the `cli` group in `main.py` and each module's
+    `__main__` block.
+  - It sets a stderr console handler at `ROSMERTA_LOG_LEVEL` / `--log-level` (default INFO;
+    `-v` = DEBUG) and a rotating `rosmerta.log` (5 × 5 MB, at least INFO) in `ROSMERTA_LOG_DIR`
+    (default `~/Library/Logs/rosmerta`, beside `refresh.jsonl`).
+  - It holds `ib_insync` at WARNING, because its INFO lines carry account ids.
+  - `tests/conftest.py` has an autouse fixture that points the log dir at `tmp_path` and removes
+    the handlers after each test.
+  - `utils/utils/logs.py` is an older planning stub, not this.
