@@ -35,7 +35,8 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 > [!summary] **Status 2026-12-18** (day 10 of 14)
 > - [[Headless IB]] **Done** 2026-12-17, without the launch agent: bg starts the Gateway by hand, and IBC's restarts keep it up.
 > - [[Scheduled data refresh]]: the agent runs nightly and the `pmset` wake is set. It isn't marked Done yet because the Gateway was down on 12-16 and 12-17, so those nights' prices were skipped.
-> - [[Trades and Portfolio Analytics]]: phases 1, 2 and 4 are built. Phase 3 is still waiting on the Flex query changes.
+> - [[Trades and Portfolio Analytics]]: now **Blocked**. Phases 1, 2 and 4 are built, and phase 3 is waiting on the Flex query changes.
+> - Epic [[Price Models and Market Comparison]] **Done** (closed by bg). The DCF is now Backlog item [[DCF fair-value method]].
 > - **Pulled forward from [[Cycle 5]] on 2026-12-17:** [[Basic Valuation Model]] (score, CLI, Score tab), [[Price gap repair]] and the three small fixes are all Done.
 > - `main` is pushed to GitHub at `50898ce`. 449 tests pass.
 

@@ -1,16 +1,18 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Done
 Priority: 🔴
 Bucket: analysis
 Cycle: 
 DependsOn: 
 StartDate: 2026-12-11
-EndDate: 
+EndDate: 2026-12-18
 tags: 
   - epic
 ---
+> [!success] **2026-12-18: Done** (closed by bg). All 8 children are Done: the 7 from [[Cycle 4]], plus the composite score ([[Basic Valuation Model]]), which was pulled forward from [[Cycle 5]] and finished 2026-12-17. The deferred DCF is now its own Backlog item, [[DCF fair-value method]].
+
 > [!info] Epic, added 2026-12-11 by bg mid-[[Cycle 4]]. bg chose to **add it without swapping out** a planned item, overriding the Cycle 3 retro rule (recorded in the planning log). Its child items are scheduled in [[Cycle 4]]; this note tracks the whole piece of work. Design and open decisions: `project/design/price-models.md`.
 
 > [!success] **2026-12-15:** all 7 [[Cycle 4]] children are Done (bg reviewed and accepted them). The code lives in the `price_models/` package plus the Market vs Asset view. Still open: the composite score ([[Basic Valuation Model]]) in [[Cycle 5]], and the deferred DCF.
@@ -36,8 +38,9 @@ Everything is read-only analysis on the data already in the DB (the only new dat
 
 # Development Plan
 - [x] Confirm the design decisions in `project/design/price-models.md`: bg confirmed SPY + XLV and deferring the DCF on 2026-12-11; the rest are proposed defaults.
-- [ ] Build in order: 1 → 0 → 2 → 3 → 4 → 5 → 6 in [[Cycle 4]]; 7 follows in [[Cycle 5]]. Items 2 and 3 can run in parallel once 1 exists.
-- [ ] One analysis module (`market_comparison.py`, following the `dividend_analysis.py` pattern): watchlist-wide SQL loaders with an in-process cache, then pure functions on DataFrames that are unit-tested in `tests/`.
+- [x] Build in order: 1 → 0 → 2 → 3 → 4 → 5 → 6 in [[Cycle 4]]; 7 follows in [[Cycle 5]]. Items 2 and 3 can run in parallel once 1 exists.
+- [x] One analysis module (`market_comparison.py`, following the `dividend_analysis.py` pattern): watchlist-wide SQL loaders with an in-process cache, then pure functions on DataFrames that are unit-tested in `tests/`. *Now `price_models/market_comparison.py`, alongside `fair_value.py`, `price_ranges.py`, `price_stats.py` and `valuation_score.py`.*
+- [ ] Follow-up: [[DCF fair-value method]] (Backlog).
 
 # Dependencies
 ##### Depends on

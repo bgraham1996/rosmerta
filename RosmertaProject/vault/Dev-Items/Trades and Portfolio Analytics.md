@@ -1,7 +1,7 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Blocked
 Priority: 🔴
 Bucket: portfolio
 Cycle: "4"
@@ -10,6 +10,8 @@ StartDate: 2026-12-14
 EndDate: 
 tags: 
 ---
+> [!warning] **2026-12-18: Blocked** (bg's call). Phases 1, 2 and 4 are built and merged. Phase 3 (D3 full history, D4 commissions, D6 cash dividends received) can't start until **bg changes Flex query 1571459 in the IB portal**: widen the period, add `ibCommission`, and add Cash Transactions. When that's done, move this back to In Progress.
+
 > [!info] Carried from [[Cycle 3]] into [[Cycle 4]] / [[V1003]] at the Cycle 3 close on 2026-12-08 (not finished in Cycle 3).
 
 > [!info] 2026-11-18: design revised against prod data → `project/design/portfolio-analytics.md` (ready for review). Trades are current (39, to 2026-11-04, UTC). **Found:** 4 sells (KO, PFE, ADSK, DOMO) have no buy in the data because the Flex query only covers 2026, so opening positions are missing (design Decision 3). OKLO is held but has no price bars. The Flex query has no commission field.
