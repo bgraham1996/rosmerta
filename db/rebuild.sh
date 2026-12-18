@@ -6,7 +6,7 @@
 #   1. db/init.sql               core market data (stocks, price_bars, dividends,
 #                                fundamentals, stock_tags, fetch_log, views)
 #   2. db/create/watchlists.sql  watchlist_members + v_watchlists
-#   3. db/create/portfolio.sql   transaction / trade / transfer / position
+#   3. db/create/portfolio.sql   transaction / trade / transfer / position / cash_transaction / opening_lot
 # The result matches the live schema (checked against rosmerta__prod with
 # pg_dump --schema-only on 2026-12-15). See db/README.md.
 #

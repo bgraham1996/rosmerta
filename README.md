@@ -106,8 +106,9 @@ uv run main.py fetch dividends KO --start 2023-01-01 --no-db
 # View current positions with P&L (no DB)
 uv run main.py portfolio
 
-# Book derived from stored trades: holdings, realised P&L, dividends (gross of commissions)
+# Book derived from stored trades: holdings, realised P&L with fees, dividends entitled/received
 uv run main.py fetch trades                 # IB Flex; at most once per ~15 minutes
+uv run main.py fetch trades --file ~/Downloads/flex_2024.xml   # a report saved from the IB portal
 uv run main.py portfolio --db --reconcile   # compare with live IB positions
 uv run main.py portfolio --db --as-of 2026-06-30
 ```
@@ -281,7 +282,7 @@ the live schema exactly. It covers:
 - Fundamental data (`fundamentals` financial statements)
 - Dividends (`dividends`)
 - Watchlist management (`watchlist_members` joined to `stocks`)
-- Trades and portfolio (`transaction`, `trade`, `transfer`, `position`)
+- Trades and portfolio (`transaction`, `trade`, `transfer`, `position`, `cash_transaction`)
 - Data freshness tracking (`fetch_log`)
 
 Existing databases are upgraded with `db/db_scripts/migrations/`. Seeds, exports and backups live

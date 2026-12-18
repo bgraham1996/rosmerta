@@ -242,8 +242,10 @@ def step_trades() -> StepResult:
         return StepResult('trades', ERROR, 'IB_FLEX_TOKEN / IB_FLEX_TRADES_QUERY_ID not set')
     with IBTradesFetcher(token=token, query_id=query, db_config=get_db_config()) as f:
         df, summary = f.get_trades(save_to_db=True)
+        reason = getattr(f, 'last_error', None)
     if df is None:
-        return StepResult('trades', ERROR, 'Flex download failed (see log above); '
+        cause = reason or 'see log above'
+        return StepResult('trades', ERROR, f'Flex download failed ({cause}); '
                           'the next scheduled run will try once more')
     if summary is None:
         return StepResult('trades', ERROR, f'{len(df)} rows downloaded but the DB save '

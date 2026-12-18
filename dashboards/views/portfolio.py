@@ -10,8 +10,10 @@ Tabs under one as-of date control:
 - **Trade chart**: one traded symbol's daily price with every buy and sell
   marked, and its average cost while held.
 
-Everything is **gross of commissions** and dividends are entitled income,
-gross of withholding (design decisions 4 and 6); the view says so. All
+Price P&L is gross, with commissions shown beside it as fees and net
+(design decision 4). Dividends are shown two ways (decision 6): entitled
+income from the per-share history, and cash received net of withholding
+from the IB Flex Cash Transactions. The view says so. All
 maths lives in ``data_models.portfolio``; nothing touches the DB at import
 time, so the dashboard still starts when Postgres is down.
 """
@@ -39,8 +41,9 @@ from dashboards.views.dividend_returns import (
     _style_if,
 )
 
-GROSS_NOTE = ('All P&L is gross of commissions (the IB Flex query has no commission field yet); '
-              'dividends are entitled income from IB-derived history, gross of withholding.')
+GROSS_NOTE = ('Price P&L is gross; commissions are shown as fees, and net = realised − fees. '
+              'Dividends: entitled income from IB-derived history (gross), and cash received '
+              'after withholding from IB Flex Cash Transactions.')
 
 
 # ── Pure helpers (unit-tested) ──────────────────────────────────────────
@@ -79,7 +82,11 @@ def book_view_data(portfolio) -> dict:
         ('Cost basis (open)', _money(s['cost_basis'], signed=False)),
         ('Unrealised', _money(s['unrealized'])),
         ('Realised (gross)', _money(s['realized'])),
+        ('Fees (closed)', _money(s['fees'], signed=False)),
+        ('Realised (net)', _money(s['realized_net'])),
         ('Dividends (entitled)', _money(s['dividends'], signed=False)),
+        ('Dividends received (net)',
+         _money(s['dividends_received'] + s['withholding'], signed=False)),
         ('Holdings / trades', f"{s['holdings']} / {s['trades']}"),
     ]
     warnings = []
@@ -92,6 +99,9 @@ def book_view_data(portfolio) -> dict:
     if s['unpriced']:
         warnings.append(f"No stored prices for {', '.join(s['unpriced'])}: unrealised shown "
                         "as —, not 0.")
+    if s['fees_missing']:
+        warnings.append(f"{s['fees_missing']} lot(s)/slice(s) have no stored commission, so fee "
+                        "totals leave them out.")
     if s['synthetic_lots']:
         warnings.append(f"{s['synthetic_lots']} open lot(s) come from opening balances, not "
                         "real buys.")
@@ -105,6 +115,7 @@ def book_view_data(portfolio) -> dict:
             ('Payoff', '—' if pr != pr else f'{pr:.2f}'),
             ('Median hold', f"{stats['median_hold_days']:.0f} days"),
             ('Return on cost', f"{stats['return_pct'] * 100:+.1f}%"),
+            ('Fees', '—' if stats['fees'] != stats['fees'] else f"{stats['fees']:,.2f}"),
             ('Incl. dividends', f"{stats['total_return_pct'] * 100:+.1f}%"),
             ('Best / worst', f"{stats['best']} / {stats['worst']}"),
         ]
@@ -200,6 +211,8 @@ def closed_column_defs() -> list[dict]:
         _num_col('open_price', 'Buy', _PRICE, width=90),
         _num_col('close_price', 'Sell', _PRICE, width=90),
         _num_col('realized', 'Realised', _SIGNED, width=105, cellStyle=_signed_style()),
+        _num_col('fees', 'Fees', _PRICE, width=80),
+        _num_col('realized_net', 'Net', _SIGNED, width=95, cellStyle=_signed_style()),
         _num_col('return_pct', 'Return', _SIGNED_PCT, width=95, cellStyle=_signed_style()),
         _num_col('dividends', 'Dividends', _PRICE, width=100),
         _num_col('total_return_pct', 'Total return', _SIGNED_PCT, width=115,

@@ -10,7 +10,7 @@ scripts*). Reconciliation is **manual and written down**: there's no migration f
 |---|---|---|
 | `init.sql` | Fresh-create part 1: `stocks`, `price_bars` (+ `price_hourly` view), `dividends`, `fundamentals`, `stock_tags`, `fetch_log`, the `updated_at` trigger, `v_active_tags`, `v_latest_fundamentals` | New database only |
 | `create/watchlists.sql` | Fresh-create part 2: `watchlist_members`, `v_watchlists` | New database only |
-| `create/portfolio.sql` | Fresh-create part 3: `transaction`, `trade`, `transfer`, `position` | New database only |
+| `create/portfolio.sql` | Fresh-create part 3: `transaction`, `trade`, `transfer`, `position`, `cash_transaction`, `opening_lot` | New database only |
 | `rebuild.sh` | Applies the three files above, in order, to an **empty** database (refuses otherwise) | New database only |
 | `init_legacy.sql` | The pre-reconcile `init.sql`, archived. Not a working create path | Never |
 | `db_scripts/migrations/` | The upgrade trail for existing databases. Every schema change ever applied to prod, including the original `add_positions.sql`, `add_watchlists.sql` and `extend_dividents.sql` | Once per existing database |

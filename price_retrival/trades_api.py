@@ -63,6 +63,117 @@ _FLEX_SEND_PATH = "/Universal/servlet/FlexStatementService.SendRequest"
 # "too many failed attempts" lockout is never retried — that only deepens it.
 _FLEX_SEND_BACKOFF = (15, 30, 60, 120, 180, 240)
 
+# SendRequest errors that waiting can't fix, so they're never retried. Each
+# entry pairs IB's error code with a phrase from its message (either matches)
+# and the action that does fix it. Retrying an expired token for ten minutes
+# (2026-12-17) only risked a lockout and hid the cause.
+_FLEX_FATAL_ERRORS = (
+    ("1012", "token has expired",
+     "generate a new Flex Web Service token in the IB portal and update IB_FLEX_TOKEN in .env"),
+    ("1015", "token is invalid",
+     "check IB_FLEX_TOKEN in .env against the IB portal"),
+    ("1014", "query is invalid",
+     "check IB_FLEX_TRADES_QUERY_ID in .env against the IB portal"),
+    ("1018", "too many",
+     "wait ~15 min without requesting, then retry"),
+)
+
+
+def _fatal_flex_error(code, message):
+    """The fix for a SendRequest error that retrying won't cure, else None."""
+    code, message = (code or "").strip(), (message or "").lower()
+    for fatal_code, phrase, action in _FLEX_FATAL_ERRORS:
+        if code == fatal_code or phrase in message:
+            return action
+    return None
+
+
+def normalise_commission(value):
+    """IB's ``ibCommission`` (negative cash, e.g. ``-1.000088``) as a positive
+    cost, or None when absent/unparseable. A rebate comes out negative."""
+    if value is None or value == "":
+        return None
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    return None if v != v else -v   # NaN → None
+
+
+# IB Flex Cash Transactions ``type`` → our vendor-neutral txn_type.
+CASH_TYPE_MAP = {
+    "dividends": "dividend",
+    "payment in lieu of dividends": "payment_in_lieu",
+    "withholding tax": "withholding_tax",
+}
+CASH_COLUMNS = ['symbol', 'conid', 'listing_exchange', 'txn_type', 'amount', 'currency',
+                'pay_date', 'ex_date', 'description', 'source_id']
+
+
+def parse_cash_transactions(df):
+    """Normalise a Flex ``CashTransaction`` DataFrame to ``CASH_COLUMNS``.
+
+    Keeps ``DETAIL`` rows only when the report has a level-of-detail column
+    (summary rows would double count). ``pay_date`` is the cash date
+    (``dateTime``, else ``settleDate``/``reportDate``); ``source_id`` is IB's
+    ``transactionID`` (falling back to ``actionID``). Pure; no DB.
+    """
+    if df is None or len(df) == 0:
+        return pd.DataFrame(columns=CASH_COLUMNS)
+    d = df.copy()
+    if 'levelOfDetail' in d.columns:
+        lod = d['levelOfDetail'].astype(str).str.upper()
+        d = d[(lod == 'DETAIL') | (lod == '') | (lod == 'NAN')]
+
+    def col(name):
+        return d[name] if name in d.columns else pd.Series([None] * len(d), index=d.index)
+
+    def to_date(series):
+        text = series.astype(object).where(series.notna(), '').astype(str)
+        text = text.str.replace(';', ' ').str.slice(0, 8)
+        return pd.to_datetime(text, format='%Y%m%d', errors='coerce').dt.date
+
+    def text_or_none(series):
+        return pd.Series([None if v is None or v != v or str(v).strip() == '' else str(v)
+                          for v in series], index=series.index, dtype=object)
+
+    pay = to_date(col('dateTime'))
+    for fallback in ('settleDate', 'reportDate'):
+        pay = pay.where(pd.notna(pay), to_date(col(fallback)))
+    ex = to_date(col('exDate'))
+    raw_type = col('type').astype(object).where(col('type').notna(), '').astype(str)
+    out = pd.DataFrame({
+        'symbol': text_or_none(col('symbol')),
+        'conid': pd.to_numeric(col('conid'), errors='coerce'),
+        'listing_exchange': text_or_none(col('listingExchange')),
+        'txn_type': pd.Series([CASH_TYPE_MAP.get(t.strip().lower(), 'other') for t in raw_type],
+                              index=d.index),
+        'amount': pd.to_numeric(col('amount'), errors='coerce'),
+        'currency': text_or_none(col('currency')),
+        'pay_date': pay,
+        'ex_date': ex,
+        'description': text_or_none(col('description')),
+        'source_id': col('transactionID').astype(object).where(col('transactionID').notna(),
+                                                                col('actionID')),
+    })
+    out['source_id'] = [None if v in (None, '') or v != v else str(v) for v in out['source_id']]
+    out['ex_date'] = [None if v is None or v != v else v for v in out['ex_date']]
+    out = out[out['amount'].notna()]
+    return out[CASH_COLUMNS].reset_index(drop=True)
+
+
+def load_report_file(path):
+    """A ``FlexReport`` from a Flex XML file saved from the IB portal (a manual
+    run, e.g. a custom date range the Web Service can't serve)."""
+    data = open(path, 'rb').read()
+    root = et.fromstring(data)
+    if root.tag != "FlexQueryResponse":
+        raise ValueError(f"{path} is not a Flex query response (root <{root.tag}>)")
+    report = FlexReport()
+    report.data = data
+    report.root = root
+    return report
+
 
 class IBTradesFetcher:
     """
@@ -87,6 +198,11 @@ class IBTradesFetcher:
         self.db_config = db_config
         self.db_conn = None
         self._stock_id_cache = {}
+        # Why the last download failed (None after a success), so callers such
+        # as the scheduled refresh can report the cause, not just "failed".
+        self.last_error = None
+        # The last Flex report downloaded or loaded (see download_trades).
+        self.report = None
 
         logging.basicConfig(level=logging.INFO)
         self.logger = logging.getLogger(__name__)
@@ -218,13 +334,13 @@ class IBTradesFetcher:
                     reference_code = root.findtext("ReferenceCode")
                     base_url = root.findtext("Url")
                     break
-                error_msg = root.findtext("ErrorMessage") or root.findtext("ErrorCode") or "unknown error"
-                if "too many" in error_msg.lower():
-                    # A hard lockout, not the soft throttle — retrying only deepens it.
-                    raise RuntimeError(
-                        f"Flex token locked out by IB ({error_msg}). Wait ~15 min "
-                        "without requesting, then retry."
-                    )
+                error_code = root.findtext("ErrorCode")
+                error_msg = root.findtext("ErrorMessage") or error_code or "unknown error"
+                action = _fatal_flex_error(error_code, error_msg)
+                if action:
+                    # Not the soft throttle (expired/invalid token, bad query, or
+                    # a lockout): retrying can't help and a lockout only deepens.
+                    raise RuntimeError(f"Flex SendRequest refused: {error_msg} Fix: {action}.")
 
             if attempt == attempts - 1:
                 raise RuntimeError(
@@ -257,17 +373,24 @@ class IBTradesFetcher:
             raise RuntimeError(f"Flex GetStatement error: {msg}")
         raise RuntimeError("Flex GetStatement timed out waiting for the statement")
 
-    def download_trades(self):
+    def download_trades(self, report=None):
         """
-        Download the Trades Flex report and return its ``Trade`` rows as a
-        DataFrame (one row per execution). Returns None on failure or if the
-        report has no Trade section.
+        Download the Trades Flex report (or use ``report``, e.g. from
+        ``load_report_file``) and return its ``Trade`` rows as a DataFrame (one
+        row per execution). Returns None on failure or if the report has no
+        Trade section. The report is kept as ``self.report`` so its other
+        sections (Cash Transactions) can be read without another request.
         """
-        try:
-            report = self._download_flex_report()
-        except Exception as e:
-            self.logger.error(f"Flex download failed: {e}")
-            return None
+        self.last_error = None
+        self.report = None
+        if report is None:
+            try:
+                report = self._download_flex_report()
+            except Exception as e:
+                self.last_error = str(e)
+                self.logger.error(f"Flex download failed: {e}")
+                return None
+        self.report = report
 
         topics = report.topics()
         if 'Trade' not in topics:
@@ -339,7 +462,7 @@ class IBTradesFetcher:
                 return None
 
         existing = self._existing_trade_ids()
-        inserted = skipped_dup = skipped_non_stock = errors = 0
+        inserted = skipped_dup = skipped_non_stock = errors = backfilled = 0
 
         try:
             with self.db_conn.cursor() as cur:
@@ -350,8 +473,18 @@ class IBTradesFetcher:
                         continue
 
                     trade_id = str(getattr(row, 'tradeID', '') or '')
+                    commission = normalise_commission(getattr(row, 'ibCommission', None))
+                    commission_ccy = getattr(row, 'ibCommissionCurrency', None) or None
                     if trade_id and trade_id in existing:
                         skipped_dup += 1
+                        if commission is not None:
+                            # Rows stored before the query had ibCommission.
+                            cur.execute(
+                                """UPDATE trade SET commission = %s, commission_currency = %s
+                                   WHERE ib_trade_id = %s AND commission IS NULL""",
+                                (commission, commission_ccy, trade_id),
+                            )
+                            backfilled += cur.rowcount or 0
                         continue
 
                     symbol = getattr(row, 'symbol', None)
@@ -403,10 +536,12 @@ class IBTradesFetcher:
                     cur.execute(
                         """INSERT INTO trade
                                (transaction_id, trade_type, stock_id, stock_quantity,
-                                stock_price, trade_datetime, ib_trade_id)
-                           VALUES (%s, %s, %s, %s, %s, %s, %s)""",
+                                stock_price, trade_datetime, ib_trade_id,
+                                commission, commission_currency)
+                           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
                         (transaction_id, buy_sell, stock_id, quantity,
-                         price, trade_dt, trade_id or None),
+                         price, trade_dt, trade_id or None,
+                         commission, commission_ccy),
                     )
                     inserted += 1
                     if trade_id:
@@ -423,11 +558,54 @@ class IBTradesFetcher:
             'skipped_duplicate': skipped_dup,
             'skipped_non_stock': skipped_non_stock,
             'errors': errors,
+            'commission_backfilled': backfilled,
         }
         self.logger.info(f"Trade ingest summary: {summary}")
         return summary
 
-    def get_trades(self, start_date=None, end_date=None, save_to_db=True):
+    def _save_cash_transactions(self, cash):
+        """Insert normalised cash transactions (``parse_cash_transactions``).
+
+        Idempotent on ``(source, source_id)``: rows already stored are skipped
+        by ``ON CONFLICT DO NOTHING``. Returns ``{cash_inserted, cash_skipped}``,
+        or None when the save failed and was rolled back.
+        """
+        if cash is None or cash.empty:
+            return {'cash_inserted': 0, 'cash_skipped': 0}
+        if not self.db_conn or self.db_conn.closed:
+            if not self.connect_db():
+                return None
+        inserted = skipped = 0
+        try:
+            with self.db_conn.cursor() as cur:
+                for r in cash.itertuples(index=False):
+                    stock_id = None
+                    if r.symbol:
+                        con_id = int(r.conid) if r.conid == r.conid and r.conid is not None else None
+                        stock_id = self._get_or_create_stock(
+                            r.symbol, r.listing_exchange or 'SMART', r.currency or 'USD',
+                            con_id=con_id)
+                    cur.execute(
+                        """INSERT INTO cash_transaction
+                               (stock_id, txn_type, amount, currency, pay_date, ex_date,
+                                description, source, source_id)
+                           VALUES (%s, %s, %s, %s, %s, %s, %s, 'ib_flex', %s)
+                           ON CONFLICT (source, source_id) DO NOTHING""",
+                        (stock_id, r.txn_type, float(r.amount), r.currency, r.pay_date,
+                         r.ex_date, r.description, r.source_id),
+                    )
+                    if cur.rowcount:
+                        inserted += 1
+                    else:
+                        skipped += 1
+            self.db_conn.commit()
+        except Exception as e:
+            self.db_conn.rollback()
+            self.logger.error(f"Error saving cash transactions (rolled back): {e}")
+            return None
+        return {'cash_inserted': inserted, 'cash_skipped': skipped}
+
+    def get_trades(self, start_date=None, end_date=None, save_to_db=True, report=None):
         """
         Download trades from Flex, optionally filter to a date window, and
         persist them.
@@ -442,7 +620,7 @@ class IBTradesFetcher:
             filtered set of trades; the summary is the DB ingest result, or
             None when not saved.
         """
-        df = self.download_trades()
+        df = self.download_trades(report)
         if df is None or df.empty:
             return None, None
 
@@ -461,6 +639,14 @@ class IBTradesFetcher:
             if not self.db_conn or self.db_conn.closed:
                 self.connect_db()
             summary = self._save_trades_to_db(df)
+            if summary is not None and self.report is not None \
+                    and 'CashTransaction' in self.report.topics():
+                cash = parse_cash_transactions(self.report.df('CashTransaction'))
+                cash_summary = self._save_cash_transactions(cash)
+                if cash_summary is None:
+                    summary['cash_error'] = True
+                else:
+                    summary.update(cash_summary)
 
         return df, summary
 

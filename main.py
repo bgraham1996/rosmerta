@@ -311,17 +311,41 @@ def fetch_dividends(ticker, start, end, exchange, currency, no_db):
 @click.option('--end', '-e', default=None,
               help='End date (YYYY-MM-DD). Filters the report; omit for all.')
 @click.option('--no-db', is_flag=True, help='Skip database storage')
-def fetch_trades(start, end, no_db):
+@click.option('--file', 'files', multiple=True, type=click.Path(exists=True, dir_okay=False),
+              help='Load a Flex XML report saved from the IB portal instead of '
+                   'requesting one (repeatable). No Flex token used.')
+def fetch_trades(start, end, no_db, files):
     """Fetch executed trades from IB via the Flex Web Service.
 
-    Pulls the full Trades history from a saved IB Flex Query (no Gateway
-    needed) and stores stock executions into the transaction + trade tables.
-    Requires IB_FLEX_TOKEN and IB_FLEX_TRADES_QUERY_ID in .env.
+    Pulls the Trades history from a saved IB Flex Query (no Gateway needed)
+    and stores stock executions into the transaction + trade tables, with
+    their commissions. When the report has a Cash Transactions section,
+    dividends, payments in lieu and withholding tax go into cash_transaction.
+    Re-running is safe: stored trades and cash rows are skipped, and stored
+    trades missing a commission get it filled in.
+    Requires IB_FLEX_TOKEN and IB_FLEX_TRADES_QUERY_ID in .env (not for --file).
 
+    \b
     Example: rosmerta fetch trades
     Example: rosmerta fetch trades --start 2024-01-01 --end 2024-12-31
+    Example: rosmerta fetch trades --file ~/Downloads/flex_2024.xml
     """
-    from price_retrival.trades_api import IBTradesFetcher
+    from price_retrival.trades_api import IBTradesFetcher, load_report_file
+
+    if files:
+        db_config = get_db_config(no_db)
+        for path in files:
+            console.print(f"[cyan]Loading saved Flex report[/cyan] {path}")
+            try:
+                report = load_report_file(path)
+            except Exception as e:
+                console.print(f"[red]✗ Can't read {path}: {e}[/red]")
+                continue
+            with IBTradesFetcher(token=None, query_id=None, db_config=db_config) as fetcher:
+                df, summary = fetcher.get_trades(start, end, save_to_db=not no_db,
+                                                 report=report)
+            _print_trade_ingest(df, summary, no_db)
+        return
 
     if not ib_flex_token or not ib_flex_trades_query_id:
         console.print(
@@ -348,7 +372,14 @@ def fetch_trades(start, end, no_db):
         db_config=db_config,
     ) as fetcher:
         df, summary = fetcher.get_trades(start, end, save_to_db=not no_db)
+        if df is None and fetcher.last_error:
+            console.print(f"[red]{fetcher.last_error}[/red]")
 
+    _print_trade_ingest(df, summary, no_db)
+
+
+def _print_trade_ingest(df, summary, no_db):
+    """Shared output for `fetch trades` (Web Service or --file)."""
     if df is None or df.empty:
         console.print("[red]No trades retrieved.[/red]")
         return
@@ -363,7 +394,14 @@ def fetch_trades(start, end, no_db):
         table.add_row("Skipped (duplicate)", str(summary['skipped_duplicate']))
         table.add_row("Skipped (non-stock)", str(summary['skipped_non_stock']))
         table.add_row("Errors", str(summary['errors']))
+        table.add_row("Commissions filled in", str(summary.get('commission_backfilled', 0)))
+        if 'cash_inserted' in summary:
+            table.add_row("Cash rows inserted", str(summary['cash_inserted']))
+            table.add_row("Cash rows already stored", str(summary['cash_skipped']))
         console.print(table)
+        if summary.get('cash_error'):
+            console.print("[red]✗ Trades saved, but saving cash transactions failed and was "
+                          "rolled back (see the error above).[/red]")
         console.print("[green]✓ Saved to database[/green]")
     elif no_db:
         console.print("[yellow]Database storage skipped (--no-db)[/yellow]")
@@ -377,7 +415,7 @@ def fetch_trades(start, end, no_db):
 # ─── Portfolio command ──────────────────────────────────────
 @cli.command('portfolio')
 @click.option('--db', 'from_db', is_flag=True,
-              help='Show the book derived from stored trades (FIFO, gross P&L, dividends)')
+              help='Show the book derived from stored trades (FIFO, P&L with fees, dividends)')
 @click.option('--reconcile', is_flag=True,
               help='With --db: compare derived holdings with live IB positions (needs Gateway)')
 @click.option('--as-of', default=None, help='With --db: evaluate the book at YYYY-MM-DD')
@@ -482,13 +520,17 @@ def _portfolio_from_db(reconcile, as_of):
         realized = p.realized_pl(by='symbol')
         stats = p.get_performance_stats()
         unmatched = p.get_unmatched()
+        received = p.get_dividends_received()
     finally:
         conn.close()
 
+    note = ("Price P&L is gross; commissions are shown as fees, with net beside them. "
+            "Dividends: entitled income (per-share history) and cash received.")
+    if s['fees_missing']:
+        note += (f" [yellow]{s['fees_missing']} lot(s)/slice(s) have no stored commission, "
+                 "so fee totals leave them out.[/yellow]")
     console.print(f"[bold]Book derived from {s['trades']} trades[/bold] "
-                  f"(FIFO, as of {s['as_of']:%Y-%m-%d %H:%M} UTC). "
-                  "[yellow]All P&L is gross of commissions; dividends are entitled income, "
-                  "gross of withholding.[/yellow]\n")
+                  f"(FIFO, as of {s['as_of']:%Y-%m-%d %H:%M} UTC). {note}\n")
 
     table = Table(title="Open holdings")
     for col, just in (("Symbol", "left"), ("Qty", "right"), ("Avg cost", "right"),
@@ -509,14 +551,30 @@ def _portfolio_from_db(reconcile, as_of):
     console.print(table)
 
     rt = Table(title="Closed (realised, by symbol)")
-    for col in ("Symbol", "Slices", "Shares", "Cost", "Realised", "Dividends", "Return",
-                "Total return"):
+    for col in ("Symbol", "Slices", "Shares", "Cost", "Realised", "Fees", "Net", "Dividends",
+                "Return", "Net return", "Total return"):
         rt.add_column(col, justify="left" if col == "Symbol" else "right")
     for r in realized.itertuples(index=False):
+        no_fee = math.isnan(r.fees)
         rt.add_row(f"[cyan]{r.symbol}[/cyan]", str(r.slices), f"{r.shares:,.0f}",
-                   f"{r.cost:,.2f}", _fmt_money(r.realized), f"{r.dividends:,.2f}",
-                   f"{r.return_pct * 100:+.1f}%", f"{r.total_return_pct * 100:+.1f}%")
+                   f"{r.cost:,.2f}", _fmt_money(r.realized),
+                   "—" if no_fee else f"{r.fees:,.2f}",
+                   "—" if no_fee else _fmt_money(r.realized_net), f"{r.dividends:,.2f}",
+                   f"{r.return_pct * 100:+.1f}%",
+                   "—" if no_fee else f"{r.net_return_pct * 100:+.1f}%",
+                   f"{r.total_return_pct * 100:+.1f}%")
     console.print(rt)
+
+    if len(received) and (received['received'].abs().sum() or received['entitled'].sum()):
+        dt = Table(title="Dividends: cash received vs entitled")
+        for col in ("Symbol", "Payments", "Received", "Withheld", "Net", "Entitled",
+                    "Difference"):
+            dt.add_column(col, justify="left" if col == "Symbol" else "right")
+        for r in received.itertuples(index=False):
+            dt.add_row(f"[cyan]{r.symbol}[/cyan]", str(r.payments), f"{r.received:,.2f}",
+                       f"{r.withholding:,.2f}", f"{r.net:,.2f}", f"{r.entitled:,.2f}",
+                       _fmt_money(r.difference))
+        console.print(dt)
 
     if stats.get('slices'):
         console.print(
@@ -526,8 +584,11 @@ def _portfolio_from_db(reconcile, as_of):
             f" · median hold {stats['median_hold_days']:.0f} days · best {stats['best']}, "
             f"worst {stats['worst']}")
     console.print(
-        f"[bold]Totals:[/bold] realised {_fmt_money(s['realized'])} · unrealised "
-        f"{_fmt_money(s['unrealized'])} · dividends {s['dividends']:,.2f} · market value "
+        f"[bold]Totals:[/bold] realised {_fmt_money(s['realized'])} · fees "
+        f"{s['fees']:,.2f} · net {_fmt_money(s['realized_net'])} · unrealised "
+        f"{_fmt_money(s['unrealized'])} (buy fees on open lots {s['open_fees']:,.2f}) · "
+        f"dividends entitled {s['dividends']:,.2f}, received {s['dividends_received']:,.2f} "
+        f"(withheld {s['withholding']:,.2f}) · market value "
         f"{s['market_value']:,.2f} on cost {s['cost_basis']:,.2f}")
 
     if s['unmatched_sells']:

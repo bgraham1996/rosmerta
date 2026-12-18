@@ -12,7 +12,9 @@ ReviewCount: "0"
 
 # Cycle Objectives
 
-> [!summary] **Status 2026-12-18** (before the start): 5 of the 6 items were **done early**, on 2026-12-17 inside [[Cycle 4]]: the score, gap repair and the three small fixes. Only [[Trades and Portfolio Analytics]] phase 3 is still open, and it's blocked on the Flex query changes. Unless the Flex changes land, the cycle has room for new scope from the backlog. The Cycle 3 rule applies: anything added names what it replaces.
+> [!summary] **Status 2026-12-18** (before the start): 5 of the 6 items were **done early**, on 2026-12-17 inside [[Cycle 4]]: the score, gap repair and the three small fixes. [[Trades and Portfolio Analytics]] phase 3 was then finished on 2026-12-18 too, so the planned scope is all done and the three items added on 2026-12-18 are what's left. The Cycle 3 rule applies: anything added names what it replaces.
+>
+> **2026-12-18: three items added before the start** (bg; nothing is replaced, because the cycle hasn't begun and its planned scope is used up): [[Fundamentals Gap Detection]] as the main item, the first step of [[CI and Fetcher Test Coverage]], and finishing [[Move PostgreSQL Local]]. Suggested order: CI → Postgres defaults → fundamentals report → fetcher fixes → prod reload (after bg's D4 call). **Cut order:** the prod reload, then the fetcher fixes (the report alone still shows the holes).
 
 **Draft, 2026-12-15.** Scope picked by bg; the order and cut line below are suggestions.
 
@@ -34,17 +36,26 @@ ReviewCount: "0"
 > [!info] Suggested order: small fixes first (an afternoon, warms up the cycle) → composite score design doc → score → gap repair. Portfolio phase 3 slots in whenever the Flex changes land. **Cut order if time runs short:** gap repair, then portfolio phase 3, then the score's dashboard view (the CLI table alone is enough).
 
 > [!warning] Needs bg
-> - **Flex query 1571459 in the IB portal:** widen the period, add `ibCommission`, add Cash Transactions. Without them portfolio phase 3 can't start.
-> - **Composite score:** review the factor set and weights in `project/design/valuation-model.md` before the build.
+> - ~~**Flex query 1571459 in the IB portal**~~: done 2026-12-18 (token renewed, `ibCommission` and Cash Transactions added).
+> - ~~**Shares with no buy row:**~~ transferred in from another broker; an approximate opening lot was added 2026-12-18.
+> - ~~**Composite score:** review the factor set and weights~~ (done 2026-12-17).
+> - **Fundamentals:** answer D4 (how to reload prod) and D6 (foreign filers) in `project/design/fundamentals-quality.md` before phase 3.
 
 ## Valuation:
 - [x] [[Basic Valuation Model]] 🟢 — done early (2026-12-17): score, CLI and dashboard Score tab. (raise to 🔴 for this cycle?): design doc first (`project/design/valuation-model.md`), then factors from `price_models/` (multiples vs peers, fair-value upside, relative momentum, stretch), percentile-ranked, combined, with a CLI table and a dashboard view.
 
 ## Portfolio:
-- [ ] [[Trades and Portfolio Analytics]] 🔴: phase 3 only (D3 widen history, D4 commissions, D6 cash dividends received). Carried from [[Cycle 4]]; blocked until the Flex changes.
+- [x] [[Trades and Portfolio Analytics]] 🔴: phase 3 only (D3 widen history, D4 commissions, D6 cash dividends received). Carried from [[Cycle 4]]. **Done 2026-12-18, before the cycle started** (merges `81da847`, `45cf66f`): commissions, cash dividends (received = entitled to the cent), older history from a saved report, and an opening lot for shares transferred in. Every holding reconciles with IB.
 
 ## Data quality:
 - [x] [[Price gap repair]] 🟡 — done early (2026-12-17): gap detector over stored bars, `check gaps --list`, `--repair` through the IB path.
+
+## Data quality (added 2026-12-18):
+- [ ] [[Fundamentals Gap Detection]] 🟡: `check fundamentals` report, then fix the fetcher's 52/53-week quarter labels and the year-to-date cash flow it discards, then reload prod. Design: `project/design/fundamentals-quality.md`.
+
+## Tech debt (added 2026-12-18):
+- [ ] [[CI and Fetcher Test Coverage]] 🟡: first step only, a GitHub Actions `uv run pytest` workflow.
+- [ ] [[Move PostgreSQL Local]] 🟡: finish it: localhost code defaults, the `server-*` aliases, a check with the LAN box off.
 
 ## Small fixes:
 - [x] [[RSI Divide-by-Zero Guard]] 🟢 (done early, 2026-12-17)

@@ -35,8 +35,8 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 > [!summary] **Status 2026-12-18** (day 10 of 14)
 > - [[Headless IB]] **Done** 2026-12-17, without the launch agent: bg starts the Gateway by hand, and IBC's restarts keep it up.
 > - [[Scheduled data refresh]]: the agent runs nightly and the `pmset` wake is set. It isn't marked Done yet because the Gateway was down on 12-16 and 12-17, so those nights' prices were skipped.
-> - [[Trades and Portfolio Analytics]]: now **Blocked**. Phases 1, 2 and 4 are built, and phase 3 is waiting on the Flex query changes.
-> - Epic [[Price Models and Market Comparison]] **Done** (closed by bg). The DCF is now Backlog item [[DCF fair-value method]].
+> - [[Trades and Portfolio Analytics]]: **Done 2026-12-18.** Phase 3 (fees, cash dividends, older history) and opening lots built and loaded after bg's Flex changes; every holding reconciles with IB.
+> - Epic [[Price Models and Market Comparison]] **Done** (closed by bg). The DCF is now its own Backlog item ("DCF fair-value method", linked from the epic).
 > - **Pulled forward from [[Cycle 5]] on 2026-12-17:** [[Basic Valuation Model]] (score, CLI, Score tab), [[Price gap repair]] and the three small fixes are all Done.
 > - `main` is pushed to GitHub at `50898ce`. 449 tests pass.
 
@@ -53,7 +53,7 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 
 > [!warning] Needs bg
 > - ~~**`sudo pmset repeat wake MTWRF 22:30:00`.**~~ Set (`wakepoweron` weekdays 22:30, seen 2026-12-18).
-> - **IB portal, Flex query 1571459:** widen the period, add `ibCommission`, add Cash Transactions (portfolio D3/D4/D6). Reconcile shows SMR +15, ABT 4 and ADSK 14 held from before the history starts.
+> - **IB portal, Flex query 1571459:** widen the period, add `ibCommission`, add Cash Transactions (portfolio D3/D4/D6). ~~Done 2026-12-18.~~
 > - **Browser check** of the Portfolio view (`uv run main.py dashboard`). Market vs Asset reviewed 2026-12-15.
 > - **Reviews to mark Done:** Scheduled data refresh after a few clean nightly runs; ~~Headless IB~~ (Done 2026-12-17; the launch agent was dropped).
 > - ~~Headless IB credentials + 2FA decision~~ (done 2026-12-11: live login, weekly tap Sunday 13:00). ~~Portfolio design decisions~~ (recommended defaults applied 2026-12-14; D3/D4/D6 completion waits on the Flex changes).
@@ -64,7 +64,7 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 - [x] [[Incremental Fetch and Dedup]] 🟡: carried from [[Cycle 3]]. CLI `fetch`/`bulk price` paths, fundamentals skip, write + read `fetch_log` (the staleness check can use it), `set()` ticker dedupe. **Done 2026-12-15**: merged as `6e44d83`. `fetch price` / `bulk price` continue from the last stored bar when `--start` is omitted, sharing the date-range logic with `update_core`; watchlist tickers are de-duplicated. The per-period fundamentals skip was dropped on purpose (it saves no EDGAR request and would block restatements), and `fetch_log` was already written and read.
 
 ## Portfolio:
-- [ ] [[Trades and Portfolio Analytics]] 🔴: carried from [[Cycle 1]]. FIFO positions from `trade`, a read-only `Portfolio` analysis class, P&L + dividend income + total return, a Dash view. Could pre-fill the dividend Income tab from holdings.
+- [x] [[Trades and Portfolio Analytics]] 🔴: carried from [[Cycle 1]]. **Done 2026-12-18.** FIFO positions from `trade`, a read-only `Portfolio` analysis class, P&L + dividend income + total return, a Dash view. Could pre-fill the dividend Income tab from holdings.
 
 ## Consolidate:
 - [x] [[Finish Directory Reorg]] 🟡: carried from [[Cycle 3]]. One home for the analysis layer (`data-models/` vs `data_models.py`); fix the `raise:` syntax error in `data-models/time-periods.py`. **Done 2026-12-08**: merged as PR #45 (`a0674de`). `data_models/` is now a package holding the stubs; both repo syntax errors fixed.

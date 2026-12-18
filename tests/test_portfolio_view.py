@@ -27,11 +27,16 @@ class _Cur:
     def execute(self, sql, params=()):
         s = ' '.join(sql.split())
         if 'FROM trade t' in s:
-            self.rows = [r for r in self.db['trades'] if r[5] <= params[0]]
+            self.rows = [tuple(r) + (None,) * (7 - len(r)) for r in self.db['trades']
+                         if r[5] <= params[0]]
         elif 'FROM price_bars' in s:
             self.rows = [r for r in self.db['closes'] if r[0] in params[0]]
         elif 'FROM dividends' in s:
             self.rows = [r for r in self.db['divs'] if r[0] in params[0] and r[1] <= params[1]]
+        elif 'FROM opening_lot' in s:
+            self.rows = [r for r in self.db.get('opening', []) if r[3] <= params[0]]
+        elif 'FROM cash_transaction' in s:
+            self.rows = [r for r in self.db.get('cash', []) if r[3] <= params[0]]
         else:
             raise AssertionError(s)
 
@@ -51,14 +56,14 @@ class _Conn:
 def portfolio():
     db = {
         'trades': [
-            (1, 'KO', 'SELL', 7, 70.0, _utc(2026, 3, 27)),
+            (1, 'KKK', 'SELL', 7, 70.0, _utc(2026, 3, 20)),
             (2, 'PFE', 'BUY', 100, 25.0, _utc(2026, 4, 1)),
             (3, 'PFE', 'SELL', 40, 27.0, _utc(2026, 6, 1)),
             (4, 'BMY', 'BUY', 10, 50.0, _utc(2026, 4, 2)),
             (5, 'BMY', 'SELL', 10, 48.0, _utc(2026, 7, 2)),
-            (6, 'OKLO', 'BUY', 32, 42.8, _utc(2026, 8, 1)),
+            (6, 'OOO', 'BUY', 30, 40.0, _utc(2026, 8, 1)),
         ],
-        'closes': [('PFE', 29.26, _utc(2026, 12, 11, 20)), ('OKLO', 18.14, _utc(2026, 12, 11, 20))],
+        'closes': [('PFE', 29.26, _utc(2026, 12, 11, 20)), ('OOO', 20.0, _utc(2026, 12, 11, 20))],
         'divs': [('PFE', date(2026, 5, 8), 0.43), ('PFE', date(2026, 8, 1), 0.43)],
     }
     return Portfolio(_Conn(db), as_of='2026-12-14')
@@ -69,13 +74,16 @@ def test_book_view_data(portfolio):
     labels = dict(v['headline'])
     assert labels['Realised (gross)'] == '+60.00'                   # PFE +80, BMY −20
     assert labels['Holdings / trades'] == '2 / 6'
-    assert len(v['warnings']) == 1 and 'KO 7 (2026-03-27)' in v['warnings'][0]
-    assert [r['symbol'] for r in v['holdings_rows']] == ['OKLO', 'PFE']
+    assert len(v['warnings']) == 2 and 'KKK 7 (2026-03-20)' in v['warnings'][0]
+    assert 'no stored commission' in v['warnings'][1]        # fixture trades carry no fees
+    assert labels['Fees (closed)'] == '0.00' and labels['Realised (net)'] == '+60.00'
+    assert labels['Dividends received (net)'] == '0.00'      # no cash_transaction rows
+    assert [r['symbol'] for r in v['holdings_rows']] == ['OOO', 'PFE']
     assert v['holdings_rows'][1]['last_bar_ts'] == '2026-12-11 20:00'
     assert v['closed_rows'][0]['close_dt'] == '2026-07-02'           # newest exit first
     stats = dict(v['stat_items'])
     assert stats['Win rate'].startswith('50%') and stats['Closed slices'].startswith('2')
-    assert v['symbols'] == ['BMY', 'KO', 'OKLO', 'PFE']
+    assert v['symbols'] == ['BMY', 'KKK', 'OOO', 'PFE']
     assert v['default_symbol'] == 'PFE'                               # largest market value
     json.dumps(v['holdings_rows'] + v['closed_rows'] + v['dividend_rows'])
     assert {r['ex_date'] for r in v['dividend_rows']} == {'2026-05-08', '2026-08-01'}
@@ -87,11 +95,11 @@ def test_book_view_data(portfolio):
 
 def test_unpriced_warning_and_chart_helpers(portfolio):
     portfolio.get_holdings()
-    portfolio._holdings.loc[portfolio._holdings['symbol'] == 'OKLO', 'price_missing'] = True
-    portfolio._holdings.loc[portfolio._holdings['symbol'] == 'OKLO',
+    portfolio._holdings.loc[portfolio._holdings['symbol'] == 'OOO', 'price_missing'] = True
+    portfolio._holdings.loc[portfolio._holdings['symbol'] == 'OOO',
                             ['last_close', 'market_value', 'unrealized']] = float('nan')
     v = pv.book_view_data(portfolio)
-    assert any('No stored prices for OKLO' in w for w in v['warnings'])
+    assert any('No stored prices for OOO' in w for w in v['warnings'])
     t = pv.symbol_trades(v['trades'], 'PFE')
     assert t['side'].tolist() == ['BUY', 'SELL'] and t['dt'].dt.tz is None
     assert pv.avg_cost_for(v['holdings'], 'PFE') == pytest.approx(25.0)

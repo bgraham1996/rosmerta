@@ -1,15 +1,17 @@
 ---
 FileType: 🚥 Dev Item
 Type: Tech-Debt
-Status: Backlog
+Status: Planned
 Priority: 🟡
 Bucket: tech-debt
-Cycle:
+Cycle: "5"
 DependsOn: 
 StartDate: 
 EndDate: 
 tags: 
 ---
+> [!info] **2026-12-18: scheduled into [[Cycle 5]] to finish** (bg). Three steps are left: code defaults to localhost (`db_config.py`, `db/rebuild.sh`), retire or update the `server-*` aliases and `pgcli` docs, then check everything with the LAN box off.
+
 > [!info] 2026-12-15: **partly done** (found during the board tidy; bg confirmed "partly; keep it open"). Prod (`rosmerta__prod`) already runs on this Mac: `.env` has `DB_HOST=localhost`, and Homebrew PostgreSQL 15.14 listens on `127.0.0.1:5432`. The nightly refresh and the dashboard use it. CLAUDE.md and README corrected the same day. **Left:** retire or update the `server-*` zsh aliases and the `pgcli` notes; decide what happens to the copy on the Ubuntu box; check everything works with that box off; the code defaults (`db_config.py`, `db/rebuild.sh`) still say `10.0.0.1`.
 
 # Summary

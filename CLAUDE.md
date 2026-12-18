@@ -76,9 +76,19 @@ All commands accept `--no-db` (skip persistence) where persistence applies. Comm
 - `fetch fundamentals <TICKER> [-s -e]` — financial statements from EDGAR (omit dates for all).
 - `fetch dividends <TICKER> [-s -e]` — dividend ex-dates + amounts from IB, derived from daily
   adjusted vs unadjusted closes (default last 10 years; needs IB Gateway).
-- `fetch trades [-s -e]` — executed trades from the IB Flex Web Service (query 1571459; no
-  Gateway; `IB_FLEX_TOKEN` / `IB_FLEX_TRADES_QUERY_ID` in `.env`) into `transaction`/`trade`.
+- `fetch trades [-s -e] [--file X.xml ...]` — executed trades from the IB Flex Web Service
+  (query 1571459; no Gateway; `IB_FLEX_TOKEN` / `IB_FLEX_TRADES_QUERY_ID` in `.env`) into
+  `transaction`/`trade`, with each trade's commission (`trade.commission`, a positive cost). The
+  report's Cash Transactions (dividends, payments in lieu, withholding) go into
+  `cash_transaction`. `--file` loads XML saved from a manual portal run instead (no token, no
+  throttle). It's for history the Web Service can't serve, since a query covers at most 365
+  days. Re-runs are idempotent (`ib_trade_id`; `(source, source_id)`) and fill in missing
+  commissions.
   **One SendRequest per ~15 minutes at most**: IB locks the token after repeated attempts.
+  Only the soft "could not be generated" throttle is retried. An expired or invalid token, a bad
+  query id or a lockout fails at once with the fix in the message (`_FLEX_FATAL_ERRORS`), and
+  `refresh run` records the reason. The token expires periodically (last on 2026-12-17); renew it
+  in the IB portal and update `IB_FLEX_TOKEN`.
 - `portfolio` — current IB positions with P&L (no DB). `portfolio --db [--reconcile] [--as-of
   YYYY-MM-DD]` instead shows the book derived from stored trades (`data_models/portfolio.py`):
   holdings with unrealised P&L, realised by symbol, closed-trade stats, entitled dividends, and
@@ -340,8 +350,13 @@ Weights are a decision, not fitted. Tested in `tests/test_valuation_score.py`.
 Design: `project/design/portfolio-analytics.md`, applied with its recommended defaults. `trade` is
 the source of truth and positions are derived each run; nothing is written to `position`.
 - `fifo_match(trades, opening_lots=None)` → `(open_lots, closed, unmatched)`. FIFO per symbol in
-  `(dt, trade_id)` order. Long-only: a sell with no earlier buy goes to `unmatched` (shares bought
-  before the Flex history starts) and is never invented.
+  `(dt, trade_id)` order. Long-only: a sell with no earlier buy goes to `unmatched` and is never
+  invented. Shares with no buy row at all (transfers in from another broker) come
+  from the **`opening_lot`** table, which `Portfolio.get_opening_lots` reads as synthetic BUYs at
+  `as_of` with no fee. Lot figures are personal: insert them in the DB (template in
+  `migrations/add_opening_lot.sql`), never commit them. **This repo is public**: keep personal
+  portfolio figures (P&L, dividends, fees, cost basis, position sizes, trade prices) out of
+  docs, board notes, tests and commit messages.
 - `attach_dividends` adds *entitled* income from `dividends` (`ib_adjusted`): shares held at the
   close before each ex-date × amount. Buying on the ex-date isn't entitled; selling on it is.
 - `holdings` gives NaN unrealised plus a `price_missing` flag when a symbol has no bars, never 0.
@@ -350,9 +365,17 @@ the source of truth and positions are derived each run; nothing is written to `p
 
 `Portfolio(conn, as_of=None)` wraps it, lazy-cached like `Asset`/`Market`, with `get_lots`,
 `get_holdings`, `get_closed_positions`, `get_unmatched`, `get_dividend_events`, `realized_pl(by=)`,
-`unrealized_pl`, `get_performance_stats` and `summary`. **All P&L is gross of commissions** (the
-Flex query has no commission field) and dividends are gross of withholding. Tested in
-`tests/test_portfolio.py`.
+`unrealized_pl`, `get_performance_stats` and `summary`. Phase 3 (2026-12-18) added fees and
+received dividends:
+- **Fees:** `trade.commission` is spread per share through FIFO. Each closed slice has `fees` (its
+  share of the buy and sell commissions) and `realized_net`, and each open lot keeps its buy fees.
+  Price P&L columns stay gross. An unknown commission gives NaN fees, never 0, and `summary`
+  counts them in `fees_missing`.
+- **Dividends:** `dividends_received` / `get_dividends_received` give the cash per symbol from
+  `cash_transaction`: received, withholding, net, beside the entitled figure. The difference
+  shows payments after `as_of` or holdings the trades don't explain.
+
+Tested in `tests/test_portfolio.py` and `tests/test_portfolio_phase3.py`.
 
 ### `indicators.py` — indicator registry
 
@@ -381,7 +404,7 @@ Views: `asset_deep_dive`, `watchlist_overview`, `dividend_returns`, `market_vs_a
 - **Trade chart**: a traded symbol's daily price with buy/sell markers and average cost while
   held.
 
-It says throughout that P&L is gross. Helpers (`book_view_data`, `symbol_trades`, `avg_cost_for`)
+It labels price P&L as gross and shows fees, net and dividends received beside it. Helpers (`book_view_data`, `symbol_trades`, `avg_cost_for`)
 are tested in `tests/test_portfolio_view.py`; figures live in `dashboards/figures/portfolio.py`.
 
 `market_vs_asset` (watchlist + benchmark: SPY / XLV / watchlist average / peer group) has five tabs
@@ -431,7 +454,9 @@ the test suite still start when Postgres is down.
   the `updated_at` trigger, views `v_active_tags` / `v_latest_fundamentals`, and the
   `price_hourly` back-compat view of hourly `price_bars` rows; writes go to `price_bars`), then
   `db/create/watchlists.sql` (`watchlist_members`, `v_watchlists`) and
-  `db/create/portfolio.sql` (`transaction`, `trade`, `transfer`, `position`). `db/rebuild.sh`
+  `db/create/portfolio.sql` (`transaction`, `trade`, `transfer`, `position`, `cash_transaction`,
+  `opening_lot`;
+  `trade.commission` from `migrations/add_trade_commission_and_cash_transactions.sql`). `db/rebuild.sh`
   applies them in order and refuses to run on a database that already has tables. The bundle
   matches prod exactly, column order included (later `ALTER`-added columns sit at the end of each
   table). `db/init_legacy.sql` is the archived pre-reconcile file; don't use it.

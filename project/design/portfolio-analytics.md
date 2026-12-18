@@ -1,15 +1,21 @@
 # Design: Portfolio Analytics
 
-_Status: **phases 1, 2 and 4 (Dash view) built 2026-12-14 with the recommended defaults** ·
-phase 3 waits on the Flex query changes · first draft 2026-08-01 · revised 2026-11-18 · owner: bg_
+_Status: **done 2026-12-18.** Phases 1, 2 and 4 (Dash view) built 2026-12-14 with the
+recommended defaults; phase 3 (fees, cash dividends, history from saved reports) and opening
+lots (D3B) built and loaded into prod 2026-12-18 · first draft 2026-08-01 · revised 2026-11-18 ·
+owner: bg_
+
+> **Privacy (2026-12-18):** this repo is public, so this doc gives no personal portfolio
+> figures (P&L, dividends received, fees, cost basis, position sizes, trade prices). Run
+> `rosmerta portfolio --db [--reconcile]` locally to see them.
+
 
 **Built (2026-12-14).** `data_models/portfolio.py` (FIFO engine, entitled dividends, holdings,
 stats, reconcile), `rosmerta portfolio --db [--reconcile] [--as-of]`, the `holdings` watchlist
-(ABT, ADSK, BNTX, OKLO, SMR; in the scheduled refresh), and the `portfolio` Dash view. On prod it
-reproduces the November probe: realised +697.41 gross over 20 closed slices (19 W / 1 L, median
-hold 49 days), entitled dividends 55.29. `--reconcile` shows the gaps Decision 3 predicted: SMR
-(+15), ABT (4) and ADSK (14) held from before the Flex history, and 4 orphan sells (KO 7, PFE 5,
-ADSK 4, DOMO 20). Decisions 3, 4 and 6 still need bg's Flex portal changes before phase 3.
+(in the scheduled refresh), and the `portfolio` Dash view. On prod it reproduced the November
+probe. `--reconcile` showed the gaps Decision 3 predicted: shares held from before the Flex
+history, and 4 sells with no earlier buy. Decisions 3, 4 and 6 then waited on bg's Flex portal
+changes (done 2026-12-18).
 `build positions` materialisation was not built (Decision 2).
 
 Turns executed trades (`fetch trades` → `transaction`/`trade`) into a **position and performance
@@ -47,16 +53,16 @@ Read-only run of the FIFO algorithm below over prod `trade`:
 | | |
 |---|---|
 | Trades / symbols | 39 / 12 (22 BUY, 17 SELL), 2026-03-27 → 2026-11-04 |
-| Closed FIFO slices | 20 (19 wins, 1 loss); hold 0–96 days, median 49 |
+| Closed FIFO slices | 20; hold 0–96 days, median 49 |
 | Multi-slice symbols | 5 (partial exits and multi-lot buys are normal here, not edge cases) |
 | Same-second split fills | yes (ABT ×2, GILD ×2, MDT ×2) |
-| **Sells with no prior buy** | **4: KO 7 (03-27), PFE 5 (04-15), ADSK 4 (04-27), DOMO 20 (09-18)** |
-| Open after matching | SMR 2 @ 8.515, OKLO 32 @ 42.80, BNTX 10 @ 101.77 |
-| Price for held symbols | SMR, BNTX have `1 hour` bars to 2026-11-12; **OKLO has none** (not in `core`) |
+| **Sells with no prior buy** | **4** (in 4 symbols) |
+| Open after matching | 3 symbols |
+| Price for held symbols | 2 have `1 hour` bars to 2026-11-12; **1 has none** (not in `core`) |
 | Flex fields available | `tradeID, symbol, conid, buySell, quantity, tradePrice, dateTime, orderTime, listingExchange`. **No commission, no currency.** |
 
 The four orphan sells are shares bought **before 2026**: the Flex query's period is *YearToDate*,
-so their buys were never downloaded. Without them, realized P&L (gross 697.41 today) is incomplete
+so their buys were never downloaded. Without them, realized P&L is incomplete
 and "open holdings" is only the part of the book bought this year.
 
 ## Source of truth
@@ -99,7 +105,7 @@ Positions bought before the trade data starts have no `BUY` row. Options:
 |---|---|---|---|
 | **A. Widen the Flex history** | Set the query period to the longest IB allows and re-ingest (idempotent on `ib_trade_id`) | Real fills, exact cost and dates; no new concepts | IB caps a Flex period (I believe 365 days, to check in the portal), so trades from before then are still missing; needs a portal change |
 | **B. Opening-balance lots** | Seed one synthetic lot per symbol held at a cut-off date (qty, cost basis, as-of date) from IB's *Open Positions* Flex section or a statement | Complete book from a known date, whatever IB's history limit | Synthetic entries: holding periods for those lots start at the cut-off, not the real buy |
-| **C. Ignore and flag** | Treat orphan sells as data gaps: log them and exclude them from realized P&L | Zero work | Realized P&L and win rate silently incomplete; DOMO's 20-share sale vanishes |
+| **C. Ignore and flag** | Treat orphan sells as data gaps: log them and exclude them from realized P&L | Zero work | Realized P&L and win rate silently incomplete; whole sales vanish |
 
 **Recommendation: A, then B for whatever's left.** Widen the query first: if it covers every orphan
 sell, no synthetic lots are needed. For anything older, add opening-balance lots from IB's
@@ -124,7 +130,7 @@ portal change now so commissions start accumulating, and net them in phase 3.
 - **Price source:** latest `close` from `price_bars` with `bar_size='1 hour'` via
   `ohlcv_store.read_bars` (not the legacy `price_hourly` view). Report the bar's timestamp next to
   each value so staleness is visible. As-of evaluation uses the last bar at or before `as_of`.
-- **Held symbols without prices** (OKLO today): unrealized = NaN with a "no price" flag, never 0.
+- **Held symbols without prices** (one at the time): unrealized = NaN with a "no price" flag, never 0.
   Fix the gap with a `holdings` watchlist that the portfolio layer can *report* (symbols held but
   missing bars). The refresh workflows, and later `[[Scheduled data refresh]]`, fetch it alongside
   `core`. The analysis layer itself never fetches.
@@ -270,6 +276,96 @@ fresh-create bundle under `[[Reconcile DB schema - init migrations and scripts]]
 3. **Completeness:** `opening_lot` for any remaining orphans; commissions → net P&L; Flex Cash
    Transactions → dividends received and withholding.
 4. **Dash view**; optional `build positions` materialization.
+
+## As built: phase 3 (2026-12-18)
+
+bg renewed the Flex token and changed query `1571459` on 2026-12-18: `ibCommission` and
+`ibCommissionCurrency` were added to Trades, and the Cash Transactions section was added. bg
+also saved a manual portal run for 2025-04-16 → 2026-04-16 as XML. Merge `81da847`.
+
+**Code:**
+- Migration `db/db_scripts/migrations/add_trade_commission_and_cash_transactions.sql`, with
+  the matching change in `db/create/portfolio.sql`:
+  - `trade.commission` (a **positive** cost; IB's `ibCommission` is negative cash, so the
+    ingest flips the sign) and `trade.commission_currency`;
+  - a new `cash_transaction` table (`txn_type` dividend / payment_in_lieu / withholding_tax /
+    other, signed `amount`, `pay_date`, `ex_date`, unique on `(source, source_id)`).
+- `price_retrival/trades_api.py`:
+  - stores the commission on new trades and fills it in on stored trades by `ib_trade_id`;
+  - `parse_cash_transactions` keeps DETAIL rows only and normalises the types, then
+    `_save_cash_transactions` stores them (`ON CONFLICT DO NOTHING`);
+  - `load_report_file` plus `fetch trades --file X.xml` load a report saved from the portal,
+    with no token and no throttle.
+- `data_models/portfolio.py`:
+  - `fifo_match` spreads each trade's commission per share, so every closed slice has `fees`
+    (its share of the buy and sell commissions) and `realized_net`, and open lots keep their
+    buy fees. Unknown commission → NaN, never 0.
+  - `dividends_received` compares cash received and withheld per symbol with the entitled
+    figure.
+  - `Portfolio.get_dividends_received`; `summary` gains `fees`, `realized_net`,
+    `fees_missing`, `open_fees`, `dividends_received` and `withholding`.
+- `portfolio --db` and the Dash view show fees, net and dividends received.
+- Tests: `tests/test_portfolio_phase3.py` (12). Suite 468.
+
+**Differences from the plan:**
+- **D3 widen history:** the Flex Web Service caps a query at 365 days, so older history comes
+  from **saved portal runs** loaded with `--file`, not from the query period.
+- **D4:** commissions are stored as positive costs, not IB's sign. Price P&L columns stay
+  gross, and fees and net sit beside them rather than replacing them.
+- **D6:** cash goes into a new `cash_transaction` table, not the old `transfer` table. That
+  table has no symbol, type or vendor id.
+
+## Findings: prod load (2026-12-18)
+
+Backup first: `db_exports/portfolio_backup_2026-12-18_pre_phase3.sql` (gitignored). Then:
+- **The saved file (2025-04-16 → 2026-04-16):** 9 trades inserted, 2 commissions filled in, 14
+  cash rows.
+- **One live Web Service fetch:** 0 new trades, **38 commissions filled in**, 14 new cash rows.
+  The query period is unconfirmed: it was YearToDate before the edit, and nothing in the
+  counts tells it apart from Last 365 Days.
+
+| | Before (2026-12-14) | After |
+|---|---|---|
+| Trades | 39 (from 2026-03) | 49 (from 2025-06), all with a commission |
+| Sells with no earlier buy | 4 | 2, in one symbol (shares transferred in) |
+
+- **Realised P&L changed materially** once the 2025 history was in. Sells that had been left
+  out as unmatched now count, and older lots are first in line under FIFO, so later sells match
+  against different costs. This is why D3 matters.
+- **Entitled and received dividends agree to the cent for every payer.** That validates the
+  per-share entitlement model (D6) against IB's actual cash.
+- **Withholding is 15%** throughout (US treaty rate).
+- **Open at that point:** the remaining unmatched sells were shares transferred in (resolved
+  with `opening_lot`, below), and a reconcile run, which waited for the Gateway.
+
+## As built: opening lots (2026-12-18)
+
+bg explained the last gap: those shares were **transferred in from another broker**, so they
+will never have a buy row. bg chose **an approximate lot for now** (option 3 of three offered:
+exact acquisition records from the other broker, IB Open Positions at lot level, or one lot at
+IB's average cost).
+
+- Migration `add_opening_lot.sql` + create bundle: `opening_lot` (`stock_id, quantity,
+  cost_price, commission DEFAULT 0, as_of, source, note`). `Portfolio.get_opening_lots` reads
+  rows up to `as_of` (unless lots are passed in), and FIFO treats them as synthetic BUYs.
+- Prod: one opening lot, `source = 'ib_avg_cost'`, dated at the start of the loaded trade
+  history (before the first sale it covers; the real transfer date isn't stored). Its figures
+  live only in the DB.
+- **How the cost was derived.** IB's average cost covers all the shares it holds now, which
+  under IB's default FIFO include shares bought at IB later. So the lot's cost is IB's total
+  cost minus those later buys (with fees), divided by the transferred shares still held. A
+  first insert used IB's blended average directly, which understated the transferred cost; it
+  was corrected the same day.
+  - **Check:** the derived holding's average cost equals IB's.
+  - **Reconcile:** every held symbol matches IB.
+- **Effect on the book:** no unmatched sells are left. Realised P&L changed materially, because
+  sells of the transferred shares now count at their cost, and FIFO now matches one later sell
+  against the older transferred lot instead of a later buy.
+- Limits of the approximation: one cost for every transferred share (they were acquired at
+  different prices), it assumes IB matched FIFO, and holding periods start at the lot date, not
+  the real acquisition dates. To make it exact, replace the row with one row per acquisition
+  from the other broker's records.
+- Tests: `tests/test_portfolio_phase3.py` (+2). Suite 470.
 
 ## Links
 

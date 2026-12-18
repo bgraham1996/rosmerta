@@ -56,18 +56,18 @@ def test_same_second_split_fills_match_in_trade_id_order():
 
 
 def test_orphan_sell_is_reported_not_invented():
-    t = _trades([(1, 'KO', 'SELL', 7, 60.0, '2026-03-27 18:42'),
+    t = _trades([(1, 'KKK', 'SELL', 7, 60.0, '2026-03-20 18:42'),
                  (2, 'A', 'BUY', 5, 10.0, '2026-04-01 15:00'),
                  (3, 'A', 'SELL', 8, 12.0, '2026-04-02 15:00')])
     open_lots, closed, unmatched = pf.fifo_match(t)
-    assert unmatched[['symbol', 'qty']].values.tolist() == [['KO', 7.0], ['A', 3.0]]
+    assert unmatched[['symbol', 'qty']].values.tolist() == [['KKK', 7.0], ['A', 3.0]]
     assert closed['realized'].sum() == pytest.approx(10.0)  # only the 5 matched shares
     assert open_lots.empty
 
 
 def test_opening_lot_is_matched_and_flagged_synthetic():
-    t = _trades([(1, 'KO', 'SELL', 7, 70.0, '2026-03-27 18:42')])
-    opening = pd.DataFrame({'symbol': ['KO'], 'qty': [10], 'price': [60.0],
+    t = _trades([(1, 'KKK', 'SELL', 7, 70.0, '2026-03-20 18:42')])
+    opening = pd.DataFrame({'symbol': ['KKK'], 'qty': [10], 'price': [60.0],
                             'dt': [pd.Timestamp('2026-01-01')]})
     open_lots, closed, unmatched = pf.fifo_match(t, opening)
     assert unmatched.empty and bool(closed.loc[0, 'synthetic_open'])
@@ -106,14 +106,14 @@ def test_dividends_after_as_of_are_ignored():
 def test_holdings_unrealized_and_missing_price():
     t = _trades([(1, 'A', 'BUY', 10, 10.0, '2026-01-05 15:00'),
                  (2, 'A', 'BUY', 10, 20.0, '2026-01-06 15:00'),
-                 (3, 'OKLO', 'BUY', 32, 42.8, '2026-08-01 15:00')])
+                 (3, 'OOO', 'BUY', 30, 40.0, '2026-08-01 15:00')])
     open_lots = pf.fifo_match(t)[0]
     px = pd.DataFrame({'symbol': ['A'], 'close': [18.0], 'ts': [_dt('2026-12-11 20:00')]})
     h = pf.holdings(open_lots, px).set_index('symbol')
     assert h.loc['A', 'avg_cost'] == pytest.approx(15.0)
     assert h.loc['A', 'unrealized'] == pytest.approx(60.0)
     assert h.loc['A', 'lots'] == 2 and not h.loc['A', 'price_missing']
-    assert np.isnan(h.loc['OKLO', 'unrealized']) and h.loc['OKLO', 'price_missing']
+    assert np.isnan(h.loc['OOO', 'unrealized']) and h.loc['OOO', 'price_missing']
 
 
 def test_performance_stats_and_realized_summary():
@@ -172,11 +172,17 @@ class _Cur:
         self.db['calls'].append(s[:30])
         if 'FROM trade t' in s:
             cutoff = params[0]
-            self.rows = [r for r in self.db['trades'] if r[5] <= cutoff]
+            # Rows without a commission column get None (unknown fee).
+            self.rows = [tuple(r) + (None,) * (7 - len(r)) for r in self.db['trades']
+                         if r[5] <= cutoff]
         elif 'FROM price_bars' in s:
             self.rows = [r for r in self.db['closes'] if r[0] in params[0]]
         elif 'FROM dividends' in s:
             self.rows = [r for r in self.db['divs'] if r[0] in params[0] and r[1] <= params[1]]
+        elif 'FROM opening_lot' in s:
+            self.rows = [r for r in self.db.get('opening', []) if r[3] <= params[0]]
+        elif 'FROM cash_transaction' in s:
+            self.rows = [r for r in self.db.get('cash', []) if r[3] <= params[0]]
         else:
             raise AssertionError(s)
 
@@ -201,10 +207,10 @@ def book():
     return {
         'calls': [],
         'trades': [
-            (1, 'KO', 'SELL', 7, 70.0, _utc(2026, 3, 27)),                     # orphan
+            (1, 'KKK', 'SELL', 7, 70.0, _utc(2026, 3, 20)),                     # orphan
             (2, 'PFE', 'BUY', 100, 25.0, _utc(2026, 4, 1)),
             (3, 'PFE', 'SELL', 40, 27.0, _utc(2026, 6, 1)),
-            (4, 'OKLO', 'BUY', 32, 42.8, _utc(2026, 8, 1)),
+            (4, 'OOO', 'BUY', 30, 40.0, _utc(2026, 8, 1)),
         ],
         'closes': [('PFE', 29.26, _utc(2026, 12, 11, 20))],
         'divs': [('PFE', date(2026, 5, 8), 0.43), ('PFE', date(2026, 8, 1), 0.43)],
@@ -219,7 +225,7 @@ def test_portfolio_end_to_end(book):
     # dividends: 100 shares at ex 05-08 (40 of them in the closed slice), 60 at 08-01
     assert s['dividends'] == pytest.approx(100 * 0.43 + 60 * 0.43)
     assert s['unmatched_sells'] == 1 and s['unmatched_shares'] == 7
-    assert s['unpriced'] == ['OKLO']
+    assert s['unpriced'] == ['OOO']
     assert s['unrealized'] == pytest.approx(60 * (29.26 - 25.0))
     h = p.get_holdings().set_index('symbol')
     assert h.loc['PFE', 'last_bar_ts'] == _utc(2026, 12, 11, 20)

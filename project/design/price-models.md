@@ -70,3 +70,10 @@ A new read-only module, `market_comparison.py`, mirrors `dividend_analysis.py`: 
   on 2026-08-19 needs checking. `suspect_moves` lists them; nothing is filtered silently.
 - **TECH retired from core** (2026-12-13, bg's decision): IB has no security definition for it
   (error 200). Restore SQL is in `db/db_scripts/seeds/retire_tech_from_core.sql`.
+
+## Follow-up: fundamentals quality (2026-12-18)
+
+`ttm_table`'s cash-flow fallback and its "ignore Q1–Q4 labels" rule work around two fetcher
+bugs: year-to-date cash flow is discarded, and quarters are mislabelled for 52/53-week fiscal
+calendars. The fix and a `check fundamentals` report are proposed in `fundamentals-quality.md`
+(Cycle 5).
