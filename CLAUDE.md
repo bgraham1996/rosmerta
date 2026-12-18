@@ -267,15 +267,17 @@ The "market" side of market-vs-asset comparison (design: `project/design/price-m
 Same two layers as `dividend_analysis`: `load_comparison_data(conn, list_name='core')` loads
 members, daily closes, benchmark-ETF closes, `industry`/`sector` tags and fundamentals (reusing
 `dividend_analysis` loaders; 15-minute cache, `clear_cache()`), and everything else is a pure
-function on DataFrames. Benchmark ETFs (SPY, XLV) live in their own **`benchmarks` watchlist,
-never `core`** (seeded in prod 2026-12-11 via `db/db_scripts/seeds/benchmarks_watchlist.sql`; refresh
-with `bulk price --list benchmarks`). Averages (`average_returns`: `equal` / `median` / `cap`, cap
+function on DataFrames. Benchmark ETFs live in their own **`benchmarks` watchlist, never
+`core`**: SPY and XLV (seeded in prod 2026-12-11), plus the other ten SPDR sector ETFs (XLK XLF XLE
+XLI XLB XLU XLP XLY XLRE XLC, seeded 2026-12-18; `SECTOR_ETFS` maps each `sector` tag to its ETF).
+Seed: `db/db_scripts/seeds/benchmarks_watchlist.sql`; refresh with `bulk price --list benchmarks`. Averages (`average_returns`: `equal` / `median` / `cap`, cap
 weights from the *previous* day's market cap with shares counted after a filing lag) are taken
 per day over members that have a return, so short-history stocks join when their data starts.
 `resolve_peer_groups` picks industry → sector → universe (a group needs ≥ `MIN_GROUP_SIZE` = 5
 members) and peer averages always leave the stock itself out. `benchmark_returns` /
 `benchmark_indices` give every benchmark side by side; `stock_vs_benchmarks` gives one stock
-beside SPY/XLV, the universe and its peers. `suspect_moves` lists implausible single-day moves
+beside `CORE_BENCHMARKS` (SPY, XLV), its own sector ETF (`sector_etf_for`), the universe and its
+peers. The other sector ETFs are left out so the Stock tab chart stays readable. `suspect_moves` lists implausible single-day moves
 (nothing is filtered silently). Tested in `tests/test_market_comparison.py`.
 
 The "asset" side lives in the same module: `relative_metrics(data, benchmark='universe'|'peers'|

@@ -274,6 +274,41 @@ def test_stock_vs_benchmarks_leaves_stock_out(stub):
         mc.stock_vs_benchmarks(data, 'ZZZ')
 
 
+def test_sector_etf_map_covers_every_benchmark_sector():
+    # every sector ETF is a known benchmark, and each sector has its own ETF
+    assert set(mc.SECTOR_ETFS.values()) <= set(mc.BENCHMARK_SYMBOLS)
+    assert len(set(mc.SECTOR_ETFS.values())) == len(mc.SECTOR_ETFS) == 11
+    assert set(mc.CORE_BENCHMARKS) <= set(mc.BENCHMARK_SYMBOLS)
+
+
+def test_sector_etf_for():
+    tags = pd.DataFrame([('A', 'sector', 'technology'), ('A', 'industry', 'chips'),
+                         ('B', 'sector', 'unknown_sector')],
+                        columns=['symbol', 'category', 'tag'])
+    assert mc.sector_etf_for(tags, 'A') == 'XLK'
+    assert mc.sector_etf_for(tags, 'B') is None              # no ETF for the tag
+    assert mc.sector_etf_for(tags, 'Z') is None              # untagged
+    assert mc.sector_etf_for(pd.DataFrame(), 'A') is None
+
+
+def test_stock_vs_benchmarks_keeps_core_and_own_sector_etf(stub):
+    d = [date(2024, 1, 1), date(2024, 1, 2), date(2024, 1, 3)]
+    stub.tables['closes']['benchmarks'] += [
+        (sym, dd, p) for sym in ('XLV', 'XLK', 'XLE') for dd, p in zip(d, [50, 51, 52])]
+    stub.tables['tags']['core'] = [('A', 'sector', 'technology'),
+                                   ('B', 'sector', 'healthcare'),
+                                   ('C', 'sector', 'healthcare')]
+    data = mc.load_comparison_data(stub)
+    # A (technology): SPY + XLV always, plus XLK; never the unrelated XLE
+    assert list(mc.stock_vs_benchmarks(data, 'A').columns) == \
+        ['stock', 'SPY', 'XLV', 'XLK', 'universe', 'peers']
+    # B (healthcare): its sector ETF is XLV, already a core benchmark
+    assert list(mc.stock_vs_benchmarks(data, 'B').columns) == \
+        ['stock', 'SPY', 'XLV', 'universe', 'peers']
+    # benchmark_returns still carries every stored ETF
+    assert {'SPY', 'XLV', 'XLK', 'XLE'} <= set(mc.benchmark_returns(data).columns)
+
+
 def test_cap_method_end_to_end_without_fundamentals(stub):
     data = mc.load_comparison_data(stub)
     # no shares known -> no weights -> NaN, never an exception

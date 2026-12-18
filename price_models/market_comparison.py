@@ -47,6 +47,33 @@ BENCHMARK_LIST = 'benchmarks'
 BENCHMARK_SYMBOLS = {
     'SPY': 'S&P 500 (market)',
     'XLV': 'Health Care Select Sector (healthcare)',
+    'XLK': 'Technology Select Sector (technology)',
+    'XLF': 'Financial Select Sector (financials)',
+    'XLE': 'Energy Select Sector (energy)',
+    'XLI': 'Industrial Select Sector (industrials)',
+    'XLB': 'Materials Select Sector (materials)',
+    'XLU': 'Utilities Select Sector (utilities)',
+    'XLP': 'Consumer Staples Select Sector (consumer staples)',
+    'XLY': 'Consumer Discretionary Select Sector (consumer discretionary)',
+    'XLRE': 'Real Estate Select Sector (real estate, from 2015)',
+    'XLC': 'Communication Services Select Sector (communication services, from 2018)',
+}
+#: ETFs every stock is compared against in ``stock_vs_benchmarks``: the market,
+#: plus XLV because ~40% of ``core`` is healthcare.
+CORE_BENCHMARKS = ('SPY', 'XLV')
+#: ``sector`` tag -> its SPDR Select Sector ETF (all stored in ``benchmarks``).
+SECTOR_ETFS = {
+    'communication_services': 'XLC',
+    'consumer_discretionary': 'XLY',
+    'consumer_staples': 'XLP',
+    'energy': 'XLE',
+    'financials': 'XLF',
+    'healthcare': 'XLV',
+    'industrials': 'XLI',
+    'materials': 'XLB',
+    'real_estate': 'XLRE',
+    'technology': 'XLK',
+    'utilities': 'XLU',
 }
 #: Averaging methods for return indices (D3).
 METHODS = ('equal', 'median', 'cap')
@@ -619,13 +646,29 @@ def benchmark_indices(data: ComparisonData, method: str = 'equal',
     return pd.DataFrame({c: index_from_returns(r[c]) for c in r.columns}, index=r.index)
 
 
+def sector_etf_for(tags: pd.DataFrame, symbol: str) -> Optional[str]:
+    """The SPDR sector ETF for ``symbol``'s ``sector`` tag, or None.
+
+    A stock with several sector tags takes the alphabetically first one that
+    has an ETF in ``SECTOR_ETFS``.
+    """
+    if tags is None or tags.empty or 'category' not in tags.columns:
+        return None
+    for tag, members in sorted(group_members(tags, 'sector').items()):
+        if symbol in members and tag in SECTOR_ETFS:
+            return SECTOR_ETFS[tag]
+    return None
+
+
 def stock_vs_benchmarks(data: ComparisonData, symbol: str, method: str = 'equal',
                         peer_groups: Optional[pd.DataFrame] = None) -> pd.DataFrame:
     """Daily returns of one stock beside the series it is compared against.
 
-    Columns: ``stock``, each benchmark ETF, ``universe`` (the stock left out)
-    and ``peers`` (its resolved peer group, the stock left out). Use
-    ``index_from_returns`` on any column for a chart line.
+    Columns: ``stock``, the stored ``CORE_BENCHMARKS`` ETFs (SPY, XLV) and the
+    stock's own sector ETF (``sector_etf_for``), ``universe`` (the stock left
+    out) and ``peers`` (its resolved peer group, the stock left out). The other
+    sector ETFs are left out so the chart stays readable; ``benchmark_returns``
+    has them all. Use ``index_from_returns`` on any column for a chart line.
     """
     if symbol not in data.returns.columns:
         raise KeyError(f"{symbol!r} has no prices in watchlist {data.list_name!r}")
@@ -634,8 +677,13 @@ def stock_vs_benchmarks(data: ComparisonData, symbol: str, method: str = 'equal'
         peer_groups = resolve_peer_groups(data.tags, data.returns.columns)
     cols = {'stock': data.returns[symbol]}
     etf = daily_returns(data.benchmark_prices)
-    for sym in etf.columns:
-        cols[sym] = etf[sym]
+    wanted = list(CORE_BENCHMARKS)
+    own = sector_etf_for(data.tags, symbol)
+    if own and own not in wanted:
+        wanted.append(own)
+    for sym in wanted:
+        if sym in etf.columns:
+            cols[sym] = etf[sym]
     cols['universe'] = universe_returns(data.returns, method=method, caps=caps,
                                         exclude=[symbol])
     cols['peers'] = peer_returns(data.returns, peer_groups, symbol, method=method,
