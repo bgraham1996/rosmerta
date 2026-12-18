@@ -1,15 +1,21 @@
 ---
 FileType: 🚥 Dev Item
 Type: Enhancement
-Status: Planned
+Status: In Progress
 Priority: 🟡
 Bucket: data-quality
 Cycle: "6"
 DependsOn: 
-StartDate: 
+StartDate: 2026-12-18
 EndDate: 
 tags: 
 ---
+> [!todo] 2026-12-18: **design doc drafted, waiting on bg's review**: `project/design/financials-coverage.md`. Probing prod and EDGAR found three bugs that change numbers the models use:
+> - `total_liabilities` holds total assets in 847 rows for 31 stocks;
+> - IBKR revenue is commissions only (2.44 bn vs 6.21 bn net revenue), and MS has none;
+> - `total_debt` is long-term only and loses the current portion when filers switch tags (KO, DUK).
+>
+> DUK/PLD/SO are two quarters behind because EDGAR's companyfacts lags their filings, not because of tags. **Needs bg:** D4 (debt definition), D6 (stale filers: report vs parse filings), D9 (reload after the fixes).
 > [!info] **2026-12-18: scheduled into [[Cycle 6]]** (bg), as its main item. Design doc first; leads from the fundamentals reload are in `project/design/fundamentals-quality.md` (*Findings*).
 
 > [!note] Your item — drafted from the title. Edit freely. Migrated to the new schema + Cycle 2.
