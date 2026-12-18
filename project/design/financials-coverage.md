@@ -1,6 +1,8 @@
 # Better financials coverage and processing — design
 
-Status: **proposed 2026-12-18, awaiting bg's review.** Nothing is built yet. Board item:
+Status: **phases 1–3 built and prod reloaded 2026-12-18** (bg: D4 b, D6 a with a Cycle 7
+follow-up, D9 back up and reload). D8 (derived metrics) is not built: it's the optional last
+step. Results are under *Findings*. Board item:
 `RosmertaProject/vault/Dev-Items/Better financials coverage and processing.md` (Cycle 6, main
 item). It picks up where `fundamentals-quality.md` stopped: that work fixed quarter labels and
 year-to-date cash flow and reloaded prod, and its *Findings* left four leads (MS revenue, the
@@ -212,14 +214,83 @@ backup first and takes one transaction per stock. A `pg_dump` of the table goes 
 4. **Derived metrics** (D8), only if there's time; it's the first cut.
 5. Docs: CLAUDE.md (edgar_api notes, `check` commands), this doc's *Findings*, the board.
 
+## Findings
+
+### Phase 1: fetcher fixes (2026-12-18, commit cf07ae9)
+
+- **Built:**
+  - D2: `LiabilitiesAndStockholdersEquity` is out of the liabilities list.
+  - D3: `RevenuesNetOfInterestExpense` is first for revenue.
+  - D4 (b): `total_debt` is now total borrowings via `total_debt_from`.
+  - D5: `gross_profit` is derived from a cost line that includes D&A.
+  - All through `COMPONENT_TAGS` + `derive_fields` in `edgar_api.py`; components are fetched
+    like any column but never stored.
+  - Two rules worth knowing: `ShortTermBorrowings` wins over `CommercialPaper`, which it often
+    includes, and `DebtCurrent` replaces the current-portion and short-term lines.
+  - Tests: `tests/test_edgar_derived.py` (17).
+- **No-write comparison over all 85 EDGAR stocks** (fixed fetcher vs stored rows, all
+  history):
+  - **revenue:** 2 stocks changed, IBKR and MS (MS 55 periods filled). No non-financial
+    changed, so D3 is safe.
+  - **total_liabilities:** 37 stocks, 2,561 periods corrected. FMC's latest is almost equal to
+    its assets because its equity really is about zero (−0.02 bn at 2026-09-30).
+  - **total_debt:** 74 stocks changed, 199 periods filled. Latest-quarter examples, old → new
+    in bn: KO 36.6 → 41.6, DUK 80.5 → 90.2, VZ 142.3 → 166.2, T 150.1 → 159.6, MRK 49.7 → 53.8.
+    BAC and PLD are unchanged. F and IBKR are still empty.
+  - **gross_profit:** 48 stocks, 2,446 periods filled.
+  - net_income and OCF are unchanged everywhere (control).
+
+### Phase 2: prod reload (2026-12-18, 23:19–23:21)
+
+- **Backups** in the main checkout's `db_exports/`:
+  - `fundamentals-pre-financials-reload-20261218-231927.dump` (`pg_dump -Fc -t fundamentals`);
+  - the CLI's CSVs `fundamentals-backup-20261218-231940.csv` and `-232047.csv`.
+- **Passes:**
+  - `core`: 84 replaced, 12 empty (foreign filers), 0 failed, 6,769 periods.
+  - `holdings`: 4 replaced, 1 empty, 0 failed, 246 periods.
+- **After** (quarters since 2021):
+
+| | Before | After |
+|---|---|---|
+| `total_liabilities` = `total_assets` | 847 rows / 31 stocks | **0** |
+| `gross_profit` filled | 28% | **67%** |
+| `total_debt` filled | 82% | 84% (and wider) |
+| revenue filled | 98% | 99% (MS) |
+| `check fundamentals` findings | 27 / 97 stocks, 130 `missing_fields` | 26 / 97, 107 |
+
+- **Downstream:**
+  - **`core` multiples:** P/E 70, P/S 83 (was 82, MS joins), P/FCF 63, EV/sales 66 of 96.
+  - **IBKR:** P/S is 5.15 (it was about 2.5× higher on commissions-only revenue).
+  - **MS:** now has P/S 3.28 and EV/sales 6.40.
+  - **Score:** 83 of 97 scored, as before.
+  - **Score backtest (2020→, IC at 63 bars):** composite +0.028 (was +0.024), value −0.008
+    (was −0.011), momentum +0.057 (t 2.58, unchanged), growth +0.020.
+  - **Momentum is still the only pillar with an edge.** The corrected debt and revenue nudged
+    value up, but it's still not positive.
+
+### Phase 3: visibility (2026-12-18)
+
+- **`rosmerta check edgar-tags SYMBOL [--column C] [--all]`** (D7) uses
+  `edgar_api.tag_coverage`, a pure function on companyfacts, plus `CANDIDATE_TAGS`. It lists
+  mapped, component and candidate concepts with fact counts and date ranges.
+  - F's debt shows only `LongTermDebtNoncurrent` until 2020, plus lease liabilities.
+  - MS shows `RevenuesNetOfInterestExpense` mapped, with `NoninterestIncome` and
+    `InterestAndDividendIncomeOperating` as candidates.
+- **`check fundamentals --filings`** (D6 a, opt-in because it needs the network) adds
+  `behind_filings` from `latest_periodic_filing` (SEC submissions API).
+  - On prod it flags **4 stocks:** DUK, PLD and SO (stored to 2026-03-31, 10-Qs filed through
+    2026-09-30) and **CEG** (stored to 2026-06-30). CEG wasn't in the original list; it's another
+    combined filer.
+  - Follow-up: `Dev-Items/EDGAR filing fallback for lagging filers.md` in **Cycle 7** (bg).
+- Tests: `tests/test_financials_visibility.py` (5). Suite 589.
+
 ## Open questions
 
-- **D4:** which debt definition: (a) as is, (b) total borrowings, or (c) lease-adjusted?
-  Recommend (b).
-- **D6:** the stale filers: report only, or also build the filing parser now? Recommend
-  report only.
-- **D9:** reload both lists once the fixes are in? Recommend yes.
-- D2, D3, D5, D7 and D8 are recommendations. Say if any should go differently.
+- **D4:** ~~debt definition~~: answered (b), total borrowings. Done.
+- **D6:** ~~stale filers~~: answered (a), report only. The parser is the Cycle 7 item.
+- **D9:** ~~reload~~: answered, back up and reload. Done 2026-12-18.
+- **D8:** derived metrics at read time aren't built. Build them in Cycle 6 if there's time,
+  or drop them.
 
 ## Links
 

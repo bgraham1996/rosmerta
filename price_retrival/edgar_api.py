@@ -257,6 +257,83 @@ def derive_fields(record, components):
     return record
 
 
+#: Concepts worth knowing about when a column comes back empty: not mapped, but
+#: often the reason ("this filer tags X instead"). Shown by
+#: ``rosmerta check edgar-tags`` (financials-coverage D7). Keys without a stored
+#: column (interest_expense, depreciation) are inputs for later metrics.
+CANDIDATE_TAGS = {
+    'revenue': ['InterestAndDividendIncomeOperating', 'NoninterestIncome',
+                'RegulatedAndUnregulatedOperatingRevenue', 'ElectricUtilityRevenue',
+                'RealEstateRevenueNet', 'OperatingLeasesIncomeStatementLeaseRevenue',
+                'RevenueFromContractWithCustomerProductAndServiceExcludingAssessedTax'],
+    'operating_income': [
+        'IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest',
+        'IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments'],
+    'total_debt': ['OperatingLeaseLiability', 'FinanceLeaseLiability', 'SecuredDebt',
+                   'UnsecuredDebt', 'OtherLongTermDebt', 'NotesPayable', 'LongTermDebtFairValue'],
+    'cash_and_equivalents': ['CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents',
+                             'ShortTermInvestments', 'MarketableSecuritiesCurrent'],
+    'capex': ['PaymentsToAcquireOtherPropertyPlantAndEquipment', 'PaymentsForCapitalImprovements',
+              'PaymentsToAcquireRealEstate'],
+    'shares_outstanding': ['WeightedAverageNumberOfSharesOutstandingBasic'],
+    'interest_expense': ['InterestExpense', 'InterestExpenseNonoperating', 'InterestExpenseDebt'],
+    'depreciation': ['DepreciationDepletionAndAmortization', 'DepreciationAndAmortization',
+                     'DepreciationAmortizationAndAccretionNet'],
+}
+
+TAG_COVERAGE_COLUMNS = ['column', 'tag', 'role', 'facts', 'first', 'last']
+
+
+def tag_coverage(company_facts, column=None):
+    """Which concepts a company tags for each column (``TAG_COVERAGE_COLUMNS``).
+
+    ``role`` is ``mapped`` (in ``XBRL_TAG_MAP``, first match per period wins,
+    in list order), ``component`` (an input to a derived column, see
+    ``COMPONENT_TAGS``) or ``candidate`` (``CANDIDATE_TAGS``: present but not
+    used). Only 10-K/10-Q facts count. Concepts the company doesn't tag are
+    left out, except mapped ones, which are listed with 0 facts so an empty
+    column shows what was tried. Pure; no network.
+    """
+    facts = company_facts.get('facts', {})
+    forms = {'10-K', '10-K/A', '10-Q', '10-Q/A'}
+
+    def stats(tag):
+        vals = []
+        for tax in ('us-gaap', 'dei'):
+            for unit in facts.get(tax, {}).get(tag, {}).get('units', {}).values():
+                vals.extend(v for v in unit if v.get('form') in forms and v.get('end'))
+        if not vals:
+            return 0, None, None
+        ends = sorted(v['end'] for v in vals)
+        return len(vals), ends[0], ends[-1]
+
+    derived_inputs = {
+        'total_liabilities': ['liabilities_and_equity', 'equity_incl_nci'],
+        'total_debt': ['debt_combined', 'ltd_incl_current', 'ltd_noncurrent', 'ltd_current',
+                       'debt_current', 'short_term_borrowings', 'commercial_paper'],
+        'gross_profit': ['cost_of_revenue_incl_da'],
+    }
+    rows = []
+    columns = list(dict.fromkeys(list(XBRL_TAG_MAP) + list(CANDIDATE_TAGS)))
+    for col in columns:
+        if column and col != column:
+            continue
+        for tag in XBRL_TAG_MAP.get(col, []):
+            rows.append((col, tag, 'mapped', *stats(tag)))
+        listed = set(XBRL_TAG_MAP.get(col, []))
+        for name in derived_inputs.get(col, []):
+            for tag in COMPONENT_TAGS[name]:
+                n, first, last = stats(tag)
+                if n and tag not in listed:
+                    rows.append((col, tag, 'component', n, first, last))
+                    listed.add(tag)
+        for tag in CANDIDATE_TAGS.get(col, []):
+            n, first, last = stats(tag)
+            if n:
+                rows.append((col, tag, 'candidate', n, first, last))
+    return rows
+
+
 # Tags that represent balance sheet (point-in-time / "instant") values
 # vs income statement / cash flow (duration) values.
 INSTANT_TAGS = {
@@ -557,6 +634,25 @@ class EdgarFundamentalsFetcher:
         except Exception as e:
             self.logger.error(f"Error fetching company facts: {e}")
             return None
+
+    def latest_periodic_filing(self, ticker):
+        """``(report_date, form, filing_date)`` of the newest 10-Q/10-K in the
+        SEC submissions list, or None (financials-coverage D6 a). Network."""
+        info = self.resolve_ticker(ticker)
+        if not info:
+            return None
+        try:
+            sub = self._throttled_get(
+                f"https://data.sec.gov/submissions/CIK{info['cik_padded']}.json").json()
+        except Exception as e:  # noqa: BLE001 - reported as no filing
+            self.logger.warning(f"{ticker}: submissions lookup failed: {e}")
+            return None
+        recent = sub.get('filings', {}).get('recent', {})
+        for form, report, filed in zip(recent.get('form', []), recent.get('reportDate', []),
+                                       recent.get('filingDate', [])):
+            if form in ('10-Q', '10-K', '10-Q/A', '10-K/A') and report:
+                return report, form, filed
+        return None
 
     # ---------------------------------------------------------
     # Extract & Deduplicate Facts

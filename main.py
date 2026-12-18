@@ -909,19 +909,23 @@ def check_gaps(lists, bar_size, detail, no_stale, repair, apply_, max_windows):
               help='List every finding, or one line per stock with counts per kind')
 @click.option('--kind', 'kinds', multiple=True,
               type=click.Choice(['missing_quarter', 'missing_fields', 'label_clash', 'stale',
-                                 'no_data']),
+                                 'no_data', 'behind_filings']),
               help='With --detail: only these kinds (repeatable)')
 @click.option('--symbol', 'symbols', multiple=True,
               help='Only these symbols (repeatable, case-insensitive)')
 @click.option('--as-of', default=None, help='Date the stale check counts from (default today)')
-def check_fundamentals(lists, since, detail, kinds, symbols, as_of):
+@click.option('--filings', is_flag=True,
+              help='Also compare with the newest 10-Q/10-K in SEC submissions (one request '
+                   'per stock; needs the network and the `email` User-Agent)')
+def check_fundamentals(lists, since, detail, kinds, symbols, as_of, filings):
     """Find holes in stored EDGAR fundamentals (read-only).
 
     Expected quarters come from each stock's own quarter ends, not from the
     Q1-Q4 labels (which are wrong for 52/53-week fiscal years). Kinds:
     missing_quarter, missing_fields (revenue / net_income / cash_flow / shares /
     eps empty in a quarter), label_clash (two period ends under one fiscal-year
-    label), stale (latest period > 135 days old) and no_data (no EDGAR rows).
+    label), stale (latest period > 135 days old), no_data (no EDGAR rows) and,
+    with --filings, behind_filings (a newer 10-Q/10-K is filed than stored).
 
     \b
     Example: rosmerta check fundamentals
@@ -953,11 +957,19 @@ def check_fundamentals(lists, since, detail, kinds, symbols, as_of):
         console.print(f"[yellow]No stocks in {', '.join(names)}.[/yellow]")
         return
 
-    issues = fc.find_issues(rows, members, as_of=as_of, since=since_ts)
+    filed = None
+    if filings:
+        from price_retrival.edgar_api import EdgarFundamentalsFetcher
+        fetcher = EdgarFundamentalsFetcher(db_config=None, user_agent=email)
+        with_rows = sorted(set(rows['symbol'])) if not rows.empty else []
+        with console.status(f"Checking SEC submissions for {len(with_rows)} stocks…"):
+            filed = {s: fetcher.latest_periodic_filing(s) for s in with_rows}
+    issues = fc.find_issues(rows, members, as_of=as_of, since=since_ts, filings=filed)
     scope = f"since {since}" if since else "all history"
     title = f"Fundamentals — {', '.join(names)} — {scope}"
     kind_style = {fc.MISSING_QUARTER: 'red', fc.MISSING_FIELDS: 'yellow',
-                  fc.LABEL_CLASH: 'magenta', fc.STALE: 'blue', fc.NO_DATA: 'red'}
+                  fc.LABEL_CLASH: 'magenta', fc.STALE: 'blue', fc.NO_DATA: 'red',
+                  fc.BEHIND_FILINGS: 'blue'}
 
     def d(ts):
         return '' if pd.isna(ts) else f"{ts:%Y-%m-%d}"
@@ -1003,6 +1015,51 @@ def check_fundamentals(lists, since, detail, kinds, symbols, as_of):
         console.print(f"[dim]{issues['symbol'].nunique()} of {len(members)} stocks have findings: "
                       f"{', '.join(parts)}. --detail lists them; see "
                       f"project/design/fundamentals-quality.md.[/dim]")
+
+
+@check.command('edgar-tags')
+@click.argument('symbol')
+@click.option('--column', default=None,
+              help='Only this column (e.g. revenue, total_debt, interest_expense)')
+@click.option('--all', 'show_all', is_flag=True,
+              help='Also list mapped tags the company never used (0 facts)')
+def check_edgar_tags(symbol, column, show_all):
+    """Which XBRL concepts a company tags for each column (one EDGAR request).
+
+    mapped = in XBRL_TAG_MAP (first match per period wins, in list order);
+    component = an input to a derived column (total_liabilities, total_debt,
+    gross_profit); candidate = present but not used, often why a column is
+    empty. Design: project/design/financials-coverage.md (D7).
+
+    \b
+    Example: rosmerta check edgar-tags MS --column revenue
+    """
+    from price_retrival.edgar_api import EdgarFundamentalsFetcher, tag_coverage
+    fetcher = EdgarFundamentalsFetcher(db_config=None, user_agent=email)
+    info = fetcher.resolve_ticker(symbol)
+    if not info:
+        console.print(f"[red]{symbol.upper()} isn't in the SEC ticker list.[/red]")
+        raise SystemExit(1)
+    with console.status(f"Fetching companyfacts for {symbol.upper()}…"):
+        facts = fetcher._fetch_company_facts(info['cik_padded'])
+    if not facts:
+        console.print(f"[red]No XBRL companyfacts for {symbol.upper()} (foreign filer?).[/red]")
+        raise SystemExit(1)
+    rows = [r for r in tag_coverage(facts, column) if show_all or r[3]]
+    t = Table(title=f"{symbol.upper()} — {info['name']} — XBRL concepts (10-K/10-Q facts)")
+    t.add_column("Column")
+    t.add_column("Tag", overflow="fold")
+    t.add_column("Role")
+    t.add_column("Facts", justify="right")
+    t.add_column("Range", no_wrap=True)
+    role_style = {'mapped': 'green', 'component': 'cyan', 'candidate': 'yellow'}
+    last_col = None
+    for col, tag, role, n, first, last in rows:
+        st = role_style[role] if n else 'dim'
+        t.add_row(col if col != last_col else '', tag, f"[{st}]{role}[/{st}]", str(n),
+                  f"{first[:7]}→{last[:7]}" if n else '—')
+        last_col = col
+    console.print(t)
 
 
 # ─── Gateway command group ──────────────────────────────────
