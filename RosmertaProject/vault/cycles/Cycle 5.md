@@ -50,7 +50,7 @@ ReviewCount: "0"
 
 ## Tech debt (added 2026-12-18):
 - [x] [[CI and Fetcher Test Coverage]] 🟡: first step only, a GitHub Actions `uv run pytest` workflow. Done early (2026-12-18): `.github/workflows/tests.yml`, first run green (run 50304062081, 1m13s).
-- [ ] [[Move PostgreSQL Local]] 🟡: finish it: localhost code defaults, the `server-*` aliases, a check with the LAN box off.
+- [ ] [[Move PostgreSQL Local]] 🟡: finish it: localhost code defaults, the `server-*` aliases, a check with the LAN box off. *2026-12-18: defaults and the box-off check done; left: bg's call on the aliases (suggest keep) and the old copy on the Ubuntu box.*
 
 ## Small fixes:
 - [x] [[RSI Divide-by-Zero Guard]] 🟢 (done early, 2026-12-17)

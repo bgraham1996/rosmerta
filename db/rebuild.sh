@@ -45,7 +45,7 @@ if [[ -f "$ENV_FILE" ]]; then
   done < "$ENV_FILE"
 fi
 
-DB_HOST="${DB_HOST:-10.0.0.1}"
+DB_HOST="${DB_HOST:-localhost}"
 DB_PORT="${DB_PORT:-5432}"
 DB_NAME="${DB_NAME:-stocks}"
 DB_USER="${DB_USER:-stock_user}"
