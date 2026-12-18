@@ -60,7 +60,7 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 
 ## Unattended refresh:
 - [x] [[Headless IB]] 🔴: IBC auto-login and restart for the Gateway; prerequisite for the scheduler.
-- [ ] [[Scheduled data refresh]] 🔴: launchd jobs for prices/trades (then fundamentals/futures), plus a last-bar-age check. Depends on [[Headless IB]].
+- [ ] [[Scheduled data refresh]] 🔴: launchd jobs for prices/trades (then fundamentals/futures), plus a last-bar-age check. Depends on [[Headless IB]]. *Moved to Cycle 6 on 2026-12-18 (bg).*
 - [x] [[Incremental Fetch and Dedup]] 🟡: carried from [[Cycle 3]]. CLI `fetch`/`bulk price` paths, fundamentals skip, write + read `fetch_log` (the staleness check can use it), `set()` ticker dedupe. **Done 2026-12-15**: merged as `6e44d83`. `fetch price` / `bulk price` continue from the last stored bar when `--start` is omitted, sharing the date-range logic with `update_core`; watchlist tickers are de-duplicated. The per-period fundamentals skip was dropped on purpose (it saves no EDGAR request and would block restatements), and `fetch_log` was already written and read.
 
 ## Portfolio:
