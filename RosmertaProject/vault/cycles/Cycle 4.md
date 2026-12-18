@@ -32,7 +32,7 @@ Make the data look after itself, then finally ship portfolio analytics. Target v
 
 > [!info] Suggested order: reorg (an hour; clears the syntax error) → Headless IB → scheduler, then portfolio analytics while the scheduler beds in → incremental fetch → schema. If time runs short, the schema reconcile moves out first, then incremental fetch.
 
-> [!summary] **Status 2026-12-18** (day 10 of 14)
+> [!summary] **Status 2026-12-18** (day 10 of 14): 12 of 13 items Done; only [[Scheduled data refresh]] is open.
 > - [[Headless IB]] **Done** 2026-12-17, without the launch agent: bg starts the Gateway by hand, and IBC's restarts keep it up.
 > - [[Scheduled data refresh]]: the agent runs nightly and the `pmset` wake is set. It isn't marked Done yet because the Gateway was down on 12-16 and 12-17, so those nights' prices were skipped.
 > - [[Trades and Portfolio Analytics]]: **Done 2026-12-18.** Phase 3 (fees, cash dividends, older history) and opening lots built and loaded after bg's Flex changes; every holding reconciles with IB.
