@@ -1,13 +1,13 @@
 ---
 FileType: 🚥 Dev Item
 Type: Enhancement
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: data-quality
 Cycle: "5"
 DependsOn: 
 StartDate: 2026-12-18
-EndDate: 
+EndDate: 2026-12-18
 tags: 
 ---
 > [!info] **2026-12-18: scheduled into [[Cycle 5]]** as its main item (bg). Design: `project/design/fundamentals-quality.md` (proposed; needs bg's calls on D4 and D6).
@@ -23,9 +23,11 @@ Milestone **M4** + the carried-over EDGAR threads. The fundamentals data has *lo
 
 # Development Plan
 - [x] `check fundamentals [--list <watchlist>]` — report expected vs present `(period_end, period_type)` per stock; a gap-analysis SQL under `db/scripts/`. *Phase 1 done 2026-12-18: `price_retrival/fundamentals_check.py` + `rosmerta check fundamentals` (18 tests; Python, not SQL, following `check gaps`). Prod baseline since 2021: 45 missing quarters (44 are underived Q4s at 52/53-week filers), 1,429 empty field groups (cash flow filled in 32% of quarters), 18 label clashes (61 all-time), 6 stale, 12 no data. Details in the design doc's Findings.*
-- [ ] Extend `XBRL_TAG_MAP` in `edgar_api.py` for concepts currently missed; log unmapped tags encountered.
-- [ ] Derive Q4 from annual − sum(Q1..Q3) when only the annual figure is filed.
-- [ ] IB fallback for still-missing quarters (`--source ib`), mirroring the dividends fallback pattern.
+- [x] **Phase 2, fetcher fixes** (2026-12-18, code only): quarter labels snap 52/53-week period ends to the previous month end (D3); 6/9-month facts are de-cumulated into Q2/Q3 within one start date (D2); 17-week quarters count. `tests/test_edgar_quarters.py` (34). Checked without writing on 10 stocks: quarterly operating cash flow 5–6 → 23–24 per stock since 2021, label clashes to 0, missing Q4s now derived. V's EPS/shares are per-class facts companyfacts doesn't carry: not fixable here.
+- [x] **Phase 3, reload prod** (2026-12-18; bg: D4 a, D6 a): `bulk fundamentals --replace` (CSV backup, then per-stock delete and re-save in one transaction), run over `core` (84 replaced, 12 empty, 0 failed) and `holdings`, after a pg_dump backup in `db_exports/`. `check fundamentals` since 2021: stocks with findings 95 → 27, cash flow filled 32% → 100%, missing quarters 45 → 1, label clashes 18 → 4 (company quirks: CEG, FDX, INCY). Score coverage and backtest essentially unchanged (only momentum has an edge). **The main checkout must have the new fetcher before the next weekly fundamentals step (due 2026-12-25)**, or its upsert would add old-label rows back.
+- [ ] Extend `XBRL_TAG_MAP` in `edgar_api.py` for concepts currently missed; log unmapped tags encountered. *Out of this item's scope per the design (belongs to Better financials coverage and processing); e.g. MS revenue.*
+- [x] Derive Q4 from annual − sum(Q1..Q3) when only the annual figure is filed. *Already existed; it now works for 52/53-week filers and for cash flow, after the phase-2 fixes.*
+- [ ] ~~IB fallback for still-missing quarters (`--source ib`), mirroring the dividends fallback pattern.~~ *Dropped (design D7): IB refuses fundamentals for this account (error 10358).*
 
 # Dependencies
 ##### Depends on

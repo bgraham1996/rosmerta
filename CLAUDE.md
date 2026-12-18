@@ -125,7 +125,9 @@ All commands accept `--no-db` (skip persistence) where persistence applies. Comm
   weekdays at 22:35 UK (`ops/launchd/`, after a 22:30 `pmset` wake) from the **main checkout**.
 - `bulk price|fundamentals|dividends --list <WATCHLIST>` — iterate a watchlist. Supports
   `--dry-run`. `bulk price` without `-s` continues each ticker from its own last stored bar (the
-  dry run shows each start); `bulk fundamentals` adds freshness skipping (`--max-age`, `--force`).
+  dry run shows each start); `bulk fundamentals` adds freshness skipping (`--max-age`, `--force`)
+  and `--replace [--backup-dir]` (CSV backup, then per-stock delete + re-save of EDGAR rows in one
+  transaction; full history only, implies `--force`; a stock that fetches nothing keeps its rows).
 - `check gaps [--list core,holdings,benchmarks] [--bar-size] [--detail|--summary] [--no-stale]
   [--repair [--apply] [--max-windows 20]]` — holes in stored bars (`price_retrival/gaps.py`):
   `missing` / `partial` sessions between a stock's first and last bar, and `stale` tails.
@@ -175,6 +177,19 @@ commands consistent with this lazy-import + Rich-output style.
   by expiry) — the only model function built now; front-month/roll/aggregation are deferred.
 - `edgar_api.py` — `EdgarFundamentalsFetcher`; `XBRL_TAG_MAP` maps DB columns to ordered lists of
   US-GAAP XBRL tags (companies use different tags for the same concept — first match wins).
+  Since 2026-12-18 (design `fundamentals-quality.md` D2/D3; prod reloaded the same day with
+  `bulk fundamentals --list core|holdings --replace`, which deletes and re-saves each stock's EDGAR
+  rows in one transaction after a CSV backup to `db_exports/`; use it after any fetcher change
+  that alters labels, since a plain upsert would keep the old rows):
+  - **Labels:** period ends in the first 10 days of a month are labelled as the previous month's
+    end (`snap_month_end`), so 52/53-week filers (JNJ, KO, NVDA, …) get the right Q1–Q4 and fiscal
+    year. The stored `period_end` stays the real date.
+  - **Year-to-date de-cumulation:** 6/9-month facts are kept, and within one start date Q2 = H1 − Q1,
+    Q3 = 9M − H1 (reported quarters win; EPS never). Q4 still derives as FY − (Q1+Q2+Q3). This
+    fills quarterly cash flow, which 10-Qs only report year-to-date. Single quarters run up to
+    125 days (17-week quarters). Tested in `tests/test_edgar_quarters.py`.
+  - V's EPS and share counts are per share class (dimensioned) and absent from companyfacts, so
+    V stays without them.
 - `dividends_api.py` — `get_dividends(...)` fetches from `IBDividendsFetcher`, which pulls daily
   `TRADES` and `ADJUSTED_LAST` bars and derives ex-dates + cash amounts with the pure
   `derive_dividends_from_bars` (`source='ib_adjusted'`; no pay/declaration dates). IB's
@@ -270,10 +285,11 @@ Series helpers for charts: `relative_strength`, `rolling_beta`. `as_of` defaults
 close. Tested in `tests/test_relative_metrics.py`.
 
 Valuation multiples (same module): `ttm_table(fundamentals)` builds TTM revenue / net income / FCF
-per period end. It **ignores the Q1–Q4 labels** (EDGAR labels drift, e.g. KO) and matches
-quarters by `period_end`; when four consecutive quarters aren't all present, it falls back to
-annual, then annual + quarters since − the same quarters a year earlier. Prod needs that
-fallback for cash flow: 10-Qs only give YTD cash flow, so most Q2–Q4 cash-flow rows are empty.
+per period end. It **ignores the Q1–Q4 labels** and matches quarters by `period_end`; when four
+consecutive quarters aren't all present, it falls back to annual, then annual + quarters since −
+the same quarters a year earlier. (The labels used to be wrong for 52/53-week filers and Q2–Q4
+cash flow was empty; both were fixed in the fetcher and prod reloaded on 2026-12-18, so the
+fallback is now a safety net, kept on purpose.)
 `known_from` applies the D7 filing lag (45 days; 75 for FY and FY-coincident Q4).
 `asof_panel` makes any fundamentals column point-in-time (newest period wins, max age 450
 days). `multiples_panels(data)` gives daily `pe`/`ps`/`pfcf`/`pb`/`ev_sales` (NaN for non-positive

@@ -134,6 +134,7 @@ uv run main.py bulk fundamentals --list pharma_top20
 
 # Force refresh all data
 uv run main.py bulk fundamentals --list core --force
+uv run main.py bulk fundamentals --list core --replace   # reload: back up, then delete + re-save per stock
 ```
 
 ### Valuation Score
