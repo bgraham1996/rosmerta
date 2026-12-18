@@ -370,10 +370,13 @@ IB's average cost).
 ## Links
 
 - Schema: `db/create/portfolio.sql` (`transaction`/`trade`/`position`/`transfer`, with
-  `ib_trade_id`); applied to prod by `db/db_scripts/migrations/add_positions.sql` and
-  `add_trade_ib_id.sql`.
+  `ib_trade_id` and `commission`; `cash_transaction`; `opening_lot`); applied to prod by
+  `db/db_scripts/migrations/add_positions.sql`, `add_trade_ib_id.sql`,
+  `add_trade_commission_and_cash_transactions.sql` and `add_opening_lot.sql`.
 - Ingest: `price_retrival/trades_api.py` (Flex query `1571459`). Prices: `price_retrival/ohlcv_store.py`
   (`read_bars`, `price_bars`).
-- Patterns: `data_models.py` (`Asset`/`Market`), `tests/conftest.py` (FakeDB).
+- Patterns: `data_models/__init__.py` (`Asset`/`Market`), `tests/conftest.py` (FakeDB).
+- Tests: `tests/test_portfolio.py`, `tests/test_portfolio_phase3.py`, `tests/test_portfolio_view.py`,
+  `tests/test_flex_send_errors.py`.
 - Dev items: `[[Trades and Portfolio Analytics]]`, `[[Flex Trade Timezone Fix]]` (done),
   `[[Scheduled data refresh]]`, `[[Dividends source and fetcher fixes]]`.

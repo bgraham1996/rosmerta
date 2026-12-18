@@ -50,7 +50,7 @@ Now that executed trades land in `transaction` + `trade` (via `fetch trades`), b
 
 # Development Plan
 - [x] **Design first** → `project/design/portfolio-analytics.md`: FIFO, derive-in-memory, opening positions, gross-then-net fees, price source. Decisions 3 and 4 need portal changes from you.
-- [ ] (Optional, phase 4; D2 says derive in memory) Populate the `position` table from `trade` rows (open/close matching; `asset_status` holding/closed).
+- Not built, by design: populating the `position` table (optional phase 4). D2 derives positions in memory on every run, and nothing has needed them stored.
 - [x] A read-only `Portfolio`/`Positions` analysis class mirroring `data_models.Asset`/`Market` (reads DB, computes, lazy-caches).
 - [x] Metrics: realized P&L per closed position, current holdings + unrealized P&L (latest `1 hour` close from `price_bars`), holding-period distribution, win rate, avg gain/loss.
 - [x] Dividend income per lot (shares open the day before each ex-date × amount) and total return (design Decision 6).

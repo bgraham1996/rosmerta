@@ -9,8 +9,9 @@ Rosmerta is a comprehensive command-line tool for financial data analysis, combi
 - **Price Data**: Fetch hourly price bars from Interactive Brokers
 - **Fundamentals**: Retrieve financial statements and metrics from SEC EDGAR
 - **Dividends**: ex-dates and amounts derived from IB adjusted prices
-- **Trades and Portfolio**: executed trades from IB Flex; a FIFO book with realised/unrealised
-  P&L, entitled dividends and reconciliation against live IB positions
+- **Trades and Portfolio**: executed trades and commissions from IB Flex (or saved Flex
+  reports); a FIFO book with realised/unrealised P&L, fees and net, entitled and received
+  dividends, opening lots for shares transferred in, and reconciliation against live IB positions
 - **Market vs Asset**: SPY/XLV and peer-group benchmarks, relative performance, valuation
   multiples, a fair-value band and statistical price ranges
 - **Unattended refresh**: headless IB Gateway (IBC) and a scheduled nightly data refresh
@@ -162,7 +163,8 @@ uv run main.py dashboard --debug
 - `fetch price <TICKER>` - Fetch OHLCV bars from IB (`--bar-size`, default `1 hour`)
 - `fetch fundamentals <TICKER>` - Fetch SEC EDGAR financial statements
 - `fetch dividends <TICKER>` - Fetch dividend history from IB (derived from adjusted prices)
-- `fetch trades` - Fetch executed trades from the IB Flex Web Service
+- `fetch trades [--file X.xml]` - Fetch executed trades, commissions and cash transactions from
+  the IB Flex Web Service, or load a Flex report saved from the IB portal
 
 ### Portfolio
 - `portfolio` - Show current IB positions with P&L
@@ -282,7 +284,8 @@ the live schema exactly. It covers:
 - Fundamental data (`fundamentals` financial statements)
 - Dividends (`dividends`)
 - Watchlist management (`watchlist_members` joined to `stocks`)
-- Trades and portfolio (`transaction`, `trade`, `transfer`, `position`, `cash_transaction`)
+- Trades and portfolio (`transaction`, `trade`, `transfer`, `position`, `cash_transaction`,
+  `opening_lot`)
 - Data freshness tracking (`fetch_log`)
 
 Existing databases are upgraded with `db/db_scripts/migrations/`. Seeds, exports and backups live
