@@ -12,6 +12,8 @@ ReviewCount: "0"
 
 # Cycle Objectives
 
+> [!summary] **Status 2026-12-18** (before the start): 5 of the 6 items were **done early**, on 2026-12-17 inside [[Cycle 4]]: the score, gap repair and the three small fixes. Only [[Trades and Portfolio Analytics]] phase 3 is still open, and it's blocked on the Flex query changes. Unless the Flex changes land, the cycle has room for new scope from the backlog. The Cycle 3 rule applies: anything added names what it replaces.
+
 **Draft, 2026-12-15.** Scope picked by bg; the order and cut line below are suggestions.
 
 1. **Rank the universe**: the composite score ([[Basic Valuation Model]]), one transparent, sortable attractiveness number per stock built from the price-model factors, with per-factor contributions shown. Promised to this cycle on 2026-12-11.

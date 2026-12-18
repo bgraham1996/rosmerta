@@ -5,7 +5,7 @@ Status: Done
 Priority: 🟢
 Bucket: data-quality
 Cycle: "3"
-DependsOn: Flex trades ingest (done)
+DependsOn: Refresh stale equity prices and trades
 StartDate: 2026-11-17
 EndDate: 2026-11-17
 tags: 
