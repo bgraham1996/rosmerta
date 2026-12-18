@@ -20,6 +20,8 @@ ReviewCount: "0"
 4. **Carry-over:** [[Scheduled data refresh]] closes after a few clean 22:35 runs with the Gateway left up (moved here on 2026-12-18).
 5. **Added 2026-12-18, before the start** (bg): [[Exchange rate data acquisition]] (GBPUSD, EURUSD, EURGBP, daily and hourly, in `stocks`/`price_bars`) and a [[Sector movement dashboard view]] (sector moves and contributions from the existing tags, plus SPDR sector ETFs). Nothing is replaced, because the cycle hasn't started (the same call as Cycle 5's additions). It is now a full cycle for a holiday fortnight, so the cut order below matters.
 
+> [!summary] **Status 2026-12-18, before the start:** the three hygiene chores ([[Prune pyproject Dependencies]], [[Add env.example]], [[Install process]]) were done early on branch `worktree-cycle6-chores`, so step 1 of the suggested order is complete. Next: the sector ETFs into `benchmarks`, which needs the Gateway.
+
 # Cycle Metadata
 
 - **Version:** [[V1005]] (1.0.0.5)
@@ -62,9 +64,9 @@ ReviewCount: "0"
 - [ ] [[Health and Init Command]] 🟡: one command for DB, Gateway and EDGAR reachability plus per-watchlist staleness. Reuse `gateway status` (`price_retrival/gateway.py`) and the `refresh status` freshness checks rather than rebuilding them.
 
 ## Hygiene:
-- [ ] [[Prune pyproject Dependencies]] 🟡: drop the stdlib backports (`argparse`, `dataclasses`, `pathlib`) and check `dotenv` vs `python-dotenv`.
-- [ ] [[Add env.example]] 🟢: a committed template of every variable (`DB_*`, `email`, `IB_FLEX_*`, `ROSMERTA_LOG_DIR`), placeholders only.
-- [ ] [[Install process]] 🟢: wire a `[project.scripts]` entry point or make the README honest about `uv run main.py`.
+- [x] [[Prune pyproject Dependencies]] 🟡: drop the stdlib backports (`argparse`, `dataclasses`, `pathlib`) and check `dotenv` vs `python-dotenv`.
+- [x] [[Add env.example]] 🟢: a committed template of every variable (`DB_*`, `email`, `IB_FLEX_*`, `ROSMERTA_LOG_DIR`), placeholders only.
+- [x] [[Install process]] 🟢: wire a `[project.scripts]` entry point or make the README honest about `uv run main.py`.
 
 ## Carry-over:
 - [ ] [[Scheduled data refresh]] 🔴: no code left; it closes on clean nightly runs.
