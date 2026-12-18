@@ -1,15 +1,16 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: dashboards
 Cycle: "6"
 DependsOn: 
 StartDate: 2026-12-18
-EndDate: 
+EndDate: 2026-12-18
 tags: 
 ---
+> [!info] 2026-12-18: **Done.** bg looked over the Sector Moves page and was happy with it. Shipped: the ten SPDR ETFs in `benchmarks` with full history (c0e52cd), the `price_models/sector_moves.py` model (baaa683) and the view (c3f6d95, pushed; CI green).
 > [!info] 2026-12-18: **view built** (`dashboards/views/sector_moves.py` + `dashboards/figures/sector_moves.py`, 8 view tests; suite 556). Every callback was fired against a local dashboard on prod data: the cold load is 3.1 s, and the grid, headline, heatmap, contribution chart, members drill-down and ETF lines all came back filled. The ETF history is complete (all 12 at 12,217 bars). Not checked by eye: the Chrome extension wasn't connected, so bg should look at the layout once (`rosmerta dashboard` → Sector Moves). Status stays In Progress until then.
 > [!info] 2026-12-18: **model built** (`price_models/sector_moves.py`, 14 tests; suite 548). Contributions are buy-and-hold over the period with weights fixed at its start, so they add up exactly to the universe's period return; `median` gives returns only. On prod (core + holdings, 1m to 12-17) the equal-weight universe was −1.9% with materials the biggest drag. Cap-weighted it was −3.3%, mostly technology (AAPL, NVDA, MSFT). Energy is a single foreign filer (TTE) with no shares, so it has no cap weight. One holding (OKLO) has no sector tag and shows as `untagged`. **Next:** the view (`dashboards/views/sector_moves.py`).
 > [!todo] 2026-12-18: started early, before the cycle opens. The ten ETFs are added to `benchmarks_watchlist.sql` and **seeded in prod**: `benchmarks` now has 12 members, and the 10 new ones have 0 bars. `market_comparison.SECTOR_ETFS` maps each of the 11 `sector` tags to its ETF. `stock_vs_benchmarks` now shows SPY, XLV and the stock's own sector ETF only, so the Stock tab chart doesn't get 12 lines. 3 new tests; suite 534. **Left:** the history fetch, which needs the Gateway: `uv run main.py bulk price --list benchmarks` (the dry run shows the new ETFs from 2020-01-01, the same start as SPY/XLV). The nightly `refresh run` would also pick them up from 2020 on its own once the Gateway is up.
