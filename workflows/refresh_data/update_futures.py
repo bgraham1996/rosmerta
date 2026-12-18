@@ -199,4 +199,6 @@ def main(roots=ROOTS, exchange=EXCHANGE, currency=CURRENCY, bar_size=BAR_SIZE):
 
 
 if __name__ == '__main__':
+    from utils.logs import setup_logging
+    setup_logging()
     main()

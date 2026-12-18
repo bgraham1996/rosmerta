@@ -20,7 +20,7 @@ ReviewCount: "0"
 4. **Carry-over:** [[Scheduled data refresh]] closes after a few clean 22:35 runs with the Gateway left up (moved here on 2026-12-18).
 5. **Added 2026-12-18, before the start** (bg): [[Exchange rate data acquisition]] (GBPUSD, EURUSD, EURGBP, daily and hourly, in `stocks`/`price_bars`) and a [[Sector movement dashboard view]] (sector moves and contributions from the existing tags, plus SPDR sector ETFs). Nothing is replaced, because the cycle hasn't started (the same call as Cycle 5's additions). It is now a full cycle for a holiday fortnight, so the cut order below matters.
 
-> [!summary] **Status 2026-12-18, before the start:** four items done early: the three hygiene chores ([[Prune pyproject Dependencies]], [[Add env.example]], [[Install process]]) and the [[Sector movement dashboard view]] (sector ETFs in `benchmarks` with full history, `price_models/sector_moves.py`, and the Sector Moves page, pushed as c3f6d95). Next in the suggested order: [[Centralised Logging]].
+> [!summary] **Status 2026-12-18, before the start:** five items done early: [[Centralised Logging]], the three hygiene chores ([[Prune pyproject Dependencies]], [[Add env.example]], [[Install process]]) and the [[Sector movement dashboard view]] (sector ETFs in `benchmarks` with full history, `price_models/sector_moves.py`, and the Sector Moves page, pushed as c3f6d95). Next in the suggested order: [[Better financials coverage and processing]] (design doc first).
 
 # Cycle Metadata
 
@@ -60,7 +60,7 @@ ReviewCount: "0"
 - [x] [[Sector movement dashboard view]] 🟡: sector returns, contributions to the universe move, breadth and rebased lines by `sector` tag (96/97 tagged). Add XLK, XLF, XLE, XLI, XLB, XLU, XLP, XLY, XLRE and XLC to `benchmarks`.
 
 ## Operability:
-- [ ] [[Centralised Logging]] 🟡: one logging setup instead of `basicConfig` inside each fetcher.
+- [x] [[Centralised Logging]] 🟡: one logging setup instead of `basicConfig` inside each fetcher.
 - [ ] [[Health and Init Command]] 🟡: one command for DB, Gateway and EDGAR reachability plus per-watchlist staleness. Reuse `gateway status` (`price_retrival/gateway.py`) and the `refresh status` freshness checks rather than rebuilding them.
 
 ## Hygiene:

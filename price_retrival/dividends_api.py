@@ -805,6 +805,8 @@ def get_dividends(
 # Example usage
 # ============================================================
 if __name__ == "__main__":
+    from utils.logs import setup_logging
+    setup_logging()
     records, source = get_dividends('PFE', db_config=None,
                                     start_date='2023-01-01', save_to_db=False)
     print(f"\nDerived {len(records)} dividend records via {source}")

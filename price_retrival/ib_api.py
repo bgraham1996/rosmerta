@@ -130,7 +130,6 @@ class IBStockDataFetcher:
         self.ib = None
         self.db_conn = None
 
-        logging.basicConfig(level=logging.INFO)
         self.logger = logging.getLogger(__name__)
 
         self._initialize_ib()
@@ -779,6 +778,8 @@ def fetch_hourly_bars(ticker, start_date, end_date,
 # Example usage
 # =============================================================
 if __name__ == "__main__":
+    from utils.logs import setup_logging
+    setup_logging()
     # -- Configuration --
     # IB Gateway runs on Mac Mini; adjust IP if running from server
     IB_HOST = '127.0.0.1'  # or Mac Mini's IP if running from Ubuntu
