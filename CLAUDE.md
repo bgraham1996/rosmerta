@@ -484,7 +484,8 @@ the test suite still start when Postgres is down.
 
 There are two distinct kinds of tests, kept separate on purpose:
 
-- **`tests/` — the automated pytest suite** (`uv run pytest`). DB-free and network-free: it
+- **`tests/` — the automated pytest suite** (`uv run pytest`; GitHub Actions runs it on push to
+  `main` and on PRs via `.github/workflows/tests.yml`, so it must stay secret-free). DB-free and network-free: it
   covers the indicator registry (`indicators.py`), OHLCV resampling (`utils/bars.py`), the
   `Asset`/`Market` analysis computations (`data_models/`), the dividend metrics
   (`dividend_analysis.py`), the market-comparison, fair-value, price-range, price-stats and valuation-score

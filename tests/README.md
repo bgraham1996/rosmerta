@@ -9,6 +9,11 @@ uv run pytest          # run the suite
 uv run pytest -v       # verbose
 ```
 
+GitHub Actions runs the same suite on every push to `main`, on pull requests, and
+on demand (`.github/workflows/tests.yml`: Ubuntu, Python from `.python-version`,
+`uv sync --locked`). Keep the suite DB-free and network-free so CI stays green
+without secrets.
+
 ## What's covered
 
 - `test_indicators.py` — the indicator registry (`sma`, `ema`, `macd`, `rsi`,
