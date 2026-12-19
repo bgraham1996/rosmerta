@@ -33,7 +33,7 @@ ReviewCount: "0"
 # Dev Items in Cycle
 
 > [!info] Suggested order:
-> 1. Check the EDGAR lag (`check fundamentals --filings`). If it has cleared, close the fallback item as Won't Do; if not, build it.
+> 1. ~~Check the EDGAR lag~~ (done 2026-12-19: **not cleared**; DUK/PLD/SO still end 2026-03-31 and CEG 2026-06-30 in companyfacts, though all four filed Q3 10-Qs with XBRL instances). Build the fallback parser.
 > 2. The cross-currency design doc, for bg's review.
 > 3. Indicator ergonomics and docs (small, independent; good for a short session).
 > 4. Cross currency, first cut: base-currency portfolio, then per-exchange time zones and session-aware daily resampling.
