@@ -431,14 +431,19 @@ def _print_trade_ingest(df, summary, no_db):
 @click.option('--reconcile', is_flag=True,
               help='With --db: compare derived holdings with live IB positions (needs Gateway)')
 @click.option('--as-of', default=None, help='With --db: evaluate the book at YYYY-MM-DD')
-def portfolio(from_db, reconcile, as_of):
+@click.option('--currency', default=None, metavar='CCY',
+              help='With --db: also show the book in this currency, with P&L split into the '
+                   'price and FX effects (default: ROSMERTA_BASE_CURRENCY, else USD; with an '
+                   'all-USD book that adds nothing, so pass e.g. GBP to see it).')
+def portfolio(from_db, reconcile, as_of, currency):
     """Show current IB portfolio positions (or, with --db, the derived book).
 
     Example: rosmerta portfolio
     Example: rosmerta portfolio --db --reconcile
+    Example: rosmerta portfolio --db --currency GBP
     """
     if from_db:
-        _portfolio_from_db(reconcile, as_of)
+        _portfolio_from_db(reconcile, as_of, currency)
         return
     from price_retrival.portfolio import fetch_portfolio
 
@@ -516,23 +521,36 @@ def _fmt_money(v, signed=True):
     return f"[{style}]{v:+,.2f}[/{style}]" if signed else f"{v:,.2f}"
 
 
-def _portfolio_from_db(reconcile, as_of):
+def _portfolio_from_db(reconcile, as_of, currency=None):
     """`portfolio --db`: the book derived from `trade` (data_models.portfolio)."""
     import math
     import psycopg2
     import pandas as pd
+    from data_models.fx import base_currency
     from data_models.portfolio import Portfolio, reconcile as reconcile_positions
 
+    base = (currency or base_currency()).upper()
+    show_base, bs, hb, closed_b, natives = False, None, None, None, []
     conn = psycopg2.connect(**get_db_config())
     try:
         conn.set_session(readonly=True)
-        p = Portfolio(conn, as_of=as_of)
+        p = Portfolio(conn, as_of=as_of, base=base)
         s = p.summary()
         h = p.get_holdings()
         realized = p.realized_pl(by='symbol')
         stats = p.get_performance_stats()
         unmatched = p.get_unmatched()
         received = p.get_dividends_received()
+        natives = sorted({(c or 'USD').upper() for c in p.get_currencies().values()})
+        show_base = bool(natives) and natives != [base]
+        if show_base:
+            try:
+                bs = p.base_summary()
+                hb = p.get_holdings_base()
+                closed_b = p.get_lots_base()[1]
+            except KeyError as e:
+                console.print(f"[yellow]No {base} view: {e.args[0] if e.args else e}[/yellow]")
+                show_base = False
     finally:
         conn.close()
 
@@ -603,6 +621,9 @@ def _portfolio_from_db(reconcile, as_of):
         f"(withheld {s['withholding']:,.2f}) · market value "
         f"{s['market_value']:,.2f} on cost {s['cost_basis']:,.2f}")
 
+    if show_base:
+        _print_base_book(bs, hb, closed_b, natives)
+
     if s['unmatched_sells']:
         gaps = ', '.join(f"{r.symbol} {r.qty:,.0f} ({pd.Timestamp(r.dt):%Y-%m-%d})"
                          for r in unmatched.itertuples(index=False))
@@ -633,6 +654,64 @@ def _portfolio_from_db(reconcile, as_of):
         n_ok = int((rec['status'] == 'match').sum())
         console.print(f"{n_ok} of {len(rec)} symbols match. 'more in IB' usually means shares "
                       "bought before the trade history starts (design decision 3).")
+
+
+def _print_base_book(bs, hb, closed_b, natives):
+    """The `portfolio --db --currency` section: holdings and closed P&L in base,
+    split into price and FX effects (design cross-currency.md D4)."""
+    import math
+    base = bs['base']
+
+    def m(v):
+        return "—" if v is None or (isinstance(v, float) and math.isnan(v)) else _fmt_money(v)
+
+    console.print(f"\n[bold]In {base}[/bold] (the tables above are in {', '.join(natives)}). "
+                  "Buys at the rate at the trade, sells at the rate at the sale, holdings at "
+                  "the rate at their price. Price effect + FX effect = P&L.")
+    t = Table(title=f"Open holdings in {base}")
+    for col in ("Symbol", "Cost", "Mkt value", "Unrealised", "Unreal. %", "Price effect",
+                "FX effect", "Rate now"):
+        t.add_column(col, justify="left" if col == "Symbol" else "right")
+    for r in hb.itertuples(index=False):
+        flag = " [yellow](no rate)[/yellow]" if r.rate_missing else ""
+        pct = r.unrealized_pct_base
+        t.add_row(f"[cyan bold]{r.symbol}[/cyan bold]{flag}", m(r.cost_basis_base),
+                  m(r.market_value_base), m(r.unrealized_base),
+                  "—" if pct is None or math.isnan(pct) else f"{pct * 100:+.1f}%",
+                  m(r.price_effect), m(r.fx_effect),
+                  "—" if math.isnan(r.rate_now) else f"{r.rate_now:.4f}")
+    console.print(t)
+    if len(closed_b):
+        def tot(x):
+            return x.sum(min_count=len(x))
+        g = closed_b.groupby('symbol').agg(
+            cost=('cost_base', tot), realized=('realized_base', tot),
+            price=('price_effect', tot), fx=('fx_effect', tot),
+            fees=('fees_base', tot), net=('realized_net_base', tot)).reset_index()
+        rt = Table(title=f"Closed (realised, by symbol) in {base}")
+        for col in ("Symbol", "Cost", "Realised", "Price effect", "FX effect", "Fees", "Net"):
+            rt.add_column(col, justify="left" if col == "Symbol" else "right")
+        for r in g.itertuples(index=False):
+            rt.add_row(f"[cyan]{r.symbol}[/cyan]", m(r.cost), m(r.realized), m(r.price),
+                       m(r.fx), m(r.fees), m(r.net))
+        console.print(rt)
+    console.print(
+        f"[bold]Totals in {base}:[/bold] unrealised {m(bs['unrealized'])} (price "
+        f"{m(bs['unrealized_price'])}, FX {m(bs['unrealized_fx'])}) · realised "
+        f"{m(bs['realized'])} (price {m(bs['realized_price'])}, FX {m(bs['realized_fx'])}) · "
+        f"fees {m(bs['fees'])} · net {m(bs['realized_net'])} · dividends received "
+        f"{m(bs['dividends_received'])} (withheld {m(bs['withholding'])}) · market value "
+        f"{m(bs['market_value'])} on cost {m(bs['cost_basis'])}")
+    gaps = []
+    if bs['rate_missing']:
+        gaps.append(f"holdings {', '.join(bs['rate_missing'])}")
+    if bs['closed_rate_missing']:
+        gaps.append(f"{bs['closed_rate_missing']} closed slice(s)")
+    if bs['cash_rate_missing']:
+        gaps.append(f"{bs['cash_rate_missing']} cash row(s)")
+    if gaps:
+        console.print(f"[yellow]⚠ No FX rate for {'; '.join(gaps)} (shown as —, not converted "
+                      "at 1.0). Stored FX starts 2016 (daily) / 2020 (hourly).[/yellow]")
 
 
 # ─── Score command ──────────────────────────────────────────

@@ -32,6 +32,7 @@ USD-quoted, so no currency conversion is done.
 """
 from __future__ import annotations
 
+import logging
 import time
 from dataclasses import dataclass, field
 from typing import Iterable, Optional
@@ -200,8 +201,34 @@ def load_comparison_data(conn, list_name: str = 'core',
         tags=load_tags(conn, list_name),
         fundamentals=load_fundamentals(conn, list_name),
     )
+    warn_mixed_currencies(data.members, list_name)
     _CACHE[key] = (now, data)
     return data
+
+
+def member_currencies(members: pd.DataFrame) -> dict:
+    """``{currency: [symbols]}`` over a watchlist's members (missing = ``'?'``)."""
+    if members.empty or 'currency' not in members:
+        return {}
+    cur = members['currency'].fillna('?').astype(str).str.upper()
+    return {c: sorted(members.loc[cur == c, 'symbol']) for c in sorted(cur.unique())}
+
+
+def warn_mixed_currencies(members: pd.DataFrame, list_name: str = '') -> Optional[str]:
+    """Log (and return) a warning when a watchlist's members trade in more than
+    one currency. Averages, ranks and multiples across currencies would mix
+    units silently, so nothing here converts; the guard makes it visible
+    (design cross-currency.md D6). None when they all share one."""
+    by = member_currencies(members)
+    if len(by) <= 1:
+        return None
+    main = max(by, key=lambda c: len(by[c]))
+    odd = {c: syms for c, syms in by.items() if c != main}
+    msg = (f"watchlist {list_name!r} mixes currencies: most members are {main}, but "
+           + '; '.join(f"{c}: {', '.join(syms)}" for c, syms in odd.items())
+           + ". Cross-sectional comparisons don't convert currencies.")
+    logging.getLogger(__name__).warning(msg)
+    return msg
 
 
 def combine_comparison_data(datas: Iterable[ComparisonData],

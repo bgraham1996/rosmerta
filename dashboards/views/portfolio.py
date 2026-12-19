@@ -28,6 +28,7 @@ from dashboards.base import View
 from dashboards.registry import register_view
 from dashboards.theme import ACCENT, NEGATIVE, POSITIVE, TEXT_DIM, TEXT_MUTED, WARN
 from dashboards.views.dividend_returns import (
+    _CHECK_LABEL,
     _HEADLINE_ROW,
     _PCT1,
     _PRICE,
@@ -63,11 +64,17 @@ def _naive_utc(series):
     return s.dt.tz_convert('UTC').dt.tz_localize(None)
 
 
-def book_view_data(portfolio) -> dict:
+NATIVE = 'native'
+
+
+def book_view_data(portfolio, in_base: bool = False) -> dict:
     """Everything the Holdings and Closed tabs render, from a ``Portfolio``.
 
     Pulls every lazy result while the portfolio's connection is open, so the
-    caller can close it afterwards (pure apart from those reads).
+    caller can close it afterwards (pure apart from those reads). With
+    ``in_base`` (the portfolio needs ``base=``), the headline, holdings and
+    closed rows carry base-currency figures and the price / FX split
+    (design cross-currency.md D4); the stats strip stays native.
     """
     s = portfolio.summary()
     h = portfolio.get_holdings()
@@ -130,6 +137,36 @@ def book_view_data(portfolio) -> dict:
         hold_view['first_open'] = _naive_utc(hold_view['first_open']).dt.strftime('%Y-%m-%d')
     ev = events.sort_values('ex_date', ascending=False) if not events.empty else events
 
+    if in_base:
+        bs = portfolio.base_summary()
+        hb = portfolio.get_holdings_base()
+        closed_b = portfolio.get_lots_base()[1]
+        base = bs['base']
+        headline = [
+            (f'Market value ({base})', _money(bs['market_value'], signed=False)),
+            (f'Cost basis ({base})', _money(bs['cost_basis'], signed=False)),
+            (f'Unrealised ({base})', _money(bs['unrealized'])),
+            ('… price / FX', f"{_money(bs['unrealized_price'])} / {_money(bs['unrealized_fx'])}"),
+            (f'Realised ({base})', _money(bs['realized'])),
+            ('… price / FX', f"{_money(bs['realized_price'])} / {_money(bs['realized_fx'])}"),
+            (f'Realised net ({base})', _money(bs['realized_net'])),
+            (f'Dividends received ({base}, net)',
+             _money(bs['dividends_received'] + bs['withholding'], signed=False)),
+            ('Holdings / trades', f"{s['holdings']} / {s['trades']}"),
+        ]
+        if bs['rate_missing'] or bs['closed_rate_missing'] or bs['cash_rate_missing']:
+            warnings.append(f"No FX rate for some rows (holdings: "
+                            f"{', '.join(bs['rate_missing']) or 'none'}; closed slices: "
+                            f"{bs['closed_rate_missing']}; cash rows: {bs['cash_rate_missing']}): "
+                            "shown as —, never converted at 1.0.")
+        if not hold_view.empty:
+            hold_view = hold_view.merge(hb.drop(columns=['qty', 'cost_basis', 'market_value',
+                                                         'unrealized', 'price_missing']),
+                                        on='symbol', how='left')
+        base_cols = [c for c in pf_base_closed_columns() if c in closed_b]
+        closed_view = closed_view.join(closed_b[base_cols])
+        closed_view = closed_view.sort_values('close_dt', ascending=False)
+
     chart_trades = trades.copy()
     chart_trades['dt'] = _naive_utc(chart_trades['dt'])
     symbols = sorted(chart_trades['symbol'].unique())
@@ -142,6 +179,20 @@ def book_view_data(portfolio) -> dict:
                            if len(h) and h['market_value'].notna().any()
                            else (symbols[0] if symbols else None)),
     }
+
+
+def pf_base_closed_columns() -> list:
+    from data_models.portfolio import BASE_CLOSED_COLUMNS
+    return BASE_CLOSED_COLUMNS
+
+
+def currency_options(base: str) -> list[dict]:
+    """The view's currency toggle: native figures, plus the base currency when it
+    differs from the book's USD (with the default USD base, only Native)."""
+    opts = [{'label': 'Native (USD)', 'value': NATIVE}]
+    if base and base.upper() != 'USD':
+        opts.append({'label': f'{base} (with price / FX split)', 'value': base})
+    return opts
 
 
 def symbol_trades(trades, symbol: str):
@@ -182,7 +233,26 @@ def _signed_style():
         {'condition': 'params.value !== null && params.value > 0', 'style': {'color': POSITIVE}}]}
 
 
-def holdings_column_defs() -> list[dict]:
+def holdings_column_defs(base: Optional[str] = None) -> list[dict]:
+    if base:
+        return [
+            {'field': 'symbol', 'headerName': 'Ticker', 'pinned': 'left', 'width': 95},
+            _num_col('qty', 'Qty', _INT, width=80),
+            _num_col('cost_basis_base', f'Cost ({base})', _PRICE, width=115),
+            _num_col('market_value_base', f'Mkt value ({base})', _PRICE, width=135),
+            _num_col('unrealized_base', f'Unrealised ({base})', _SIGNED, width=135,
+                     cellStyle=_signed_style()),
+            _num_col('unrealized_pct_base', 'Unreal. %', _SIGNED_PCT, width=105,
+                     cellStyle=_signed_style()),
+            _num_col('price_effect', 'Price effect', _SIGNED, width=115, cellStyle=_signed_style(),
+                     headerTooltip='The stock move, valued at today\'s rate'),
+            _num_col('fx_effect', 'FX effect', _SIGNED, width=105, cellStyle=_signed_style(),
+                     headerTooltip='The cost, valued at the change in rate since each buy'),
+            _num_col('rate_now', 'Rate now', _PRICE.replace('toFixed(2)', 'toFixed(4)'), width=100),
+            _num_col('dividends_base', f'Dividends ({base})', _PRICE, width=130),
+            {'field': 'first_open', 'headerName': 'First buy', 'width': 110,
+             'valueFormatter': {'function': _TEXT}},
+        ]
     return [
         {'field': 'symbol', 'headerName': 'Ticker', 'pinned': 'left', 'width': 95},
         _num_col('qty', 'Qty', _INT, width=80),
@@ -202,7 +272,27 @@ def holdings_column_defs() -> list[dict]:
     ]
 
 
-def closed_column_defs() -> list[dict]:
+def closed_column_defs(base: Optional[str] = None) -> list[dict]:
+    if base:
+        return [
+            {'field': 'symbol', 'headerName': 'Ticker', 'pinned': 'left', 'width': 95,
+             'filter': True},
+            {'field': 'open_dt', 'headerName': 'Bought', 'width': 110},
+            {'field': 'close_dt', 'headerName': 'Sold', 'width': 110, 'sort': 'desc'},
+            _num_col('qty', 'Qty', _INT, width=75),
+            _num_col('cost_base', f'Cost ({base})', _PRICE, width=110),
+            _num_col('proceeds_base', f'Proceeds ({base})', _PRICE, width=130),
+            _num_col('realized_base', f'Realised ({base})', _SIGNED, width=130,
+                     cellStyle=_signed_style()),
+            _num_col('price_effect', 'Price effect', _SIGNED, width=115, cellStyle=_signed_style()),
+            _num_col('fx_effect', 'FX effect', _SIGNED, width=105, cellStyle=_signed_style()),
+            _num_col('fees_base', f'Fees ({base})', _PRICE, width=105),
+            _num_col('realized_net_base', f'Net ({base})', _SIGNED, width=115,
+                     cellStyle=_signed_style()),
+            _num_col('return_pct', 'Return (USD)', _SIGNED_PCT, width=115,
+                     cellStyle=_signed_style()),
+            _num_col('hold_days', 'Days held', _INT, width=100),
+        ]
     return [
         {'field': 'symbol', 'headerName': 'Ticker', 'pinned': 'left', 'width': 95, 'filter': True},
         {'field': 'open_dt', 'headerName': 'Bought', 'width': 110},
@@ -242,12 +332,13 @@ def _grid(cid: str, cols: list, height: str) -> dag.AgGrid:
         style={'height': height, 'width': '100%'}, className='ag-theme-alpine-dark')
 
 
-def _load_portfolio(as_of):
+def _load_portfolio(as_of, currency=None):
     from data_models.portfolio import Portfolio
+    base = currency if currency and currency != NATIVE else None
     conn = _connect()
     try:
         conn.set_session(readonly=True)
-        return book_view_data(Portfolio(conn, as_of=as_of))
+        return book_view_data(Portfolio(conn, as_of=as_of, base=base), in_base=bool(base))
     finally:
         conn.close()
 
@@ -263,12 +354,20 @@ class PortfolioView(View):
                                         type='default', color=ACCENT),
                             className='panel', style={'marginBottom': '1rem'})
 
+        from data_models.fx import base_currency
         return html.Div([
             html.Div([
                 html.Div([
                     html.Label('As of'),
                     dcc.DatePickerSingle(id=self.cid('as-of'), display_format='YYYY-MM-DD',
                                          placeholder='today', clearable=True),
+                ], className='control-group'),
+                html.Div([
+                    html.Label('Currency'),
+                    dcc.RadioItems(id=self.cid('currency'),
+                                   options=currency_options(base_currency()), value=NATIVE,
+                                   inline=True, labelStyle=_CHECK_LABEL,
+                                   inputStyle={'marginRight': '0.35rem'}),
                 ], className='control-group'),
             ], className='controls-row'),
             html.Div(GROSS_NOTE, style={'marginBottom': '0.75rem', 'color': TEXT_DIM,
@@ -324,16 +423,21 @@ class PortfolioView(View):
             Output(self.cid('symbol'), 'options'),
             Output(self.cid('symbol'), 'value'),
             Output(self.cid('status'), 'children'),
+            Output(self.cid('holdings-grid'), 'columnDefs'),
+            Output(self.cid('closed-grid'), 'columnDefs'),
             Input(self.cid('as-of'), 'date'),
+            Input(self.cid('currency'), 'value'),
         )
-        def _load(as_of):
+        def _load(as_of, currency):
             from dashboards.figures import portfolio as figs
             blank = figs.empty_figure()
+            base = currency if currency and currency != NATIVE else None
+            cols = (holdings_column_defs(base), closed_column_defs(base))
             try:
-                v = _load_portfolio(as_of)
+                v = _load_portfolio(as_of, currency)
             except Exception as exc:
                 return ([], [], [], [], [], blank, blank, [], [], None,
-                        f'Error loading the portfolio: {exc}')
+                        f'Error loading the portfolio: {exc}', *cols)
             warn = [html.Div(f'⚠ {w}', style={'color': WARN, 'marginBottom': '0.5rem'})
                     for w in v['warnings']]
             s = v['summary']
@@ -344,7 +448,9 @@ class PortfolioView(View):
                     figs.realized_by_month_figure(v['by_month']),
                     figs.holding_period_figure(v['closed']), v['closed_rows'],
                     [{'label': x, 'value': x} for x in v['symbols']], v['default_symbol'],
-                    status)
+                    status + (f' Figures in {base}: buys at the rate at the trade, sells at the '
+                              'rate at the sale, holdings at the rate at their price.'
+                              if base else ''), *cols)
 
         @app.callback(
             Output(self.cid('trades-chart'), 'figure'),

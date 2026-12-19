@@ -80,7 +80,7 @@ class _Cursor:
         if 'FROM dividends' in sql:
             self.rows = [('KO', date(2025, 12, 1), Decimal('0.51'), 'regular', 'quarterly')]
         elif 'FROM price_bars' in sql:
-            assert "AT TIME ZONE 'UTC'" in sql
+            assert "AT TIME ZONE 'America/New_York'" in sql
             self.rows = [('KO', date(2025, 12, 1), Decimal('70.1'))]
         elif 'FROM fundamentals' in sql:
             self.rows = []

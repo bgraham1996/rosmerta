@@ -30,10 +30,16 @@ from price_retrival import ohlcv_store
 
 
 def _daily_volume(candles):
-    """Map each bar's date → that day's total volume."""
+    """Map each bar's CME trading day → that day's total volume.
+
+    The day rolls at 17:00 Chicago (``utils.bars.SESSION_RULES['FUT']``), so a
+    Sunday-evening or after-17:00 bar counts towards the next session, not the
+    UTC calendar day it falls in (design cross-currency.md D7).
+    """
+    from utils.bars import session_date
     agg = {}
     for ts, _o, _h, _l, _c, v in candles:
-        d = ts.date()
+        d = session_date(ts, 'FUT')
         agg[d] = agg.get(d, 0) + v
     return agg
 
@@ -45,11 +51,12 @@ def _find_roll_ts(front, nxt):
     ``nxt``'s daily volume exceeds ``front``'s. Fallback: the first ``nxt`` bar
     on/after ``front``'s expiry; ultimately ``nxt``'s first bar.
     """
+    from utils.bars import session_date
     fv, nv = _daily_volume(front['candles']), _daily_volume(nxt['candles'])
     for d in sorted(set(fv) & set(nv)):
         if nv[d] > fv[d]:
             for ts, *_ in nxt['candles']:
-                if ts.date() >= d:
+                if session_date(ts, 'FUT') >= d:
                     return ts
     expiry = front.get('expiry')
     if expiry is not None:

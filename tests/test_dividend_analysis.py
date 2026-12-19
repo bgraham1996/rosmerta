@@ -304,6 +304,8 @@ def test_loaders_convert_types_and_cache():
     da.clear_cache()
 
 
-def test_daily_close_sql_uses_utc_day():
-    assert "AT TIME ZONE 'UTC'" in da._DAILY_CLOSES_SQL
-    assert "bar_size = '1 hour'" in da._DAILY_CLOSES_SQL
+def test_daily_close_sql_uses_trading_day():
+    sql = da._DAILY_CLOSES_SQL
+    assert "AT TIME ZONE 'America/New_York'" in sql and "WHEN 'CASH'" in sql
+    assert "AT TIME ZONE 'America/Chicago'" in sql                  # futures roll
+    assert "bar_size = '1 hour'" in sql

@@ -35,6 +35,8 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
+from utils.bars import session_day_sql
+
 #: Payments per year for each stored ``dividends.frequency`` label.
 PAYMENTS_PER_YEAR = {
     'monthly': 12,
@@ -78,19 +80,22 @@ JOIN stocks s ON s.stock_id = d.stock_id
 ORDER BY s.symbol, d.ex_date
 """
 
-# Last hourly close per stock per *UTC* day. The ``AT TIME ZONE 'UTC'`` matters:
-# a bare ``timestamp::date`` uses the session time zone. Equity bars are
-# fetched with useRTH=True, so a US session sits inside one UTC day.
-_DAILY_CLOSES_SQL = """
-SELECT DISTINCT ON (pb.stock_id, (pb.timestamp AT TIME ZONE 'UTC')::date)
+# Last hourly close per stock per *trading day* (``utils.bars.session_day_sql``:
+# New York date for equities, 17:00 New York roll for FX, 17:00 Chicago for
+# futures; design cross-currency.md D7). Every branch names its zone with
+# ``AT TIME ZONE``, because a bare ``timestamp::date`` uses the DB session's zone.
+# For regular-hours equities this is the same day as the UTC date.
+_DAY = session_day_sql('pb.timestamp', 's.sec_type')
+_DAILY_CLOSES_SQL = f"""
+SELECT DISTINCT ON (pb.stock_id, {_DAY})
        s.symbol,
-       (pb.timestamp AT TIME ZONE 'UTC')::date AS day,
+       {_DAY} AS day,
        pb.close
 FROM price_bars pb
 JOIN watchlist_members wm ON wm.stock_id = pb.stock_id AND wm.list_name = %s
 JOIN stocks s ON s.stock_id = pb.stock_id
 WHERE pb.bar_size = '1 hour'
-ORDER BY pb.stock_id, (pb.timestamp AT TIME ZONE 'UTC')::date, pb.timestamp DESC
+ORDER BY pb.stock_id, {_DAY}, pb.timestamp DESC
 """
 
 _FUNDAMENTALS_SQL = """
@@ -208,14 +213,14 @@ WHERE s.symbol = %s
 ORDER BY d.ex_date
 """
 
-_STOCK_DAILY_CLOSES_SQL = """
-SELECT DISTINCT ON ((pb.timestamp AT TIME ZONE 'UTC')::date)
+_STOCK_DAILY_CLOSES_SQL = f"""
+SELECT DISTINCT ON ({_DAY})
        s.symbol,
-       (pb.timestamp AT TIME ZONE 'UTC')::date AS day,
+       {_DAY} AS day,
        pb.close
 FROM price_bars pb JOIN stocks s ON s.stock_id = pb.stock_id
 WHERE s.symbol = %s AND pb.bar_size = '1 hour'
-ORDER BY (pb.timestamp AT TIME ZONE 'UTC')::date, pb.timestamp DESC
+ORDER BY {_DAY}, pb.timestamp DESC
 """
 
 _STOCK_FUNDAMENTALS_SQL = """

@@ -30,6 +30,19 @@ Decisions applied (the design's recommended defaults, 2026-12-14):
 
 The trader is long-only (buy then sell, never short), so a sell that can't be
 matched is a data gap, not a short.
+
+**Base currency** (design ``cross-currency.md``, 2026-12-19): everything above is
+in each stock's own currency (``stocks.currency``; USD for every row today).
+``in_base`` adds base-currency columns (``*_base``) using the stored FX pairs
+(``data_models/fx.py``):
+- a buy at the rate at the trade, a sell at the rate at the sale;
+- a holding at the rate at its price's timestamp;
+- a cash dividend at the rate on its pay date.
+
+P&L in base splits exactly into ``price_effect`` (the move in the stock,
+valued at today's / the exit rate) and ``fx_effect`` (the cost valued at the
+change in rate). A missing rate gives NaN, never a silent 1.0.
+``Portfolio(…, base='GBP')`` exposes it; ``base=None`` keeps the native book.
 """
 from __future__ import annotations
 
@@ -43,7 +56,8 @@ TRADE_COLUMNS = ['trade_id', 'symbol', 'side', 'qty', 'price', 'dt']   # + optio
 OPEN_LOT_COLUMNS = ['symbol', 'qty', 'price', 'open_dt', 'open_trade_id', 'synthetic', 'fees']
 CLOSED_COLUMNS = ['symbol', 'qty', 'open_price', 'close_price', 'open_dt', 'close_dt',
                   'open_trade_id', 'close_trade_id', 'synthetic_open', 'realized',
-                  'return_pct', 'hold_days', 'fees', 'realized_net']
+                  'return_pct', 'hold_days', 'fees', 'realized_net', 'open_fees',
+                  'close_fees']
 UNMATCHED_COLUMNS = ['trade_id', 'symbol', 'qty', 'price', 'dt']
 
 
@@ -107,6 +121,7 @@ def fifo_match(trades: pd.DataFrame, opening_lots: Optional[pd.DataFrame] = None
                 'return_pct': price / lot['price'] - 1.0,
                 'hold_days': (dt - lot['dt']).total_seconds() / 86400.0,
                 'fees': fees, 'realized_net': realized - fees,
+                'open_fees': m * lot['fee_ps'], 'close_fees': m * fee_ps,
             })
             lot['qty'] -= m
             remaining -= m
@@ -353,6 +368,151 @@ def dividends_received(cash: pd.DataFrame, events: Optional[pd.DataFrame] = None
 
 
 # ============================================================
+# Base currency (pure; design cross-currency.md D3/D4)
+# ============================================================
+BASE_LOT_COLUMNS = ['rate_open', 'cost_base', 'fees_base']
+BASE_CLOSED_COLUMNS = ['rate_open', 'rate_close', 'cost_base', 'proceeds_base', 'realized_base',
+                       'price_effect', 'fx_effect', 'fees_base', 'realized_net_base',
+                       'dividends_base']
+BASE_HOLDING_COLUMNS = ['symbol', 'currency', 'qty', 'cost_basis', 'market_value', 'unrealized',
+                        'rate_now', 'cost_basis_base', 'market_value_base', 'unrealized_base',
+                        'unrealized_pct_base', 'price_effect', 'fx_effect', 'fees_base',
+                        'dividends_base', 'price_missing', 'rate_missing']
+
+
+def _rates_for(symbols, currency_of: dict, base: str, rates: dict):
+    """``{symbol: rate Series or None}``; None means the stock is in ``base``."""
+    out = {}
+    for s in symbols:
+        ccy = (currency_of.get(s) or base).upper()
+        out[s] = None if ccy == base.upper() else rates[ccy]
+    return out
+
+
+def _at(series, times):
+    from data_models.fx import rate_at
+    if series is None:
+        return np.ones(len(times))
+    return rate_at(series, times)
+
+
+def lots_in_base(open_lots: pd.DataFrame, rate_of: dict) -> pd.DataFrame:
+    """Open lots plus ``BASE_LOT_COLUMNS`` (cost and buy fees at the rate at the buy)."""
+    ol = open_lots.copy()
+    ol['rate_open'] = np.nan
+    for s, g in ol.groupby('symbol'):
+        ol.loc[g.index, 'rate_open'] = _at(rate_of.get(s), g['open_dt'])
+    ol['cost_base'] = ol['qty'] * ol['price'] * ol['rate_open']
+    ol['fees_base'] = ol['fees'] * ol['rate_open']
+    return ol
+
+
+def closed_in_base(closed: pd.DataFrame, rate_of: dict, dividend_events: Optional[pd.DataFrame] = None
+                   ) -> pd.DataFrame:
+    """Closed slices plus ``BASE_CLOSED_COLUMNS``.
+
+    ``realized_base`` = proceeds at the sale's rate − cost at the buy's rate,
+    = ``price_effect`` (qty × (exit − entry) × exit rate) + ``fx_effect``
+    (qty × entry × (exit rate − entry rate)). Buy fees use the buy's rate and
+    sell fees the sale's. ``dividends_base`` converts the slice's entitled
+    dividends at the rate on each ex-date (needs ``dividend_events``)."""
+    c = closed.copy()
+    c['rate_open'], c['rate_close'] = np.nan, np.nan
+    for s, g in c.groupby('symbol'):
+        c.loc[g.index, 'rate_open'] = _at(rate_of.get(s), g['open_dt'])
+        c.loc[g.index, 'rate_close'] = _at(rate_of.get(s), g['close_dt'])
+    c['cost_base'] = c['qty'] * c['open_price'] * c['rate_open']
+    c['proceeds_base'] = c['qty'] * c['close_price'] * c['rate_close']
+    c['realized_base'] = c['proceeds_base'] - c['cost_base']
+    c['price_effect'] = c['qty'] * (c['close_price'] - c['open_price']) * c['rate_close']
+    c['fx_effect'] = c['qty'] * c['open_price'] * (c['rate_close'] - c['rate_open'])
+    open_fees = c['open_fees'] if 'open_fees' in c else c['fees']
+    close_fees = c['close_fees'] if 'close_fees' in c else 0.0
+    c['fees_base'] = open_fees * c['rate_open'] + close_fees * c['rate_close']
+    c['realized_net_base'] = c['realized_base'] - c['fees_base']
+    c['dividends_base'] = _dividends_base(c, dividend_events, rate_of)
+    return c
+
+
+def _ex_rate_income(events: pd.DataFrame, rate_of: dict) -> pd.DataFrame:
+    """Dividend events with ``income_base`` at the rate at the end of the ex-date."""
+    from data_models.fx import DAILY_CLOSE_UTC_HOUR
+    ev = events.copy()
+    ev['income_base'] = np.nan
+    for s, g in ev.groupby('symbol'):
+        when = pd.to_datetime(g['ex_date']).dt.tz_localize('UTC') + pd.Timedelta(
+            hours=DAILY_CLOSE_UTC_HOUR)
+        ev.loc[g.index, 'income_base'] = g['income'].astype(float) * _at(rate_of.get(s), when)
+    return ev
+
+
+def _dividends_base(rows: pd.DataFrame, events: Optional[pd.DataFrame], rate_of: dict) -> pd.Series:
+    """Per row (open lot or closed slice): entitled dividends in base. Events are
+    matched by symbol and share count within the row's holding window."""
+    if 'dividends' not in rows or events is None or events.empty:
+        return pd.Series(0.0 if 'dividends' not in rows else np.nan, index=rows.index)
+    if rows['dividends'].fillna(0).eq(0).all():
+        return pd.Series(0.0, index=rows.index)
+    ev = _ex_rate_income(events, rate_of)
+    # Average base/native ratio per symbol over its events: exact when one row
+    # per symbol, and the error is tiny otherwise (rates move little between ex-dates).
+    ratio = (ev.groupby('symbol')['income_base'].sum(min_count=1)
+             / ev.groupby('symbol')['income'].sum()).to_dict()
+    return rows['dividends'].astype(float) * rows['symbol'].map(ratio).astype(float)
+
+
+def holdings_in_base(holdings_df: pd.DataFrame, lots_base: pd.DataFrame, rate_of: dict,
+                     currency_of: dict, base: str,
+                     dividend_events: Optional[pd.DataFrame] = None) -> pd.DataFrame:
+    """One row per holding in base currency (``BASE_HOLDING_COLUMNS``).
+
+    Market value at the rate at the price's timestamp (``last_bar_ts``);
+    cost at each lot's buy rate. ``price_effect`` + ``fx_effect`` =
+    ``unrealized_base``. ``rate_missing`` flags a lot or valuation with no rate."""
+    if holdings_df.empty:
+        return pd.DataFrame(columns=BASE_HOLDING_COLUMNS)
+    h = holdings_df.copy()
+    h['currency'] = h['symbol'].map(lambda s: (currency_of.get(s) or base).upper())
+    h['rate_now'] = np.nan
+    for s, g in h.groupby('symbol'):
+        h.loc[g.index, 'rate_now'] = _at(rate_of.get(s), g['last_bar_ts'].fillna(pd.Timestamp.now(tz='UTC')))
+    lb = lots_base.merge(h[['symbol', 'last_close', 'rate_now']], on='symbol', how='left')
+    lb['price_eff'] = lb['qty'] * (lb['last_close'] - lb['price']) * lb['rate_now']
+    lb['fx_eff'] = lb['qty'] * lb['price'] * (lb['rate_now'] - lb['rate_open'])
+
+    def total(col):
+        return col.sum(min_count=len(col))
+    agg = lb.groupby('symbol').agg(cost_basis_base=('cost_base', total),
+                                   price_effect=('price_eff', total),
+                                   fx_effect=('fx_eff', total),
+                                   fees_base=('fees_base', total),
+                                   rate_open_missing=('rate_open', lambda x: x.isna().any()))
+    h = h.merge(agg.reset_index(), on='symbol', how='left')
+    h['market_value_base'] = h['market_value'] * h['rate_now']
+    h['unrealized_base'] = h['market_value_base'] - h['cost_basis_base']
+    h['unrealized_pct_base'] = h['unrealized_base'] / h['cost_basis_base']
+    h['rate_missing'] = h['rate_now'].isna() | h['rate_open_missing'].fillna(True).astype(bool)
+    lots_div = lots_base.assign(dividends=lots_base.get('dividends', 0.0))
+    lots_div['dividends_base'] = _dividends_base(lots_div, dividend_events, rate_of)
+    h = h.merge(lots_div.groupby('symbol')['dividends_base'].sum(min_count=1).reset_index(),
+                on='symbol', how='left')
+    return h[BASE_HOLDING_COLUMNS].sort_values('symbol', ignore_index=True)
+
+
+def cash_in_base(cash: pd.DataFrame, currency_col: str, rates: dict, base: str) -> pd.DataFrame:
+    """Cash rows plus ``rate`` and ``amount_base`` at the rate at the end of the
+    pay date. ``currency_col`` names each row's own currency."""
+    from data_models.fx import DAILY_CLOSE_UTC_HOUR, rate_at
+    c = cash.copy()
+    c['rate'] = np.nan
+    when = pd.to_datetime(c['pay_date']).dt.tz_localize('UTC') + pd.Timedelta(hours=DAILY_CLOSE_UTC_HOUR)
+    for ccy, g in c.groupby(c[currency_col].fillna(base).str.upper()):
+        c.loc[g.index, 'rate'] = 1.0 if ccy == base.upper() else rate_at(rates[ccy], when[g.index])
+    c['amount_base'] = c['amount'].astype(float) * c['rate']
+    return c
+
+
+# ============================================================
 # Loaders + the Portfolio class
 # ============================================================
 _TRADES_SQL = """
@@ -399,6 +559,17 @@ ORDER BY o.as_of, o.opening_lot_id
 """
 
 
+_CURRENCY_SQL = "SELECT symbol, currency FROM stocks WHERE symbol = ANY(%s)"
+
+_CASH_CCY_SQL = """
+SELECT s.symbol, c.txn_type, c.amount, c.pay_date, COALESCE(c.currency, s.currency)
+FROM cash_transaction c
+JOIN stocks s ON s.stock_id = c.stock_id
+WHERE c.pay_date <= %s
+ORDER BY s.symbol, c.pay_date
+"""
+
+
 def _rows(conn, sql, params, columns):
     with conn.cursor() as cur:
         cur.execute(sql, params)
@@ -420,7 +591,7 @@ class Portfolio:
     """
 
     def __init__(self, conn, as_of=None, bar_size: str = '1 hour',
-                 opening_lots: Optional[pd.DataFrame] = None):
+                 opening_lots: Optional[pd.DataFrame] = None, base: Optional[str] = None):
         self.as_of = (pd.Timestamp.now(tz='UTC') if as_of is None
                       else pd.Timestamp(as_of).tz_localize('UTC') if pd.Timestamp(as_of).tzinfo is None
                       else pd.Timestamp(as_of).tz_convert('UTC'))
@@ -432,6 +603,10 @@ class Portfolio:
         self._dividend_events = None
         self._cash = None
         self.conn = conn
+        #: Base currency for the ``*_base`` views (None: native only).
+        self.base = base.upper() if base else None
+        self._fx = None
+        self._base_cache = {}
 
     # -- loading -------------------------------------------------------
     def get_trades(self, conn=None) -> pd.DataFrame:
@@ -509,6 +684,107 @@ class Portfolio:
         conn = conn or self.conn
         return dividends_received(self.get_cash_transactions(conn),
                                   self.get_dividend_events(conn))
+
+    # -- base currency -------------------------------------------------
+    def _require_base(self):
+        if not self.base:
+            raise ValueError("Portfolio was created without base=; pass base='GBP' (or another)")
+
+    def get_currencies(self, conn=None) -> dict:
+        """``{symbol: stocks.currency}`` for every traded or held symbol."""
+        if 'currencies' not in self._base_cache:
+            open_lots, closed, _ = self.get_lots(conn)
+            symbols = sorted(set(open_lots['symbol']) | set(closed['symbol']))
+            df = _rows(conn or self.conn, _CURRENCY_SQL, (symbols,), ['symbol', 'currency']) \
+                if symbols else pd.DataFrame(columns=['symbol', 'currency'])
+            self._base_cache['currencies'] = dict(zip(df['symbol'], df['currency']))
+        return self._base_cache['currencies']
+
+    def get_fx_rates(self, conn=None) -> dict:
+        """``{currency: rate Series to base}`` for every currency the book uses."""
+        self._require_base()
+        if self._fx is None:
+            from data_models import fx
+            conn = conn or self.conn
+            hourly = fx.load_fx_closes(conn, '1 hour', end=self.as_of.to_pydatetime())
+            daily = fx.load_fx_closes(conn, '1 day', end=self.as_of.to_pydatetime())
+            ccys = {(c or self.base).upper() for c in self.get_currencies(conn).values()}
+            ccys |= set(self._cash_currencies(conn))
+            self._fx = {c: fx.rate_series(hourly, daily, c, self.base)
+                        for c in sorted(ccys) if c != self.base}
+        return self._fx
+
+    def _cash_currencies(self, conn=None) -> list:
+        return sorted({str(c).upper() for c in self._cash_with_currency(conn)['currency'].dropna()})
+
+    def _cash_with_currency(self, conn=None) -> pd.DataFrame:
+        if 'cash' not in self._base_cache:
+            df = _rows(conn or self.conn, _CASH_CCY_SQL, (self.as_of.date(),),
+                       ['symbol', 'txn_type', 'amount', 'pay_date', 'currency'])
+            df['amount'] = _num(df['amount'])
+            self._base_cache['cash'] = df
+        return self._base_cache['cash']
+
+    def _rate_of(self, conn=None) -> dict:
+        open_lots, closed, _ = self.get_lots(conn)
+        symbols = sorted(set(open_lots['symbol']) | set(closed['symbol']))
+        return _rates_for(symbols, self.get_currencies(conn), self.base, self.get_fx_rates(conn))
+
+    def get_lots_base(self, conn=None):
+        """``(open_lots, closed)`` with base-currency columns (see ``lots_in_base`` /
+        ``closed_in_base``)."""
+        self._require_base()
+        if 'lots' not in self._base_cache:
+            open_lots, closed, _ = self.get_lots(conn)
+            rate_of = self._rate_of(conn)
+            events = self.get_dividend_events(conn)
+            self._base_cache['lots'] = (lots_in_base(open_lots, rate_of),
+                                        closed_in_base(closed, rate_of, events))
+        return self._base_cache['lots']
+
+    def get_holdings_base(self, conn=None) -> pd.DataFrame:
+        self._require_base()
+        if 'holdings' not in self._base_cache:
+            lots_base = self.get_lots_base(conn)[0]
+            self._base_cache['holdings'] = holdings_in_base(
+                self.get_holdings(conn), lots_base, self._rate_of(conn), self.get_currencies(conn),
+                self.base, self.get_dividend_events(conn))
+        return self._base_cache['holdings']
+
+    def get_cash_base(self, conn=None) -> pd.DataFrame:
+        """Cash transactions with ``rate`` and ``amount_base`` (rate on the pay date)."""
+        self._require_base()
+        if 'cash_base' not in self._base_cache:
+            self._base_cache['cash_base'] = cash_in_base(
+                self._cash_with_currency(conn), 'currency', self.get_fx_rates(conn), self.base)
+        return self._base_cache['cash_base']
+
+    def base_summary(self, conn=None) -> dict:
+        """The headline numbers in base currency, with the price / FX split."""
+        self._require_base()
+        h = self.get_holdings_base(conn)
+        _, closed = self.get_lots_base(conn)
+        cash = self.get_cash_base(conn)
+        div = cash[cash['txn_type'].isin(['dividend', 'payment_in_lieu'])]
+        tax = cash[cash['txn_type'] == 'withholding_tax']
+
+        def tot(s):
+            return float(s.sum(min_count=1)) if len(s) else 0.0
+        return {
+            'as_of': self.as_of, 'base': self.base,
+            'currencies': sorted({(c or self.base).upper() for c in self.get_currencies(conn).values()}),
+            'market_value': tot(h['market_value_base']), 'cost_basis': tot(h['cost_basis_base']),
+            'unrealized': tot(h['unrealized_base']),
+            'unrealized_price': tot(h['price_effect']), 'unrealized_fx': tot(h['fx_effect']),
+            'realized': tot(closed['realized_base']),
+            'realized_price': tot(closed['price_effect']), 'realized_fx': tot(closed['fx_effect']),
+            'fees': tot(closed['fees_base'].dropna()),
+            'realized_net': tot(closed['realized_net_base']),
+            'dividends_received': tot(div['amount_base']), 'withholding': tot(tax['amount_base']),
+            'rate_missing': sorted(h.loc[h['rate_missing'], 'symbol']) if len(h) else [],
+            'closed_rate_missing': int(closed[['rate_open', 'rate_close']].isna().any(axis=1).sum()),
+            'cash_rate_missing': int(cash['rate'].isna().sum()),
+        }
 
     # -- summaries -----------------------------------------------------
     def realized_pl(self, conn=None, by: str = 'symbol') -> pd.DataFrame:
