@@ -281,3 +281,11 @@ def _isolated_logging(tmp_path, monkeypatch):
         root.removeHandler(h)
         h.close()
     root.setLevel(level)
+
+
+@pytest.fixture(autouse=True)
+def _no_edgar_filing_fallback(monkeypatch):
+    """Keep ``get_fundamentals`` from reaching SEC for the filing fallback;
+    tests of the fallback turn it back on explicitly."""
+    from price_retrival.edgar_api import EdgarFundamentalsFetcher
+    monkeypatch.setattr(EdgarFundamentalsFetcher, 'fill_from_filings', False)
