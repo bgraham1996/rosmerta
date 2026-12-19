@@ -28,6 +28,14 @@ from utils.bars import (
 )
 from price_retrival.ohlcv_store import read_bars
 
+def _conn_and_indicator(a, b):
+    """Accept ``(conn, indicator)`` or the legacy ``(indicator, conn)``."""
+    from indicators import Indicator
+    if isinstance(a, Indicator) and not isinstance(b, Indicator):
+        return b, a
+    return a, b
+
+
 class Asset:
     """Price/fundamental analysis for a single ticker over a date window.
 
@@ -158,14 +166,17 @@ class Asset:
             self._growth_cache = data2
         return self._growth_cache
 
-    def add_indicator(self, indicator, conn, source='close'):
+    def add_indicator(self, conn, indicator, source='close'):
         """Compute an ``Indicator`` over this asset and cache it by its key.
 
-        ``source`` selects the input column(s) from the price frame (default
-        ``'close'``). Returns the existing indicator if its key is already
-        cached, otherwise computes and stores it. Look results up later with
-        ``get_indicator``.
+        ``conn`` comes first, as in every other ``Asset`` / ``Market`` method
+        (``Market.add_indicators(conn, …)``); the old ``add_indicator(indicator,
+        conn)`` order still works. ``source`` selects the input column(s) from
+        the price frame (default ``'close'``). Returns the existing indicator if
+        its key is already cached, otherwise computes and stores it. Look
+        results up later with ``get_indicator``.
         """
+        conn, indicator = _conn_and_indicator(conn, indicator)
         prices = self.get_prices(conn)
         if indicator.key in self._indicators:
             return self._indicators[indicator.key]
@@ -385,9 +396,10 @@ class Asset:
 
         from indicators import Indicator
         indicator = self.add_indicator(
+            conn,
             Indicator('days_offset_gain', days_ahead=days, bars_per_day=bars_per_day,
                       mode=mode, offset_column=column),
-            conn, source=['timestamp', column],
+            source=['timestamp', column],
         )
         prices = self.get_prices(conn)
         result = DataFrame()
@@ -567,14 +579,47 @@ class Market:
         re-adding the same key is a no-op per asset. Returns ``True``.
         """
         from indicators import Indicator
+        conn, indicator = _conn_and_indicator(conn, indicator)
+        if isinstance(indicator, str):
+            raise TypeError("add_indicators takes an Indicator, e.g. "
+                            f"Indicator({indicator!r}, window=9); for many parameter values "
+                            "use add_indicator_family")
         for asset in self.assets.values():
             asset.add_indicator(
-                Indicator(indicator.name, **indicator.params), conn, source=source
+                conn, Indicator(indicator.name, **indicator.params), source=source
             )
         self._indicators[indicator.key] = source
         # A fresh application invalidates any previously built panel for this key.
         self._indicator_panels.pop(indicator.key, None)
         return True
+
+    def add_indicator_family(self, conn, name, param, values, source='close', **fixed):
+        """Apply one indicator for each value of one parameter, in one call.
+
+        ``market.add_indicator_family(conn, 'ema', 'window', [9, 20, 50, 100, 200])``
+        is five ``add_indicators`` calls. ``values`` is any iterable (a ``range``
+        works); ``fixed`` holds the other parameters, the same for every member,
+        e.g. ``bars_per_day=8``. Every ``Indicator`` is built (and validated)
+        before any is computed, so a misspelt parameter fails before the slow
+        part. Returns the list of ``Indicator`` objects, in ``values`` order;
+        read each back with ``get_indicator_panel(conn, name, **{param: v,
+        **fixed})``.
+        """
+        from indicators import Indicator
+        if param in fixed:
+            raise TypeError(f"{param!r} is the varying parameter; don't also pass it in fixed")
+        family = [Indicator(name, **{param: v, **fixed}) for v in values]
+        for ind in family:
+            self.add_indicators(conn, ind, source=source)
+        return family
+
+    def add_indicator_range(self, conn, name, param, start, stop, step=1, source='close',
+                            **fixed):
+        """``add_indicator_family`` over ``range(start, stop, step)``, e.g.
+        ``add_indicator_range(conn, 'days_offset_gain', 'days_ahead', 5, 101, 5,
+        source=['timestamp', 'close'], bars_per_day=8)``."""
+        return self.add_indicator_family(conn, name, param, range(start, stop, step),
+                                         source=source, **fixed)
 
     def get_indicator_panel(self, conn, name, source=None, **params):
         """Cross-sectional panel (timestamp x symbol) for one indicator.
@@ -607,7 +652,7 @@ class Market:
             indicator = asset.get_indicator(name, **params)
             if indicator is None:
                 indicator = asset.add_indicator(
-                    Indicator(name, **params), conn, source=resolved_source
+                    conn, Indicator(name, **params), source=resolved_source
                 )
             result = indicator._result
             if isinstance(result, DataFrame):

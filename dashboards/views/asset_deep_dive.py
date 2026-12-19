@@ -143,9 +143,9 @@ class AssetDeepDiveView(View):
                     sma_50_ind = Indicator("sma", window=50)
                     rsi_14_ind = Indicator("rsi", window=14)
 
-                    asset.add_indicator(sma_20_ind, conn, source="close")
-                    asset.add_indicator(sma_50_ind, conn, source="close")
-                    asset.add_indicator(rsi_14_ind, conn, source="close")
+                    asset.add_indicator(conn, sma_20_ind, source="close")
+                    asset.add_indicator(conn, sma_50_ind, source="close")
+                    asset.add_indicator(conn, rsi_14_ind, source="close")
                 finally:
                     conn.close()
             except Exception as exc:

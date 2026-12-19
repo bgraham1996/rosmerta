@@ -24,6 +24,6 @@ with connection as conn:
     core_stocks.seed_assets(conn)
     core_stocks.populate_assets(conn)
 
-    for days in OFFSET_DAYS:
-        growth = Indicator('days_offset_gain', days_ahead=days, bars_per_day=BARS_PER_DAY)
-        core_stocks.add_indicators(conn, growth, source=['timestamp', 'close'])
+    core_stocks.add_indicator_family(conn, 'days_offset_gain', 'days_ahead', OFFSET_DAYS,
+                                     source=['timestamp', 'close'],
+                                     bars_per_day=BARS_PER_DAY)

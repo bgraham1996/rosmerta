@@ -47,7 +47,19 @@ ind.key                      # ('rsi', (('window', 14),))
 series = ind.compute(closes) # computed once, then cached on `ind`
 ```
 
-Constructing an `Indicator` with an unregistered name raises `ValueError`.
+Constructing an `Indicator` with an unregistered name raises `ValueError`. Its
+parameters are **checked at construction** against the function's signature
+(since 2026-12-19). A misspelt or unknown name, or a missing required parameter,
+raises `TypeError` straight away, listing what the indicator takes:
+
+```python
+Indicator("days_offset_gain", days=5)
+# TypeError: Indicator 'days_offset_gain': unknown parameter(s) days. It takes:
+#   days_ahead=20, bars_per_day=8, mode='pct', offset_column='close'
+Indicator("sma")   # TypeError: … missing required window
+```
+
+`indicators.indicator_params(name)` returns `{param: default}` for any indicator.
 
 ### The input contract: Series vs OHLCV DataFrame
 
@@ -67,8 +79,9 @@ multi-line indicators (`macd`, `bollinger`, `stochastic`, `adx`) return a
 
 ### How `Asset` consumes them
 
-`Asset.add_indicator(indicator, conn, source='close')` is the normal entry
-point. It loads the price frame (`get_prices`, columns: `stock_id, timestamp,
+`Asset.add_indicator(conn, indicator, source='close')` is the normal entry
+point. `conn` comes first, as in every other `Asset` / `Market` method; the older
+`add_indicator(indicator, conn)` order still works. It loads the price frame (`get_prices`, columns: `stock_id, timestamp,
 open, high, low, close, volume`), slices it with `source`, computes the
 indicator, and caches it on the asset by its `key`:
 
@@ -105,10 +118,10 @@ from indicators import Indicator
 asset = Asset(conn, "AAPL", start, end, timeframe="daily")
 
 # price-series indicator — default source='close'
-asset.add_indicator(Indicator("rsi", window=14), conn)
+asset.add_indicator(conn, Indicator("rsi", window=14))
 
 # OHLCV indicator — pass the columns it reads
-asset.add_indicator(Indicator("atr", window=14), conn,
+asset.add_indicator(conn, Indicator("atr", window=14),
                     source=["high", "low", "close"])
 
 # multi-column indicator returns a DataFrame
@@ -118,6 +131,31 @@ macd.compute(...)   # already cached from add_indicator; -> DataFrame
 # retrieve a cached indicator later
 rsi_ind = asset.get_indicator("rsi", window=14)   # None if never added
 ```
+
+### Across a `Market`
+
+```python
+market = Market(conn, start, end, stock_list="core")
+market.seed_assets(conn)
+market.populate_assets(conn)
+
+# one indicator on every asset
+market.add_indicators(conn, Indicator("rsi", window=14))
+
+# a family: one indicator per value of one parameter, in one call
+market.add_indicator_family(conn, "ema", "window", [9, 20, 50, 100, 200])
+market.add_indicator_range(conn, "days_offset_gain", "days_ahead", 5, 101, 5,
+                           source=["timestamp", "close"], bars_per_day=8)
+
+# read one back as a timestamp × symbol panel (single-Series indicators)
+panel = market.get_indicator_panel(conn, "ema", window=50)
+```
+
+`add_indicator_family(conn, name, param, values, source='close', **fixed)` builds
+and validates every `Indicator` before computing any, so a misspelt parameter
+fails before the slow part. `fixed` holds the parameters shared by every member.
+It returns the `Indicator`s in `values` order. `add_indicator_range(conn, name,
+param, start, stop, step=1, …)` is the same over `range(start, stop, step)`.
 
 ### `source` cheat-sheet
 
@@ -181,10 +219,6 @@ Conventions to match the existing set:
 
 ## 4. Catalog
 
-> **Note (2026-11-12):** this guide was written on 2026-08-01. `ema_arb`, `rsi_ema_cross` and
-> `trading_days_offset_gain` landed on `main` afterwards. They're in the table below but have no
-> detailed section yet. See their docstrings in `indicators.py`.
-
 Every registered indicator. **P** = takes a price Series; **O** = takes an OHLCV
 DataFrame; **F** = forward-looking (needs a `timestamp` column).
 
@@ -216,6 +250,18 @@ DataFrame; **F** = forward-looking (needs a `timestamp` column).
 **`ema(prices, window)`** — Exponential moving average with span `window`
 (`adjust=False`, so it seeds from the first value). `window` is required.
 
+**`ema_arb(prices, s_window=9, l_window=20)`** — The spread between a short and
+a long EMA: `EMA(s_window) − EMA(l_window)`, both `adjust=False` like `ema`, in
+price units. Above 0 the short EMA sits over the long one (bullish alignment);
+below 0, bearish. A sign change is an EMA crossover, and the size shows how
+stretched the alignment is. To compare across stocks, divide by the price or by
+`atr`.
+
+```python
+spread = Indicator("ema_arb", s_window=9, l_window=20).compute(closes)
+crossed_up = (spread > 0) & (spread.shift(1) <= 0)
+```
+
 **`macd(prices, fast=12, slow=26, signal=9)`** — Returns a DataFrame:
 - `macd` = `EMA(fast) − EMA(slow)`
 - `signal` = `EMA(macd, signal)`
@@ -234,6 +280,22 @@ All EMAs use `adjust=False` to match `ema`. Read a rising histogram / a
 (%D). `%K = 100·(close − lowest_low) / (highest_high − lowest_low)` over the
 `k`-bar range; `%D` is the `d`-period SMA of `%K`. Both range 0–100; low = near
 the bottom of the recent range. Needs `high`, `low`, `close`.
+
+**`rsi_ema_cross(prices, s_window=9, l_window=20, rsi_window=14, oversold=30)`**
+— A long-entry trigger: `1` on a bar where the short EMA crosses **above** the
+long EMA (the `ema_arb` spread turns positive after being `≤ 0` on the previous
+bar) **and** RSI on that same bar is below `oversold`; `0` everywhere else. In
+other words, a bullish cross that arrives while the stock is still beaten down.
+- It returns an int Series (0/1) aligned to the input.
+- Bars still inside RSI's warm-up never trigger (a NaN comparison is false).
+- Triggers are rare by design: an RSI under 30 and a fresh up-cross on the same
+  bar don't often coincide. Loosen `oversold` (e.g. 40), or shorten the EMAs, to
+  see more.
+
+```python
+signal = Indicator("rsi_ema_cross", oversold=35).compute(closes)
+entries = closes[signal == 1]
+```
 
 ### Volatility
 
@@ -289,6 +351,24 @@ not a window). `mode='pct'` returns the fractional return, `mode='abs'` the raw
 difference. Usually driven via `Asset.get_offset_growth`. The raw material for
 questions like *"how often is price within ±0.2% thirty days after
 investment?"*
+
+**`trading_days_offset_gain(data, days_ahead=20, offset_column='close')`** —
+The forward change `days_ahead` **trading days** ahead, measured at the **same
+bar time**. Unlike `days_offset_gain` it doesn't count bars:
+- For each bar, the target is the bar with the identical New York time-of-day
+  `days_ahead` market-open days later.
+- Bars are grouped by their `America/New_York` time-of-day (so a 09:30 ET bar stays
+  with other 09:30 ET bars across DST), and each group is shifted `days_ahead`
+  places. Weekends and holidays have no bars, so they are skipped without a
+  calendar.
+- Only exact same-time matches count. Where the target bar is missing (the end of
+  the series, or a gap in the data) the value is NaN; nothing is interpolated.
+
+Returns a DataFrame with `abs` (the price difference) and `pct` (the fractional
+return), aligned to the caller's index. Call it with a `timestamp` column:
+`source=['timestamp', 'close']`. `workflows/macro_stats/running_20d_returns.py`
+uses it for 20-day forward returns. Prefer it to `days_offset_gain` on intraday
+bars when half-days or gaps would make a bar count drift off the calendar.
 
 **`max_forward_gain(data, days_ahead=20, bars_per_day=8)`** — Maximum Favorable
 Excursion (MFE): the best fractional gain achievable if bought at this bar's
