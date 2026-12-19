@@ -20,7 +20,7 @@ ReviewCount: "0"
 4. **Carry-over:** [[Scheduled data refresh]] closes after a few clean 22:35 runs with the Gateway left up (moved here on 2026-12-18).
 5. **Added 2026-12-18, before the start** (bg): [[Exchange rate data acquisition]] (GBPUSD, EURUSD, EURGBP, daily and hourly, in `stocks`/`price_bars`) and a [[Sector movement dashboard view]] (sector moves and contributions from the existing tags, plus SPDR sector ETFs). Nothing is replaced, because the cycle hasn't started (the same call as Cycle 5's additions). It is now a full cycle for a holiday fortnight, so the cut order below matters.
 
-> [!summary] **Status 2026-12-18, before the start:** five items done early: [[Centralised Logging]], the three hygiene chores ([[Prune pyproject Dependencies]], [[Add env.example]], [[Install process]]) and the [[Sector movement dashboard view]] (sector ETFs in `benchmarks` with full history, `price_models/sector_moves.py`, and the Sector Moves page, pushed as c3f6d95). [[Better financials coverage and processing]] is done too: fixes, prod reload, reports and read-time metrics. The filing parser follow-up went to [[Cycle 7]]. Next in the suggested order: exchange rates, then the Health command.
+> [!summary] **Status 2026-12-18, before the start:** five items done early: [[Centralised Logging]], the three hygiene chores ([[Prune pyproject Dependencies]], [[Add env.example]], [[Install process]]) and the [[Sector movement dashboard view]] (sector ETFs in `benchmarks` with full history, `price_models/sector_moves.py`, and the Sector Moves page, pushed as c3f6d95). [[Better financials coverage and processing]] is done too: fixes, prod reload, reports and read-time metrics. The filing parser follow-up went to [[Cycle 7]]. [[Exchange rate data acquisition]] is done as well (3 pairs, daily from 2016 and hourly from 2020). Left: the [[Health and Init Command]], plus the clean nightly runs that will close [[Scheduled data refresh]].
 
 # Cycle Metadata
 
@@ -56,7 +56,7 @@ ReviewCount: "0"
   - Known limit: V's per-class EPS and shares aren't in companyfacts.
 
 ## Market data and views (added 2026-12-18):
-- [ ] [[Exchange rate data acquisition]] 🟡: `sec_type 'CASH'` rows (migration + create bundle), an IB `Forex` contract with `MIDPOINT` bars at `1 day` and `1 hour`, an `fx` watchlist in `refresh run`, and an `fx_rate()` helper that reads any direction or cross. First step of [[Cross currency and timezone support]].
+- [x] [[Exchange rate data acquisition]] 🟡: `sec_type 'CASH'` rows (migration + create bundle), an IB `Forex` contract with `MIDPOINT` bars at `1 day` and `1 hour`, an `fx` watchlist in `refresh run`, and an `fx_rate()` helper that reads any direction or cross. First step of [[Cross currency and timezone support]].
 - [x] [[Sector movement dashboard view]] 🟡: sector returns, contributions to the universe move, breadth and rebased lines by `sector` tag (96/97 tagged). Add XLK, XLF, XLE, XLI, XLB, XLU, XLP, XLY, XLRE and XLC to `benchmarks`.
 
 ## Operability:
