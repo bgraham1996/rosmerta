@@ -167,7 +167,8 @@ Conventions). Command groups:
   eps all-NULL in a quarter), `label_clash`, `stale` (> 135 days), `no_data`, and with
   `--filings` (network, one SEC request per stock) `behind_filings`: a newer 10-Q/10-K is filed
   than stored, because companyfacts lags some combined filers (DUK, PLD, SO, CEG in Dec 2026;
-  fix planned in Cycle 7). Summary is the default; it also prints field-group fill rates.
+  the filing fallback below now fills them on fetch). Summary is the default; it also prints
+  field-group fill rates.
   Tested in `tests/test_fundamentals_check.py` and `tests/test_financials_visibility.py`.
 - `check edgar-tags SYMBOL [--column C] [--all]` — which XBRL concepts a company tags per column
   (one EDGAR request): `mapped` (in `XBRL_TAG_MAP`), `component` (inputs to derived columns),
@@ -237,6 +238,17 @@ commands consistent with this lazy-import + Rich-output style.
     net revenues. IBKR stored commissions only before; MS had none.
   - **Coverage tools:** `CANDIDATE_TAGS` + `tag_coverage` back `check edgar-tags`, and
     `latest_periodic_filing` (submissions API) backs `check fundamentals --filings`.
+  - **Filing fallback** (`price_retrival/edgar_filings.py`, since 2026-12-19). When companyfacts'
+    newest periodic period is more than 20 days behind the newest 10-Q/10-K in the submissions
+    API, `get_fundamentals` reads each newer filing's extracted XBRL instance (`*_htm.xml`).
+    - What it reads: us-gaap/dei facts from undimensioned contexts only; the most precise copy
+      wins when a fact repeats.
+    - How it's used: the facts are merged in companyfacts' own shape before the normal pipeline,
+      so rows stay `source = 'edgar'`. It matches companyfacts exactly on AAPL's 10-K (461/461
+      facts) and KO's 10-Q (632/632).
+    - On by default (`fill_from_filings`): it costs one submissions request per stock, plus an
+      index and an instance per missing filing. `tests/conftest.py` turns it off for the suite.
+    - It filled DUK, PLD and SO (Q2 + Q3 2026) and CEG (Q3) on 2026-12-19.
 - `dividends_api.py` — `get_dividends(...)` fetches from `IBDividendsFetcher`, which pulls daily
   `TRADES` and `ADJUSTED_LAST` bars and derives ex-dates + cash amounts with the pure
   `derive_dividends_from_bars` (`source='ib_adjusted'`; no pay/declaration dates). IB's

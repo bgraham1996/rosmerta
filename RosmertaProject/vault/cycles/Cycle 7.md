@@ -33,7 +33,7 @@ ReviewCount: "0"
 # Dev Items in Cycle
 
 > [!info] Suggested order:
-> 1. ~~Check the EDGAR lag~~ (done 2026-12-19: **not cleared**; DUK/PLD/SO still end 2026-03-31 and CEG 2026-06-30 in companyfacts, though all four filed Q3 10-Qs with XBRL instances). Build the fallback parser.
+> 1. ~~Check the EDGAR lag~~ (done 2026-12-19: **not cleared**; DUK/PLD/SO still end 2026-03-31 and CEG 2026-06-30 in companyfacts, though all four filed Q3 10-Qs with XBRL instances). ~~Build the fallback parser~~: done 2026-12-19 (`price_retrival/edgar_filings.py`; DUK/PLD/SO/CEG caught up in prod).
 > 2. The cross-currency design doc, for bg's review.
 > 3. Indicator ergonomics and docs (small, independent; good for a short session).
 > 4. Cross currency, first cut: base-currency portfolio, then per-exchange time zones and session-aware daily resampling.
@@ -56,7 +56,7 @@ ReviewCount: "0"
 - [ ] [[Docs for using indicators]] 🟢: the detailed `ema_arb`, `rsi_ema_cross` and `trading_days_offset_gain` sections in `docs/indicators.md`.
 
 ## Data quality:
-- [ ] [[EDGAR filing fallback for lagging filers]] 🟡: check whether the lag cleared, then the filing-instance parser for DUK, PLD, SO and CEG if needed.
+- [x] [[EDGAR filing fallback for lagging filers]] 🟡: check whether the lag cleared, then the filing-instance parser for DUK, PLD, SO and CEG if needed.
 
 ## Carry-over:
 - [ ] [[Scheduled data refresh]] 🔴: no code left; it closes on clean nightly runs.

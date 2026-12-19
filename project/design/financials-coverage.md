@@ -307,6 +307,27 @@ backup first and takes one transaction per stock. A `pg_dump` of the table goes 
     the CLI footer says so.
 - Tests: `tests/test_fundamental_metrics.py` (7). Suite 596.
 
+### Follow-up: filing fallback for lagging filers (D6 b, Cycle 7, 2026-12-19)
+
+- **Lag check:** it had **not** cleared.
+  - companyfacts still ended 2026-03-31 for DUK, PLD and SO, and 2026-06-30 for CEG, though
+    all four had filed Q3 10-Qs.
+  - The frames API was missing them too, since it's built from the same data.
+- **Built:** `price_retrival/edgar_filings.py`.
+  - It finds the periodic filings past companyfacts' newest period and reads each one's
+    extracted instance (`*_htm.xml`).
+  - It parses undimensioned us-gaap/dei facts into companyfacts' shape and merges them before
+    the normal pipeline.
+  - `get_fundamentals(fill_from_filings=True)` is the default.
+  - Validation: parsed facts equal companyfacts for the same filing on AAPL's 10-K (461/461)
+    and KO's 10-Q (632/632, after keeping the most precise of duplicated facts).
+  - Tests: `tests/test_edgar_filings.py` (9). Suite 641.
+- **Prod** (after a `pg_dump`, `db_exports/fundamentals-pre-financials-reload-20261219-121742.dump`;
+  the file name comes from the reused backup script):
+  - `fetch fundamentals` for DUK, PLD and SO added Q2 and Q3 2026; for CEG it added Q3.
+  - `check fundamentals --filings` then showed **0** `behind_filings`, and `stale` went from
+    5 to 1. The 1 is Agilent, whose FY 2026 10-K isn't filed yet.
+
 ## Open questions
 
 - **D4:** ~~debt definition~~: answered (b), total borrowings. Done.
