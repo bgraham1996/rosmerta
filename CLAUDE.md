@@ -77,8 +77,9 @@ All commands accept `--no-db` (skip persistence) where persistence applies. The 
 Conventions). Command groups:
 
 - `fetch price <TICKER> [-s <date>] [-e <date>]` — OHLCV bars from IB (`--bar-size`, default
-  hourly). Without `-s` it continues from the last stored bar at that bar size; `-e` defaults to
-  tomorrow. `--no-db` needs `-s`.
+  hourly; `'1 day'` too). Without `-s` it continues from the last stored bar at that bar size;
+  `-e` defaults to tomorrow. `--no-db` needs `-s`. `--exchange IDEALPRO` fetches an FX pair
+  (`fetch price GBPUSD --exchange IDEALPRO`); see the FX note under Database.
 - `fetch fundamentals <TICKER> [-s -e]` — financial statements from EDGAR (omit dates for all).
 - `fetch dividends <TICKER> [-s -e]` — dividend ex-dates + amounts from IB, derived from daily
   adjusted vs unadjusted closes (default last 10 years; needs IB Gateway).
@@ -112,11 +113,12 @@ Conventions). Command groups:
   autorestart file. Start bootstraps/kickstarts the agent if its plist is installed, else runs
   `~/ibc/gatewaystartmacos.sh -inline` detached (the normal path: the plist was removed on
   2026-12-17 because bg prefers starting it by hand); both mean a full login, so 2FA on the phone.
-- `refresh run [--lists core,benchmarks,holdings] [--no-prices] [--no-trades] [--no-fundamentals]` —
+- `refresh run [--lists core,benchmarks,holdings,fx] [--no-prices] [--no-trades] [--no-fundamentals]` —
   the scheduled refresh
   (`workflows/refresh_data/scheduled.py`). The steps run in order:
   1. Gateway pre-flight; prices are skipped, not retried, if it's down.
-  2. Incremental prices per list via `update_core.main`.
+  2. Incremental prices per list via `update_core.main`, hourly. `fx` gets daily bars as well
+     (`LIST_BAR_SIZES`).
   3. **Exactly one** Flex trades attempt; never loop it.
   4. **Weekly fundamentals**: when the newest successful EDGAR fetch in `fetch_log` is ≥ 7
      calendar days old, one `bulk_fetch_fundamentals` pass over `core` + `holdings`; otherwise
@@ -266,6 +268,15 @@ empty stubs are intentional.
 
 `utils/bars.py` holds the OHLCV resampling used by `Asset` for `daily`/`weekly`/`monthly`
 timeframes (`RESAMPLE_RULES`, `resample_ohlcv`, `OHLCV_AGG`).
+
+### `data_models/fx.py` — exchange rates (read-only)
+
+`load_fx_closes(conn, bar_size='1 day')` gives the wide closes of every `CASH` pair (UTC
+timestamp × symbol). `fx_rate(closes, base, quote)` gives units of `quote` per `base`: the
+stored pair, else its inverse, else a cross through a currency both share (missing legs stay
+NaN). `convert(amounts, closes, from_ccy, to_ccy)` applies the rate in force at each timestamp.
+Nothing converts automatically yet; that is the board item "Cross currency and timezone support".
+Tested in `tests/test_fx.py`.
 
 ### `dividend_analysis.py` — dividend metrics (read-only)
 
@@ -578,8 +589,21 @@ the test suite still start when Postgres is down.
   first, so the PK index serves the size-scoped range read); `bar_size VARCHAR(16) NOT NULL
   DEFAULT '1 hour'`. Migration `add_bar_size_support.sql` produced it from the old `price_hourly`
   table.
+- **FX pairs live in `stocks` too** (since 2026-12-19; migration `add_cash_sec_type.sql`, seed
+  `fx_watchlist.sql`):
+  - Rows: `sec_type = 'CASH'`, the market-convention symbol (`GBPUSD`, `EURUSD`, `EURGBP`: base
+    then quote), `exchange = 'IDEALPRO'` and `currency` = the quote currency. They form the `fx`
+    watchlist.
+  - Fetching: `ib_api` treats exchange `IDEALPRO` as FX. It builds a `Forex` contract and asks
+    for `MIDPOINT` bars over all hours; volume is stored as 0. `bulk_fetch.routing_for` sends FX
+    rows through IDEALPRO and equities through SMART.
+  - Bars: `'1 day'` rows sit at UTC midnight of the bar's date, alongside `'1 hour'`.
+    `price_bars` is `NUMERIC(12,4)`, so rates keep 4 decimals (pip precision).
+  - Reading: `data_models/fx.py` has `load_fx_closes` and `fx_rate(closes, base, quote)` (the
+    stored pair, its inverse, or a cross through a shared currency), plus `convert`.
+  - Excluded: `check gaps` (its sessions come from equities) and the dashboard watchlist pickers.
 - **Futures live in `stocks` as "contracts-as-stocks"**: a self-FK `parent_stock_id` links a
-  contract to its root, and `sec_type` (`STK`/`FUTROOT`/`FUT`/`CONTFUT`), `expiry`, `multiplier`
+  contract to its root, and `sec_type` (`STK`/`FUTROOT`/`FUT`/`CONTFUT`, plus `CASH` for FX), `expiry`, `multiplier`
   describe it. Each contract (`ESZ26`) and its root (`ES`) are ordinary `stocks` rows with distinct
   symbols (no clash with `UNIQUE(symbol)`); a contract's candles are just `price_bars` rows — no
   new price table.

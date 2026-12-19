@@ -43,7 +43,9 @@ import numpy as np
 from utils.logs import default_log_dir, quiet_loggers
 
 #: Watchlists refreshed by default.
-DEFAULT_LISTS = ('core', 'benchmarks', 'holdings')
+DEFAULT_LISTS = ('core', 'benchmarks', 'holdings', 'fx')
+#: Bar sizes refreshed per list (default: hourly only). FX keeps daily bars too.
+LIST_BAR_SIZES = {'fx': ('1 hour', '1 day')}
 #: Run log (JSON lines). Override with the ROSMERTA_LOG_DIR environment variable.
 LOG_DIR = default_log_dir()
 RUN_LOG = LOG_DIR / 'refresh.jsonl'
@@ -220,7 +222,8 @@ def step_prices(lists=DEFAULT_LISTS) -> StepResult:
     counts = {'tickers': 0, 'success': 0, 'empty': 0, 'error': 0, 'bars': 0}
     failed = []
     for lst in lists:
-        for r in update_core.main(stock_list=lst):
+        for r in (r for size in LIST_BAR_SIZES.get(lst, ('1 hour',))
+                  for r in update_core.main(stock_list=lst, bar_size=size)):
             counts['tickers'] += 1
             counts[r.status] = counts.get(r.status, 0) + 1
             counts['bars'] += r.records or 0

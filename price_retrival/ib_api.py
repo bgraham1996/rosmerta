@@ -40,6 +40,7 @@ _CHUNK_DAYS = {
     '15 mins': 10,
     '30 mins': 20,
     '1 hour': 30,
+    '1 day': 365,      # IB's longest duration in days ("365 D"); used for FX daily bars
 }
 
 # Step the chunk window back by exactly one bar between requests, so successive
@@ -51,10 +52,32 @@ _BAR_INTERVAL = {
     '15 mins': timedelta(minutes=15),
     '30 mins': timedelta(minutes=30),
     '1 hour': timedelta(hours=1),
+    '1 day': timedelta(days=1),
 }
 
 # IB barSizeSetting strings this fetcher supports, smallest first.
 SUPPORTED_BAR_SIZES = tuple(_CHUNK_DAYS)
+
+
+#: The stocks.exchange value that marks an FX pair (sec_type 'CASH'): IB's FX venue.
+FX_EXCHANGE = 'IDEALPRO'
+
+
+def is_fx(exchange):
+    """True when a stocks row's exchange marks it as an FX pair."""
+    return str(exchange or '').upper() == FX_EXCHANGE
+
+
+def fx_symbol(pair):
+    """Normalised pair symbol (``'GBP.USD'`` / ``'gbpusd'`` -> ``'GBPUSD'``).
+
+    The DB stores the market-convention symbol, base then quote; IB's
+    ``localSymbol`` form (``GBP.USD``) is mapped in here.
+    """
+    sym = str(pair).replace('.', '').replace('/', '').strip().upper()
+    if len(sym) != 6 or not sym.isalpha():
+        raise ValueError(f"FX pair must be six letters, base then quote (e.g. GBPUSD), got {pair!r}")
+    return sym
 
 
 def _chunk_days(bar_size):
@@ -226,11 +249,14 @@ class IBStockDataFetcher:
             if row:
                 return row[0]
 
-            # Insert new stock (name can be updated later)
+            # Insert new stock (name can be updated later). An FX pair gets
+            # sec_type 'CASH' and a 'GBP/USD'-style name.
+            fx = is_fx(exchange)
             cur.execute(
-                """INSERT INTO stocks (symbol, name, exchange, currency)
-                   VALUES (%s, %s, %s, %s) RETURNING stock_id""",
-                (symbol, symbol, exchange, currency)
+                """INSERT INTO stocks (symbol, name, exchange, currency, sec_type)
+                   VALUES (%s, %s, %s, %s, %s) RETURNING stock_id""",
+                (symbol, f"{symbol[:3]}/{symbol[3:]}" if fx else symbol, exchange,
+                 currency, 'CASH' if fx else 'STK')
             )
             stock_id = cur.fetchone()[0]
             self.db_conn.commit()
@@ -251,8 +277,16 @@ class IBStockDataFetcher:
             if not self.connect_db():
                 return False
 
+        def ts(value):
+            # Daily bars arrive as plain dates (naive midnight once in a frame).
+            # A naive value would be read in the DB session's zone (Europe/London)
+            # and land an hour off in summer, so pin it to UTC midnight.
+            value = pd.Timestamp(value)
+            return value.tz_localize('UTC') if value.tzinfo is None else value
+
+        # FX MIDPOINT bars carry volume -1 (none); price_bars.volume is NOT NULL.
         candles = [
-            (row.date, row.open, row.high, row.low, row.close, int(row.volume))
+            (ts(row.date), row.open, row.high, row.low, row.close, max(int(row.volume), 0))
             for row in df.itertuples()
         ]
 
@@ -297,15 +331,22 @@ class IBStockDataFetcher:
         Fetch OHLCV bar data for a stock at a given ``bar_size``.
 
         Args:
-            ticker:     Stock ticker symbol (e.g. 'AAPL', 'MSFT').
+            ticker:     Stock ticker symbol (e.g. 'AAPL', 'MSFT'), or an FX
+                        pair (e.g. 'GBPUSD') when ``exchange`` is 'IDEALPRO'.
             start_date: Start date as 'YYYY-MM-DD' string or datetime.
             end_date:   End date as 'YYYY-MM-DD' string or datetime.
-            exchange:   IB exchange routing. Default 'SMART'.
+            exchange:   IB exchange routing. Default 'SMART'. 'IDEALPRO'
+                        fetches an FX pair: a ``Forex`` contract, MIDPOINT
+                        bars (FX has no trades), all hours (``useRTH=False``),
+                        volume stored as 0. ``currency`` is then the quote
+                        currency (the pair's last three letters).
             currency:   Contract currency. Default 'USD'.
             save_to_db: If True and db_config was provided, save bars
                         directly to PostgreSQL.
             bar_size:   IB barSizeSetting — one of ``SUPPORTED_BAR_SIZES``
-                        ('1 min', '5 mins', '15 mins', '30 mins', '1 hour').
+                        ('1 min', '5 mins', '15 mins', '30 mins', '1 hour',
+                        '1 day'). Daily bars are stored at UTC midnight of
+                        the bar's date.
                         Default '1 hour' (the method name is historical). The
                         per-request window shrinks for finer sizes (see
                         ``_CHUNK_DAYS``); ``useRTH=True`` is kept, so sub-hourly
@@ -337,7 +378,13 @@ class IBStockDataFetcher:
             end_date = _as_utc_bound(end_date)
 
             # Create and qualify the contract
-            contract = Stock(ticker, exchange, currency)
+            fx = is_fx(exchange)
+            if fx:
+                ticker = fx_symbol(ticker)
+                currency = ticker[3:]
+                contract = Forex(ticker, exchange=FX_EXCHANGE)
+            else:
+                contract = Stock(ticker, exchange, currency)
             qualified = self.ib.qualifyContracts(contract)
             if not qualified:
                 self.logger.error(f"Could not qualify contract for {ticker}")
@@ -365,8 +412,8 @@ class IBStockDataFetcher:
                     endDateTime=current_end,   # tz-aware UTC -> explicit zone
                     durationStr=duration_str,
                     barSizeSetting=bar_size,
-                    whatToShow='TRADES',
-                    useRTH=True,
+                    whatToShow='MIDPOINT' if fx else 'TRADES',
+                    useRTH=not fx,
                     formatDate=1,
                     keepUpToDate=False,
                     timeout=60
@@ -426,7 +473,7 @@ class IBStockDataFetcher:
                 self.connect_db()
             try:
                 stock_id = self._get_or_create_stock(
-                    ticker, contract.exchange, currency
+                    ticker, FX_EXCHANGE if fx else contract.exchange, currency
                 )
                 if not stock_id:
                     raise RuntimeError(f"no stocks row for {ticker} (DB unavailable?)")

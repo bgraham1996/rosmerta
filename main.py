@@ -22,7 +22,9 @@ console = Console()
 # Supported IB bar sizes for the --bar-size options. Kept as a literal (rather
 # than importing price_retrival.ib_api.SUPPORTED_BAR_SIZES, which would eagerly
 # pull ib_insync at CLI startup) — the fetcher re-validates as the backstop.
-BAR_SIZES = ('1 min', '5 mins', '15 mins', '30 mins', '1 hour')
+BAR_SIZES = ('1 min', '5 mins', '15 mins', '30 mins', '1 hour', '1 day')
+#: Sizes the gap check and the futures commands handle (daily bars are for FX so far).
+INTRADAY_BAR_SIZES = BAR_SIZES[:-1]
 
 
 
@@ -839,7 +841,7 @@ def check():
 @click.option('--list', 'lists', default='core,holdings,benchmarks', show_default=True,
               help='Comma-separated watchlists to check')
 @click.option('--bar-size', default='1 hour', show_default=True,
-              type=click.Choice(BAR_SIZES), help='Bar size to check')
+              type=click.Choice(INTRADAY_BAR_SIZES), help='Bar size to check')
 @click.option('--detail/--summary', default=True, show_default=True,
               help='List every gap window, or one line per stock with gaps')
 @click.option('--no-stale', is_flag=True,
@@ -1248,8 +1250,8 @@ def refresh():
 
 
 @refresh.command('run')
-@click.option('--lists', default='core,benchmarks,holdings',
-              help='Comma-separated watchlists to refresh prices for (default: core,benchmarks,holdings)')
+@click.option('--lists', default='core,benchmarks,holdings,fx',
+              help='Comma-separated watchlists to refresh prices for (default: core,benchmarks,holdings,fx; fx also gets daily bars)')
 @click.option('--no-prices', is_flag=True, help='Skip the Gateway check and price refresh')
 @click.option('--no-trades', is_flag=True, help='Skip the single Flex trades attempt')
 @click.option('--no-fundamentals', is_flag=True, help='Skip the weekly EDGAR fundamentals step')
@@ -1274,7 +1276,7 @@ def refresh_run(lists, no_prices, no_trades, no_fundamentals):
 
 
 @refresh.command('status')
-@click.option('--lists', default='core,benchmarks,holdings', help='Watchlists to check')
+@click.option('--lists', default='core,benchmarks,holdings,fx', help='Watchlists to check')
 @click.option('--runs', default=5, type=int, help='How many recent runs to list')
 def refresh_status(lists, runs):
     """Staleness now, and the most recent scheduled runs (read-only)."""

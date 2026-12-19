@@ -22,10 +22,11 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 
 -- `stocks` holds equities AND futures under the "contracts-as-stocks" model
 -- (migrations dedupe_stocks_symbol_exchange.sql, add_futures_contract_support.sql,
--- add_contfut_sec_type.sql, reconciled here so a fresh init matches a migrated DB):
+-- add_contfut_sec_type.sql, add_cash_sec_type.sql, reconciled here so a fresh init matches a migrated DB):
 --   * sec_type distinguishes the row kind — STK (equity) | FUTROOT (futures root,
 --     an organizing parent) | FUT (a specific contract, e.g. ESZ26) | CONTFUT (a
---     derived continuous series, e.g. ES.c1).
+--     derived continuous series, e.g. ES.c1) | CASH (an FX pair, e.g. GBPUSD:
+--     exchange IDEALPRO, currency = the quote currency).
 --   * parent_stock_id is a self-FK: a FUT/CONTFUT row points at its FUTROOT row;
 --     equities and roots stay NULL.
 --   * expiry/multiplier describe a contract; NULL for equities and roots.
@@ -49,7 +50,7 @@ CREATE TABLE stocks (
   multiplier NUMERIC(20,4),
 
   CONSTRAINT uq_stocks_symbol UNIQUE (symbol),
-  CONSTRAINT ck_stocks_sec_type CHECK (sec_type IN ('STK', 'FUTROOT', 'FUT', 'CONTFUT'))
+  CONSTRAINT ck_stocks_sec_type CHECK (sec_type IN ('STK', 'FUTROOT', 'FUT', 'CONTFUT', 'CASH'))
 );
 
 CREATE INDEX idx_stocks_symbol on stocks (symbol);
@@ -60,7 +61,7 @@ CREATE INDEX idx_stocks_parent_stock_id on stocks (parent_stock_id);
 COMMENT ON COLUMN stocks.parent_stock_id IS
     'Self-FK: a FUT/CONTFUT row points at its FUTROOT row. NULL for equities and roots.';
 COMMENT ON COLUMN stocks.sec_type IS
-    'Row kind: STK (equity), FUTROOT (futures root/organizing parent), FUT (specific futures contract), CONTFUT (derived continuous series).';
+    'Row kind: STK (equity), FUTROOT (futures root/organizing parent), FUT (specific futures contract), CONTFUT (derived continuous series), CASH (FX pair, e.g. GBPUSD).';
 COMMENT ON COLUMN stocks.expiry IS
     'Futures contract expiry (IB lastTradeDateOrContractMonth) as a DATE. NULL for STK/FUTROOT.';
 COMMENT ON COLUMN stocks.multiplier IS

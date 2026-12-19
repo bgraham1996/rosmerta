@@ -202,6 +202,14 @@ def get_last_fetch_times(conn, symbols, data_type='fundamentals'):
         return {row[0]: row[1] for row in cur.fetchall()}
 
 
+def routing_for(ticker_info, default='SMART'):
+    """IB exchange to request a watchlist row through: ``IDEALPRO`` for an FX
+    pair (its stored exchange), else ``default``. Equity rows keep SMART
+    routing whatever venue they're stored under."""
+    stored = str(ticker_info.get('exchange') or '').upper()
+    return 'IDEALPRO' if stored == 'IDEALPRO' else default
+
+
 def bulk_fetch_prices(
     tickers,
     start,
@@ -262,7 +270,7 @@ def bulk_fetch_prices(
             db_config=db_config,
             ib_host=ib_host,
             ib_port=ib_port,
-            exchange=exchange,
+            exchange=routing_for(ticker_info, exchange),
             bar_size=bar_size,
         )
         results.append(result)

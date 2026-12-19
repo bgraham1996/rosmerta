@@ -13,12 +13,14 @@ import pytest
 from price_retrival import ib_api
 
 
-def test_supported_bar_sizes_cover_sub_hourly_through_hourly():
-    assert ib_api.SUPPORTED_BAR_SIZES == ("1 min", "5 mins", "15 mins", "30 mins", "1 hour")
+def test_supported_bar_sizes_cover_sub_hourly_through_daily():
+    assert ib_api.SUPPORTED_BAR_SIZES == ("1 min", "5 mins", "15 mins", "30 mins", "1 hour",
+                                          "1 day")
 
 
 @pytest.mark.parametrize("bar_size,days", [
     ("1 min", 1), ("5 mins", 5), ("15 mins", 10), ("30 mins", 20), ("1 hour", 30),
+    ("1 day", 365),
 ])
 def test_chunk_days_shrinks_for_finer_bars(bar_size, days):
     # Finer bars pack more rows per day, so fewer days per request.
