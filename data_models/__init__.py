@@ -60,7 +60,7 @@ class Asset:
         self.timeframe = timeframe
         with conn.cursor() as cur:
             cur.execute(
-                "SELECT stock_id, name FROM stocks WHERE symbol = %s",
+                "SELECT stock_id, name, sec_type FROM stocks WHERE symbol = %s",
                 (ticker,)
             )
             row = cur.fetchone()
@@ -69,6 +69,8 @@ class Asset:
         else:
             self.stock_id = row[0]
             self.name = row[1]
+            # Trading-day rule for daily/weekly/monthly bars (utils.bars.SESSION_RULES).
+            self.sec_type = row[2] if len(row) > 2 and row[2] else 'STK'
             self.start_date = start_date
             self.end_date = end_date
             self.asset_id = f"{ticker}-{start_date}-{end_date}-{timeframe}"
@@ -119,7 +121,8 @@ class Asset:
             # (object vs datetime64[UTC]) for the whole market.
             data['timestamp'] = to_datetime(data['timestamp'], utc=True)
 
-            self._prices_cache = data if rule is None else resample_ohlcv(data, rule)
+            self._prices_cache = (data if rule is None
+                                  else resample_ohlcv(data, rule, sec_type=self.sec_type))
             return self._prices_cache
         else:
             return self._prices_cache

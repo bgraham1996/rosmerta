@@ -5,7 +5,7 @@ timeframes). Designed to be consumed by Asset and any future class that
 holds bar-shaped data (e.g. Pair spreads, synthetic instruments).
 """
 
-from pandas import DataFrame
+from pandas import DataFrame, DatetimeIndex, Series, Timedelta, to_datetime
 
 
 # OHLCV aggregation rules — applied column-wise during resampling.
@@ -46,7 +46,55 @@ RESAMPLE_RULES = {
 VALID_TIMEFRAMES = set(TIMEFRAME_BAR_SIZE) | set(RESAMPLE_RULES)
 
 
-def resample_ohlcv(df: DataFrame, rule: str) -> DataFrame:
+# Trading-day rules per ``stocks.sec_type`` (design cross-currency.md D7):
+# (time zone, hours added before taking the date). A bar belongs to the date of
+# its instant in that zone after the shift, so FX and CME futures, whose
+# sessions cross midnight UTC, roll at 17:00 local instead of at UTC midnight.
+#   STK      New York date (the same as the UTC date for regular-hours bars)
+#   CASH     New York, +7 h: the FX day rolls at 17:00 New York
+#   FUT etc. Chicago, +7 h: CME Globex rolls at 17:00 Chicago
+SESSION_RULES = {
+    "STK":     ("America/New_York", 0),
+    "CASH":    ("America/New_York", 7),
+    "FUT":     ("America/Chicago", 7),
+    "CONTFUT": ("America/Chicago", 7),
+    "FUTROOT": ("America/Chicago", 7),
+}
+
+
+def session_day(timestamps, sec_type: str = "STK") -> Series:
+    """Trading day of each instant for ``sec_type`` (``SESSION_RULES``), as
+    tz-aware UTC midnights. Naive timestamps are taken as UTC; an unknown
+    ``sec_type`` uses the ``STK`` rule."""
+    tz, hours = SESSION_RULES.get(sec_type or "STK", SESSION_RULES["STK"])
+    ts = to_datetime(Series(timestamps), utc=True)
+    local = ts.dt.tz_convert(tz) + Timedelta(hours=hours)
+    return local.dt.tz_localize(None).dt.normalize().dt.tz_localize("UTC")
+
+
+def session_date(ts, sec_type: str = "STK"):
+    """``session_day`` for one instant, as a ``datetime.date``."""
+    from datetime import timezone
+    from zoneinfo import ZoneInfo
+    tz, hours = SESSION_RULES.get(sec_type or "STK", SESSION_RULES["STK"])
+    if getattr(ts, "tzinfo", None) is None:
+        ts = ts.replace(tzinfo=timezone.utc)
+    return (ts.astimezone(ZoneInfo(tz)) + Timedelta(hours=hours)).date()
+
+
+def session_day_sql(ts: str = "pb.timestamp", sec_type: str = "s.sec_type") -> str:
+    """The same rule as ``session_day``, as a SQL expression giving a DATE."""
+    cases = []
+    for kind, (tz, hours) in SESSION_RULES.items():
+        expr = f"({ts} AT TIME ZONE '{tz}')"
+        if hours:
+            expr = f"({expr} + INTERVAL '{hours} hours')"
+        cases.append(f"WHEN '{kind}' THEN {expr}::date")
+    default = f"({ts} AT TIME ZONE 'America/New_York')::date"
+    return f"(CASE {sec_type} {' '.join(cases)} ELSE {default} END)"
+
+
+def resample_ohlcv(df: DataFrame, rule: str, sec_type: str = None) -> DataFrame:
     """Resample hourly OHLCV bars to a coarser timeframe.
 
     Expects a DataFrame with a 'timestamp' column and OHLCV columns. May
@@ -54,6 +102,11 @@ def resample_ohlcv(df: DataFrame, rule: str) -> DataFrame:
     output. Returns a DataFrame with the same column shape, resampled and
     with 'timestamp' restored as a column (not the index). Empty input
     returns the input unchanged.
+
+    With ``sec_type``, bars are first labelled with their trading day
+    (``session_day``), so a daily bar is one session and weekly/monthly bars
+    group whole sessions (design cross-currency.md D7/D8). Without it, bins
+    are UTC calendar periods, which is correct for regular-hours equities only.
     """
     if df.empty:
         return df
@@ -61,7 +114,13 @@ def resample_ohlcv(df: DataFrame, rule: str) -> DataFrame:
     has_stock_id = "stock_id" in df.columns
     stock_id_value = df["stock_id"].iloc[0] if has_stock_id else None
 
-    indexed = df.set_index("timestamp")
+    if sec_type is not None:
+        df = df.sort_values("timestamp")
+        indexed = df.set_index(DatetimeIndex(session_day(df["timestamp"], sec_type)))
+        indexed.index.name = "timestamp"
+        indexed = indexed.drop(columns="timestamp")
+    else:
+        indexed = df.set_index("timestamp")
     resampled = indexed.resample(rule).agg(OHLCV_AGG)
     # Drop periods with no underlying data (weekends, holidays).
     resampled = resampled.dropna(subset=["open", "high", "low", "close"])
