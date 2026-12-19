@@ -239,6 +239,28 @@ CREATE TABLE fetch_log (
 CREATE INDEX idx_fetch_log_stock ON fetch_log (stock_id, data_type);
 
 -- ============================================================
+-- FUTURES ROLL SCHEDULE (migrations/add_futures_roll.sql)
+-- ============================================================
+-- One row per roll of a continuous series (CONTFUT, e.g. ES.c1) per bar size:
+-- which contract hands over to which, when, and the back-adjustment ratio.
+-- Builds reuse stored rolls so history stays fixed (price_retrival/continuous.py).
+CREATE TABLE futures_roll (
+    series_stock_id INTEGER NOT NULL REFERENCES stocks(stock_id),
+    bar_size        VARCHAR(16) NOT NULL,
+    seq             INTEGER NOT NULL,
+    from_stock_id   INTEGER NOT NULL REFERENCES stocks(stock_id),
+    to_stock_id     INTEGER NOT NULL REFERENCES stocks(stock_id),
+    roll_ts         TIMESTAMPTZ NOT NULL,
+    ratio           DOUBLE PRECISION NOT NULL,
+    method          VARCHAR(16) NOT NULL,
+    built_at        TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (series_stock_id, bar_size, from_stock_id)
+);
+
+COMMENT ON TABLE futures_roll IS
+    'Roll schedule of each continuous futures series (CONTFUT), per bar size: from/to contract, roll time, back-adjustment ratio, method.';
+
+-- ============================================================
 -- HELPER: auto-update updated_at on stocks table
 -- ============================================================
 CREATE OR REPLACE FUNCTION update_modified_column()

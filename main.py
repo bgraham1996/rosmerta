@@ -1856,11 +1856,15 @@ def futures_fetch(root, expiry, exchange, currency, start, end, bar_size,
 @futures.command('continuous')
 @click.argument('root')
 @click.option('--symbol', default=None,
-              help='Continuous series symbol (default: <ROOT>.c1)')
-@click.option('--bar-size', default='1 hour', type=click.Choice(BAR_SIZES),
+              help='Continuous series symbol (default: <ROOT>.c<DEPTH>)')
+@click.option('--bar-size', default='1 hour', type=click.Choice(INTRADAY_BAR_SIZES),
               help='Bar size / timeframe to splice (default: 1 hour). Must match '
                    'the size the contracts were fetched at.')
-def futures_continuous(root, symbol, bar_size):
+@click.option('--depth', default=1, type=click.IntRange(1, 3), show_default=True,
+              help='1 = front month (.c1); 2 = second month (.c2), rolling on .c1\'s dates')
+@click.option('--recompute-rolls', is_flag=True,
+              help='Rebuild every roll from the bars instead of reusing the stored schedule')
+def futures_continuous(root, symbol, bar_size, depth, recompute_rolls):
     """Build + store a root's continuous series from its registered contracts.
 
     Splices the root's contracts (already fetched into the DB) into one gap-free
@@ -1870,18 +1874,25 @@ def futures_continuous(root, symbol, bar_size):
     continuous side by side. Fetch the contracts first with `futures fetch`
     (at the matching --bar-size). No IB call.
 
+    The roll schedule is stored in futures_roll and reused on the next build, so
+    past rolls stay put as old contracts gain bars; --recompute-rolls rebuilds
+    them. `futures rolls ROOT` shows the stored schedule.
+
     Example: rosmerta futures continuous ES
     Example: rosmerta futures continuous ES --bar-size '1 min'
+    Example: rosmerta futures continuous ES --bar-size '1 min' --depth 2
     """
     import psycopg2
     from price_retrival.continuous import build_and_store_continuous
 
     root = root.upper()
-    console.print(f"[cyan]Building {bar_size} continuous series for {root}[/cyan] (volume roll + ratio adjust)…")
+    console.print(f"[cyan]Building {bar_size} .c{depth} continuous series for {root}[/cyan] "
+                  "(volume roll + ratio adjust)…")
 
     conn = psycopg2.connect(**get_db_config())
     try:
-        result = build_and_store_continuous(conn, root, series_symbol=symbol, bar_size=bar_size)
+        result = build_and_store_continuous(conn, root, series_symbol=symbol, bar_size=bar_size,
+                                            depth=depth, recompute_rolls=recompute_rolls)
     finally:
         conn.close()
 
@@ -1895,16 +1906,55 @@ def futures_continuous(root, symbol, bar_size):
         f"{len(result['contracts'])} contract(s): {', '.join(result['contracts'])}"
     )
     if result['rolls']:
-        table = Table(title=f"{result['symbol']} — Roll schedule")
-        table.add_column("From", style="cyan")
-        table.add_column("To", style="cyan")
-        table.add_column("Roll (UTC)", style="dim")
-        table.add_column("Ratio", justify="right", style="yellow")
-        for r in result['rolls']:
-            table.add_row(r['from'], r['to'], str(r['roll_ts']), f"{r['ratio']:.4f}")
-        console.print(table)
+        _print_rolls(f"{result['symbol']} — Roll schedule ({result['reused']} front roll(s) "
+                     "reused from storage)", result['rolls'])
     else:
         console.print("[dim]Single active contract — no rolls (series = front month).[/dim]")
+
+
+def _print_rolls(title, rolls):
+    import pandas as pd
+    table = Table(title=title)
+    table.add_column("From", style="cyan")
+    table.add_column("To", style="cyan")
+    table.add_column("Roll (UTC)", style="dim")
+    table.add_column("Ratio", justify="right", style="yellow")
+    table.add_column("Method", style="dim")
+    for r in rolls:
+        ts = pd.Timestamp(r['roll_ts']).tz_convert('UTC')
+        table.add_row(r['from'], r['to'], f"{ts:%Y-%m-%d %H:%M}", f"{r['ratio']:.5f}",
+                      r.get('method', ''))
+    console.print(table)
+
+
+@futures.command('rolls')
+@click.argument('root')
+@click.option('--depth', default=1, type=click.IntRange(1, 3), show_default=True,
+              help='Which series: 1 = .c1, 2 = .c2')
+@click.option('--bar-size', default='1 hour', type=click.Choice(INTRADAY_BAR_SIZES),
+              help='Bar size of the series (default: 1 hour)')
+def futures_rolls(root, depth, bar_size):
+    """Show the stored roll schedule of a continuous series (read-only).
+
+    Example: rosmerta futures rolls ES --bar-size '1 min'
+    """
+    import psycopg2
+    from price_retrival.continuous import load_rolls
+
+    symbol = f"{root.upper()}.c{depth}"
+    conn = psycopg2.connect(**get_db_config())
+    try:
+        conn.set_session(readonly=True)
+        rolls = load_rolls(conn, symbol, bar_size)
+    finally:
+        conn.close()
+    if not rolls:
+        console.print(f"[yellow]No stored rolls for {symbol} at {bar_size}. Build it with "
+                      f"`futures continuous {root.upper()} --depth {depth} --bar-size "
+                      f"'{bar_size}'`.[/yellow]")
+        return
+    _print_rolls(f"{symbol} ({bar_size}) — stored roll schedule",
+                 [{'from': f, 'to': t, **v} for (f, t), v in rolls.items()])
 
 
 # ─── Shared bulk fetch logic ───────────────────────────────
