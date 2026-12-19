@@ -1304,6 +1304,177 @@ def refresh_status(lists, runs):
     sys.exit(1 if report['stale'] else 0)
 
 
+# ─── Health / init ──────────────────────────────────────────
+def _print_checks(title, checks):
+    from workflows import health as hc
+    style = {hc.OK: '[green]✓ ok[/green]', hc.WARN: '[yellow]! warn[/yellow]',
+             hc.FAIL: '[red]✗ fail[/red]'}
+    t = Table(title=title)
+    t.add_column("Check")
+    t.add_column("Status")
+    t.add_column("ms", justify="right")
+    t.add_column("Detail", overflow="fold")
+    for c in checks:
+        t.add_row(c.name, style[c.status], '' if c.latency_ms is None else str(c.latency_ms),
+                  c.detail)
+    console.print(t)
+
+
+@cli.command('health')
+@click.option('--lists', default='core,benchmarks,holdings,fx', show_default=True,
+              help='Watchlists to judge freshness for')
+@click.option('--detail', is_flag=True, help='List every stale ticker (default: the first 15)')
+@click.option('--no-gateway', is_flag=True, help='Skip the IB Gateway check')
+@click.option('--no-edgar', is_flag=True, help='Skip the SEC EDGAR request')
+@click.option('-q', '--quiet', is_flag=True, help='One summary line (for schedulers)')
+def health(lists, detail, no_gateway, no_edgar, quiet):
+    """Is everything up, and how current is the data? (read-only)
+
+    Services: PostgreSQL, the IB Gateway (as `gateway status`) and SEC EDGAR
+    (one request). Freshness: the scheduled refresh's staleness checks per
+    watchlist, plus the tickers whose last hourly bar is stale.
+    Exit 0 = all ok and fresh, 1 = a service is down, 2 = services up but
+    something is stale or only a warning.
+
+    \b
+    Example: rosmerta health
+    Example: rosmerta health --no-gateway --lists fx
+    """
+    import sys
+    from datetime import date
+    from workflows import health as hc
+    from workflows.refresh_data.scheduled import (
+        PRICE_MAX_BUSINESS_DAYS, evaluate_staleness, load_staleness_facts)
+
+    names = tuple(x.strip() for x in lists.split(',') if x.strip())
+    services = []
+    with console.status("Checking services…"):
+        db_check, conn = hc.check_database(get_db_config())
+        services.append(db_check)
+        if not no_gateway:
+            services.append(hc.check_gateway())
+        if not no_edgar:
+            services.append(hc.check_edgar(email))
+    report, stale = None, []
+    if conn is not None:
+        try:
+            report = evaluate_staleness(load_staleness_facts(conn, names), date.today())
+            stale = hc.stale_tickers(conn, names, date.today())
+        finally:
+            conn.close()
+
+    service_status = hc.overall(services)
+    data_stale = bool(report and report['stale']) or bool(stale)
+    code = 1 if service_status == hc.FAIL else 2 if (service_status == hc.WARN or data_stale) else 0
+    if quiet:
+        parts = [f"{c.name} {c.status}" for c in services]
+        if report is not None:
+            parts.append('data stale' if data_stale else 'data fresh')
+        console.print(('OK ' if code == 0 else 'NOT OK ') + '; '.join(parts))
+        sys.exit(code)
+
+    _print_checks("Services", services)
+    if report is not None:
+        t = Table(title=f"Data freshness ({', '.join(names)})")
+        for col in ("Check", "Latest", "Age", "Limit", "", "Note"):
+            t.add_column(col)
+        for c in report['checks']:
+            t.add_row(c['name'], c['value'] or '—', '—' if c['age'] is None else str(c['age']),
+                      str(c['limit']),
+                      "[red]STALE[/red]" if c['stale'] else "[green]fresh[/green]", c['note'])
+        console.print(t)
+        if stale:
+            shown = stale if detail else stale[:15]
+            st = Table(title=f"Stale tickers: last hourly bar > {PRICE_MAX_BUSINESS_DAYS} "
+                             f"weekdays old ({len(stale)})")
+            for col in ("List", "Symbol", "Last bar", "Weekdays"):
+                st.add_column(col)
+            for r in shown:
+                st.add_row(r['list'], r['symbol'],
+                           '—' if r['last_bar'] is None else f"{r['last_bar']:%Y-%m-%d}",
+                           '—' if r['age'] is None else str(r['age']))
+            console.print(st)
+            if len(stale) > len(shown):
+                console.print(f"[dim]… {len(stale) - len(shown)} more (--detail).[/dim]")
+        else:
+            console.print("[green]✓ Every ticker's hourly bars are current.[/green]")
+    else:
+        console.print("[yellow]Freshness skipped: no database connection.[/yellow]")
+    verdict = {0: "[green]All good.[/green]",
+               1: "[red]A service is down (see above).[/red]",
+               2: "[yellow]Services up, but something needs attention (see above).[/yellow]"}
+    console.print(verdict[code])
+    sys.exit(code)
+
+
+@cli.command('init')
+@click.option('--no-gateway', is_flag=True, help='Skip the Gateway port check')
+def init(no_gateway):
+    """Setup checklist for a new machine or database (read-only).
+
+    Checks the .env variables, the database connection, the schema against the
+    fresh-create bundle (db/init.sql + db/create/*.sql), the watchlists the
+    refresh relies on, the log directory and the Gateway port, then prints the
+    commands for anything missing. It never creates, seeds or changes anything.
+
+    \b
+    Example: rosmerta init
+    """
+    import sys
+    from pathlib import Path
+    from workflows import health as hc
+
+    checks = []
+    env_file = Path(__file__).resolve().parent / '.env'
+    checks.append(hc.Check('.env file', hc.OK if env_file.exists() else hc.WARN,
+                           str(env_file) if env_file.exists()
+                           else 'not found (cp .env.example .env); using the environment'))
+    checks += hc.env_checks()
+    db_check, conn = hc.check_database(get_db_config())
+    checks.append(db_check)
+    if conn is not None:
+        try:
+            schema = hc.check_schema(conn)
+            checks.append(schema)
+            if schema.status == hc.OK:
+                checks += hc.check_watchlists(conn)
+        finally:
+            conn.close()
+    checks.append(hc.check_log_dir())
+    if not no_gateway:
+        from price_retrival.gateway import port_open
+        up = port_open()
+        checks.append(hc.Check('IB Gateway port', hc.OK if up else hc.WARN,
+                               '127.0.0.1:4001 listening' if up else
+                               'nothing on 127.0.0.1:4001; start it with `rosmerta gateway '
+                               'start` (needed for prices, not for setup)'))
+    _print_checks("Setup", checks)
+
+    steps = []
+    by = {c.name: c for c in checks}
+    if by.get('env: required') and by['env: required'].status == hc.FAIL:
+        steps.append("cp .env.example .env  # then fill in DB_* and email")
+    if db_check.status == hc.FAIL:
+        steps.append("Check DB_* in .env and that PostgreSQL is running "
+                     "(brew services list | grep postgresql)")
+    sc = by.get('schema')
+    if sc and sc.status == hc.FAIL:
+        steps.append("./db/rebuild.sh  # empty database only" if 'empty database' in sc.detail
+                     else "Apply the missing migrations from db/db_scripts/migrations/")
+    for name, seed in hc.EXPECTED_WATCHLISTS.items():
+        c = by.get(f'watchlist: {name}')
+        if c and c.status == hc.FAIL:
+            steps.append(f"psql … -f {seed.split(' ')[0]}  # seed '{name}'")
+    if steps:
+        console.print("[bold]Next steps[/bold]")
+        for s_ in steps:
+            console.print(f"  {s_}")
+    else:
+        console.print("[green]Setup looks complete.[/green] Next: `rosmerta health`, then "
+                      "`rosmerta refresh run` (or the backfills in README.md).")
+    sys.exit(1 if hc.overall(checks) == hc.FAIL else 0)
+
+
 # ─── Bulk command group ─────────────────────────────────────
 @cli.group()
 def bulk():

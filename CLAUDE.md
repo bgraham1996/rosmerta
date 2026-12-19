@@ -101,6 +101,23 @@ Conventions). Command groups:
   holdings with unrealised P&L, realised by symbol, closed-trade stats, entitled dividends, and
   warnings for unmatched sells and unpriced holdings. `--reconcile` compares the derived quantities
   with live IB positions.
+- `health [--lists core,benchmarks,holdings,fx] [--detail] [--no-gateway] [--no-edgar] [-q]` —
+  one read-only readiness check (`workflows/health.py`, since 2026-12-19).
+  - Services: PostgreSQL (connect + version), the IB Gateway (the `gateway status` check) and SEC
+    EDGAR (one submissions request with the `email` User-Agent).
+  - Freshness: the refresh's staleness report (`load_staleness_facts` / `evaluate_staleness`), plus
+    each ticker whose last hourly bar is more than 2 weekdays old (`stale_tickers`).
+  - Exit codes: 0 = all ok and fresh, 1 = a service down, 2 = services up but a warning or stale
+    data. `-q` prints one line for schedulers.
+- `init` — read-only setup checklist (`workflows/health.py`). It checks:
+  - `.env` variables (never shows values);
+  - the DB connection;
+  - the schema against the fresh-create bundle, with table and view names parsed from `db/init.sql`
+    and `db/create/*.sql` at run time;
+  - the `core` / `benchmarks` / `holdings` / `fx` watchlists, the log directory and the Gateway port.
+
+  It prints the commands for anything missing (`cp .env.example .env`, `./db/rebuild.sh` for an
+  empty DB, the seed files) and never writes.
 - `gateway status [-q]` — read-only Gateway health check (`price_retrival/gateway.py`): port,
   API handshake, server time/skew, paper vs live (account ids never shown). Exit 0 = logged in,
   1 = not running, 2 = running but not logged in (e.g. waiting for 2FA). `-q` prints one line
