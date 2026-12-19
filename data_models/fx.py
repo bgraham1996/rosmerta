@@ -13,9 +13,25 @@ currency all come from the stored symbols, so nothing is hard-wired.
 """
 from __future__ import annotations
 
+import os
 from typing import Optional
 
+import numpy as np
 import pandas as pd
+
+#: Base currency when ``ROSMERTA_BASE_CURRENCY`` isn't set (design cross-currency.md D1).
+DEFAULT_BASE_CURRENCY = 'GBP'
+#: Daily FX bars are dated by trading day; their close is struck at 17:00 New
+#: York, so a daily close counts from 22:00 UTC that day (never earlier, so a
+#: lookup can't see a close before it happened; up to an hour late in summer).
+DAILY_CLOSE_UTC_HOUR = 22
+#: A rate older than this (days) at the lookup time isn't used (NaN instead).
+MAX_RATE_AGE_DAYS = 7
+
+
+def base_currency() -> str:
+    """``ROSMERTA_BASE_CURRENCY`` (upper-cased), default ``GBP``."""
+    return (os.environ.get('ROSMERTA_BASE_CURRENCY') or DEFAULT_BASE_CURRENCY).strip().upper()
 
 _CLOSES_SQL = """
 SELECT s.symbol, p.timestamp, p.close
@@ -80,6 +96,41 @@ def fx_rate(closes: pd.DataFrame, base: str, quote: str) -> pd.Series:
             return (leg1 * leg2).astype(float).rename(name)
     raise KeyError(f'no stored FX pair links {base} and {quote} '
                    f'(stored: {", ".join(sorted(pairs.values())) or "none"})')
+
+
+def rate_series(hourly: pd.DataFrame, daily: pd.DataFrame, from_ccy: str, to_ccy: str) -> pd.Series:
+    """One time series of ``from_ccy`` → ``to_ccy``: hourly closes where stored,
+    daily closes (counted from ``DAILY_CLOSE_UTC_HOUR`` on their date) for the
+    rest. Where both exist at one instant, hourly wins. Raises ``KeyError``
+    when no stored pair links the two currencies."""
+    parts = []
+    if daily is not None and not daily.empty:
+        d = fx_rate(daily, from_ccy, to_ccy).dropna()
+        d.index = pd.DatetimeIndex(d.index).normalize() + pd.Timedelta(hours=DAILY_CLOSE_UTC_HOUR)
+        parts.append(d)
+    if hourly is not None and not hourly.empty:
+        parts.append(fx_rate(hourly, from_ccy, to_ccy).dropna())
+    if not parts:
+        raise KeyError(f'no FX closes loaded for {from_ccy}/{to_ccy}')
+    s = pd.concat(parts).sort_index(kind='stable')
+    return s[~s.index.duplicated(keep='last')].rename(f'{from_ccy.upper()}{to_ccy.upper()}')
+
+
+def rate_at(rates: pd.Series, times, max_age_days: int = MAX_RATE_AGE_DAYS) -> np.ndarray:
+    """The rate in force at each of ``times`` (the latest at or before it), NaN
+    before the first rate or when the latest is older than ``max_age_days``."""
+    t = pd.DatetimeIndex(pd.to_datetime(pd.Series(times), utc=True, format='mixed'))
+    out = np.full(len(t), np.nan)
+    if rates is None or rates.empty or not len(t):
+        return out
+    idx = pd.DatetimeIndex(rates.index)
+    pos = idx.searchsorted(t, side='right') - 1
+    ok = pos >= 0
+    vals = rates.to_numpy(dtype=float)
+    out[ok] = vals[pos[ok]]
+    age = (t - idx[np.clip(pos, 0, None)]).total_seconds().to_numpy()
+    out[ok & (age > max_age_days * 86400)] = np.nan
+    return out
 
 
 def convert(amounts: pd.Series, closes: pd.DataFrame, from_ccy: str, to_ccy: str) -> pd.Series:
