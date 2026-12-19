@@ -1900,6 +1900,18 @@ def futures_continuous(root, symbol, bar_size, depth, recompute_rolls):
         console.print(f"[yellow]Nothing to build for {root} — no contracts with candles. "
                       f"Fetch some first (e.g. `futures fetch {root}`).[/yellow]")
         return
+    if result.get('coverage'):
+        ct = Table(title=f"{result['symbol']} — coverage per window")
+        for col in ("Front", "Series contract", "From (UTC)", "To (UTC)", "Coverage"):
+            ct.add_column(col, justify="right" if col == "Coverage" else "left")
+        for w in result['coverage']:
+            st = 'green' if w['coverage'] >= 0.8 else 'yellow' if w['coverage'] >= 0.5 else 'red'
+            ct.add_row(w['front'], w['symbol'], str(w['lo'] or 'start')[:16],
+                       str(w['hi'] or 'now')[:16], f"[{st}]{w['coverage']:.0%}[/{st}]")
+        console.print(ct)
+    if not result.get('stored', True):
+        console.print(f"[red]✗ {result['symbol']} not stored:[/red] {result['reason']}.")
+        return
 
     console.print(
         f"[green]✓ {result['symbol']}[/green] — {result['bars']:,} bars from "

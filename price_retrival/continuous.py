@@ -141,16 +141,20 @@ def build_continuous(contracts, depth=1, fixed_rolls=None, extra=None, fixed_ser
     (``front_rolls``); ``fixed_series`` stored ratios of the deeper series'
     own joins, keyed ``(from, to)``.
 
-    Returns ``{'candles', 'rolls', 'front_rolls', 'factors'}``. ``rolls`` are
-    the series' own joins (``{'from', 'to', 'roll_ts', 'ratio', 'method'}``;
-    ``follows_c1`` for depth ≥ 2). An empty input → an empty series; a single
-    contract at depth 1 → its candles unchanged.
+    Returns ``{'candles', 'rolls', 'front_rolls', 'factors', 'coverage'}``.
+    ``rolls`` are the series' own joins (``{'from', 'to', 'roll_ts', 'ratio',
+    'method'}``; ``follows_c1`` for depth ≥ 2, or ``no_overlap`` when the two
+    contracts share no bar before the join, so the ratio falls back to 1.0 and
+    the series jumps there). ``coverage`` (depth ≥ 2) gives, per window, the
+    share of the front contract's bars the deeper contract also has: deferred
+    months are often fetched only weeks before they become the front. An empty
+    input → an empty series; a single contract at depth 1 → its candles unchanged.
     """
     if depth < 1:
         raise ValueError('depth must be 1 (front month) or more')
     contracts = sorted((c for c in contracts if c['candles']), key=lambda c: c['expiry'])
     extra = sorted((c for c in (extra or []) if c['candles']), key=lambda c: c['expiry'])
-    empty = {'candles': [], 'rolls': [], 'front_rolls': [], 'factors': {}}
+    empty = {'candles': [], 'rolls': [], 'front_rolls': [], 'factors': {}, 'coverage': []}
     if not contracts:
         return empty
     fr = front_rolls(contracts, fixed_rolls)
@@ -166,6 +170,7 @@ def build_continuous(contracts, depth=1, fixed_rolls=None, extra=None, fixed_ser
         chain.append((allc[j], lo, hi))
     if not chain:
         return {**empty, 'front_rolls': fr}
+    coverage = []
     if depth == 1:
         transitions = fr
     else:
@@ -173,11 +178,25 @@ def build_continuous(contracts, depth=1, fixed_rolls=None, extra=None, fixed_ser
         transitions = []
         for (a, _, hi), (b, _, _) in zip(chain, chain[1:]):
             stored = fixed_series.get((a['symbol'], b['symbol']))
-            ratio = float(stored['ratio']) if stored is not None else _roll_ratio(a, b, hi)
+            if stored is not None:
+                ratio, method = float(stored['ratio']), stored.get('method', 'follows_c1')
+            else:
+                before = {ts for ts, *_ in a['candles'] if ts < hi}
+                shared = any(ts in before for ts, *_ in b['candles'] if ts < hi)
+                ratio = _roll_ratio(a, b, hi)
+                method = 'follows_c1' if shared else 'no_overlap'
             transitions.append({'from': a['symbol'], 'to': b['symbol'], 'roll_ts': hi,
-                                'ratio': ratio, 'method': 'follows_c1'})
+                                'ratio': ratio, 'method': method})
+        for i, (c, lo, hi) in enumerate(chain):
+            front_ts = [ts for ts, *_ in contracts[i]['candles']
+                        if (lo is None or ts >= lo) and (hi is None or ts < hi)]
+            have = {ts for ts, *_ in c['candles']}
+            share = (sum(ts in have for ts in front_ts) / len(front_ts)) if front_ts else 0.0
+            coverage.append({'symbol': c['symbol'], 'front': contracts[i]['symbol'],
+                             'lo': lo, 'hi': hi, 'coverage': share})
     candles, factors = _assemble(chain, transitions)
-    return {'candles': candles, 'rolls': transitions, 'front_rolls': fr, 'factors': factors}
+    return {'candles': candles, 'rolls': transitions, 'front_rolls': fr, 'factors': factors,
+            'coverage': coverage}
 
 
 _ROLLS_SQL = """
@@ -216,8 +235,14 @@ def save_rolls(conn, series_id, bar_size, rolls, ids):
                  float(r['ratio']), r['method']))
 
 
+#: A deeper series (depth ≥ 2) is only stored when its contract has bars for at
+#: least this share of every window's front-contract bars.
+MIN_DEEP_COVERAGE = 0.8
+
+
 def build_and_store_continuous(conn, root, series_symbol=None, as_of=None,
-                               bar_size=ohlcv_store._HOURLY, depth=1, recompute_rolls=False):
+                               bar_size=ohlcv_store._HOURLY, depth=1, recompute_rolls=False,
+                               min_coverage=MIN_DEEP_COVERAGE):
     """Read a root's raw contracts, build a continuous series, persist its bars
     as a ``CONTFUT`` child row and its roll schedule in ``futures_roll``.
 
@@ -233,9 +258,14 @@ def build_and_store_continuous(conn, root, series_symbol=None, as_of=None,
     old contracts get new bars; only rolls not yet stored are computed. Pass
     ``recompute_rolls=True`` to rebuild every roll from the bars.
 
+    **A deeper series is only stored when it's complete enough:** if any window's
+    ``coverage`` is under ``min_coverage`` (the deferred contract wasn't fetched
+    far enough back), nothing is written and the result has ``stored=False``
+    with the coverage per window, so gaps and unadjusted joins never reach the DB.
+
     Returns ``{symbol, stock_id, bars, rolls, factors, bar_size, contracts,
-    depth, reused}`` (``reused`` = rolls taken from storage) or ``None`` if there
-    is nothing to build.
+    depth, reused, coverage, stored}`` (``reused`` = rolls taken from storage) or
+    ``None`` if there is nothing to build.
     """
     from price_retrival import futures
 
@@ -269,6 +299,17 @@ def build_and_store_continuous(conn, root, series_symbol=None, as_of=None,
                               extra=after[:depth - 1], fixed_series=fixed_series)
     if not result['candles']:
         return None
+    reused = sum(1 for r in result['front_rolls']
+                 if (r['from'], r['to']) in fixed_front)
+    thin = [w for w in result['coverage'] if w['coverage'] < min_coverage]
+    if depth > 1 and thin:
+        return {'symbol': symbol, 'stock_id': None, 'bars': 0, 'depth': depth,
+                'rolls': result['rolls'], 'factors': result['factors'], 'reused': reused,
+                'bar_size': bar_size, 'contracts': list(result['factors']),
+                'coverage': result['coverage'], 'stored': False,
+                'reason': (f"{len(thin)} of {len(result['coverage'])} windows have under "
+                           f"{min_coverage:.0%} of the front's bars in the deeper contract; "
+                           "fetch the deferred contracts further back first")}
     cont_id = futures.register_continuous(conn, root, symbol)
     n = ohlcv_store.upsert_bars(conn, cont_id, result['candles'], bar_size=bar_size)
     ids = {c['symbol']: c['stock_id'] for c in contracts + after}
@@ -278,9 +319,7 @@ def build_and_store_continuous(conn, root, series_symbol=None, as_of=None,
         c1_id = futures.register_continuous(conn, root, c1_symbol)
         save_rolls(conn, c1_id, bar_size, result['front_rolls'], ids)
     conn.commit()
-    reused = sum(1 for r in result['front_rolls']
-                 if (r['from'], r['to']) in fixed_front)
     return {'symbol': symbol, 'stock_id': cont_id, 'bars': n, 'depth': depth,
             'rolls': result['rolls'], 'factors': result['factors'], 'reused': reused,
-            'bar_size': bar_size,
-            'contracts': list(result['factors'])}
+            'bar_size': bar_size, 'contracts': list(result['factors']),
+            'coverage': result['coverage'], 'stored': True}

@@ -172,6 +172,9 @@ Conventions). Command groups:
   the filing fallback below now fills them on fetch). Summary is the default; it also prints
   field-group fill rates.
   Tested in `tests/test_fundamentals_check.py` and `tests/test_financials_visibility.py`.
+- `futures continuous ROOT [--bar-size] [--depth 1|2] [--recompute-rolls]` / `futures rolls ROOT
+  [--depth] [--bar-size]` — build a continuous series and store its roll schedule, or show the
+  stored schedule (see *Continuous series* under Database).
 - `check edgar-tags SYMBOL [--column C] [--all]` — which XBRL concepts a company tags per column
   (one EDGAR request): `mapped` (in `XBRL_TAG_MAP`), `component` (inputs to derived columns),
   `candidate` (`CANDIDATE_TAGS`, present but unused). The first stop when a column is empty.
@@ -683,6 +686,20 @@ the test suite still start when Postgres is down.
   describe it. Each contract (`ESZ26`) and its root (`ES`) are ordinary `stocks` rows with distinct
   symbols (no clash with `UNIQUE(symbol)`); a contract's candles are just `price_bars` rows — no
   new price table.
+- **Continuous series** (`price_retrival/continuous.py`, `futures continuous ROOT [--bar-size]
+  [--depth 1|2] [--recompute-rolls]`):
+  - `.c1` is the front month: a volume roll on CME trading days, ratio back-adjusted, with the
+    newest contract as the unadjusted anchor.
+  - Since 2026-12-19 each build stores its roll schedule in **`futures_roll`** (migration
+    `add_futures_roll.sql`): from/to contract, `roll_ts`, ratio, and a method of `volume` /
+    `expiry` / `first_bar` / `follows_c1` / `no_overlap`. Later builds **reuse** the stored rolls,
+    so history doesn't move. `--recompute-rolls` rebuilds them, and `futures rolls ROOT` shows
+    them.
+  - `--depth 2` builds `.c2`, one contract further out on `.c1`'s roll dates. It's **only stored
+    when the deferred contract covers ≥ 80% of every window** (`MIN_DEEP_COVERAGE`); otherwise it
+    prints the coverage per window and writes nothing.
+  - ES's deferred months were fetched only about 3 weeks before each became the front (14–41%
+    coverage on 9 of 10 windows), so `ES.c2` isn't stored until they're fetched further back.
 
 ## Tests
 

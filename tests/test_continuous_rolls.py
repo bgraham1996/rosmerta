@@ -161,3 +161,17 @@ def test_build_and_store_c2(wired):
     assert [p[7] for p in wired['saved'][(902, '1 min')]] == ['follows_c1', 'follows_c1']
     assert (901, '1 min') in wired['saved']                       # .c1 schedule saved alongside
     assert max(c[0] for c in wired['bars'][(902, '1 min')]) == _t(2026, 9, 1)   # Z's last bar
+
+
+def test_thin_deferred_coverage_is_reported_and_not_stored(wired, monkeypatch):
+    thin_u = dict(U, candles=[c for c in U['candles'] if c[0] >= _t(2026, 6, 15)])
+    contracts = {c['stock_id']: c for c in (H, M, thin_u, Z)}
+    monkeypatch.setattr(ohlcv_store, 'read_bars', lambda conn, sid, bar_size: [
+        (sid, *c) for c in contracts[sid]['candles']])
+    conn = _Conn(wired)
+    r = continuous.build_and_store_continuous(conn, 'ES', bar_size='1 min', depth=2)
+    assert r['stored'] is False and 'fetch the deferred contracts' in r['reason']
+    assert (902, '1 min') not in wired['saved'] and (902, '1 min') not in wired['bars']
+    window = next(w for w in r['coverage'] if w['symbol'] == 'ESU26')
+    assert window['coverage'] == 0.0
+    assert any(x['method'] == 'no_overlap' for x in r['rolls'])

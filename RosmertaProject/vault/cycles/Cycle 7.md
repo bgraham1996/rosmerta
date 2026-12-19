@@ -37,7 +37,7 @@ ReviewCount: "0"
 > 2. ~~The cross-currency design doc~~: drafted 2026-12-19 (`project/design/cross-currency.md`), waiting on bg's D1/D3/D7.
 > 3. ~~Indicator ergonomics and docs~~: done 2026-12-19 (parameter checks, batch helpers, conn-first order, the three missing doc sections).
 > 4. ~~Cross currency~~: done 2026-12-19. That covers trading days, the GBP portfolio with its price/FX split, and the guard; `ES.c1` was rebuilt with the new roll rule; the default base currency is USD (bg).
-> 5. Futures follow-ups: session-aware daily bars (on the step-4 work), the persisted roll schedule, `.c2`.
+> 5. Futures follow-ups: ~~session-aware daily bars~~, ~~the persisted roll schedule~~, `.c2` built but **data-blocked for ES** (the deferred contracts need fetching further back; bg's call on 1-min vs hourly). The OI roll and sub-hourly refresh are cut.
 >
 > **Cut order if time runs short:** the open-interest roll and sub-hourly continuous series (futures), then `.c2`, then the indicator docs section, then the EDGAR fallback parser (keep the check).
 
