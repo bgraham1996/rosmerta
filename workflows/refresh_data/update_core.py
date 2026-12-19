@@ -43,6 +43,7 @@ from db_config import get_db_config
 from price_retrival.bulk_fetch import (
     get_watchlist_tickers,
     _fetch_single_ticker,
+    routing_for,
     # The incremental-window helpers are shared with `fetch price` /
     # `bulk price`; the old private names stay as aliases.
     DEFAULT_PRICE_START as DEFAULT_START,
@@ -134,7 +135,7 @@ def main(stock_list='core', bar_size=BAR_SIZE):
             db_config=db_config,
             ib_host=IB_HOST,
             ib_port=IB_PORT,
-            exchange=EXCHANGE,
+            exchange=routing_for(info, EXCHANGE),
             bar_size=bar_size,
         )
         results.append(result)
