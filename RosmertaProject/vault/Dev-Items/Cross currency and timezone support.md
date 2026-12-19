@@ -1,15 +1,20 @@
 ---
 FileType: 🚥 Dev Item
 Type: Enhancement
-Status: Planned
+Status: In Progress
 Priority: 🟡
 Bucket: data-quality
 Cycle: "7"
 DependsOn: 
-StartDate: 
+StartDate: 2026-12-19
 EndDate: 
 tags: 
 ---
+> [!todo] 2026-12-19: **design doc drafted, waiting on bg's review**: `project/design/cross-currency.md`.
+> - **Proposal:** convert at analysis time only (stored data stays native). The first cut is the portfolio in a base currency, with each P&L split into a price effect and an FX effect (they add up exactly).
+> - **Time zones:** session-aware trading days. US equities use the New York date, FX rolls at 17:00 New York, futures at 17:00 Chicago. Weekly and monthly bars group session days. This delivers the futures follow-ups' daily bars too.
+> - **Cross-section:** a guard (warn if a watchlist mixes currencies), not conversion; everything is USD today.
+> - **Needs bg:** D1 (base currency: configurable GBP? is the IB account's base GBP?), D3 (stored FX rates now vs IB's `fxRateToBase`), D7 (session rules in a helper vs a per-stock time-zone column).
 > [!info] **2026-12-19: scheduled into [[Cycle 7]]** (bg), as its main item. Design doc first: `project/design/cross-currency.md`.
 > [!info] 2026-12-18: its FX-source step is now its own item, [[Exchange rate data acquisition]] ([[Cycle 6]]). This item keeps the conversion and timezone work.
 
