@@ -433,8 +433,8 @@ def _print_trade_ingest(df, summary, no_db):
 @click.option('--as-of', default=None, help='With --db: evaluate the book at YYYY-MM-DD')
 @click.option('--currency', default=None, metavar='CCY',
               help='With --db: also show the book in this currency, with P&L split into the '
-                   'price and FX effects (default: ROSMERTA_BASE_CURRENCY, else GBP). Pass '
-                   'the native currency (USD) for the native tables only.')
+                   'price and FX effects (default: ROSMERTA_BASE_CURRENCY, else USD; with an '
+                   'all-USD book that adds nothing, so pass e.g. GBP to see it).')
 def portfolio(from_db, reconcile, as_of, currency):
     """Show current IB portfolio positions (or, with --db, the derived book).
 

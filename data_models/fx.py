@@ -19,8 +19,9 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
-#: Base currency when ``ROSMERTA_BASE_CURRENCY`` isn't set (design cross-currency.md D1).
-DEFAULT_BASE_CURRENCY = 'GBP'
+#: Base currency when ``ROSMERTA_BASE_CURRENCY`` isn't set (design cross-currency.md D1;
+#: bg chose USD on 2026-12-19, so an all-USD book shows no conversion by default).
+DEFAULT_BASE_CURRENCY = 'USD'
 #: Daily FX bars are dated by trading day; their close is struck at 17:00 New
 #: York, so a daily close counts from 22:00 UTC that day (never earlier, so a
 #: lookup can't see a close before it happened; up to an hour late in summer).
@@ -30,7 +31,7 @@ MAX_RATE_AGE_DAYS = 7
 
 
 def base_currency() -> str:
-    """``ROSMERTA_BASE_CURRENCY`` (upper-cased), default ``GBP``."""
+    """``ROSMERTA_BASE_CURRENCY`` (upper-cased), default ``USD`` (bg, 2026-12-19)."""
     return (os.environ.get('ROSMERTA_BASE_CURRENCY') or DEFAULT_BASE_CURRENCY).strip().upper()
 
 _CLOSES_SQL = """

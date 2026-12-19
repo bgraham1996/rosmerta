@@ -187,9 +187,12 @@ def pf_base_closed_columns() -> list:
 
 
 def currency_options(base: str) -> list[dict]:
-    """The view's currency toggle: native figures, or the base currency."""
-    return [{'label': 'Native (USD)', 'value': NATIVE},
-            {'label': f'{base} (with price / FX split)', 'value': base}]
+    """The view's currency toggle: native figures, plus the base currency when it
+    differs from the book's USD (with the default USD base, only Native)."""
+    opts = [{'label': 'Native (USD)', 'value': NATIVE}]
+    if base and base.upper() != 'USD':
+        opts.append({'label': f'{base} (with price / FX split)', 'value': base})
+    return opts
 
 
 def symbol_trades(trades, symbol: str):

@@ -27,9 +27,9 @@ def _usd_to_gbp():
 # ------------------------------------------------------------------ rate helpers
 def test_base_currency_setting(monkeypatch):
     monkeypatch.delenv('ROSMERTA_BASE_CURRENCY', raising=False)
-    assert fx.base_currency() == 'GBP'
-    monkeypatch.setenv('ROSMERTA_BASE_CURRENCY', 'usd')
     assert fx.base_currency() == 'USD'
+    monkeypatch.setenv('ROSMERTA_BASE_CURRENCY', 'gbp')
+    assert fx.base_currency() == 'GBP'
 
 
 def test_rate_series_prefers_hourly_and_stamps_daily_at_close():
@@ -227,3 +227,4 @@ def test_dashboard_columns_and_toggle():
     assert 'unrealized' in [c['field'] for c in pv.holdings_column_defs()]
     assert 'realized_base' in [c['field'] for c in pv.closed_column_defs('GBP')]
     assert [o['value'] for o in pv.currency_options('GBP')] == [pv.NATIVE, 'GBP']
+    assert [o['value'] for o in pv.currency_options('USD')] == [pv.NATIVE]

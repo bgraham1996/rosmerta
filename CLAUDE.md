@@ -100,9 +100,9 @@ Conventions). Command groups:
   YYYY-MM-DD]` instead shows the book derived from stored trades (`data_models/portfolio.py`):
   holdings with unrealised P&L, realised by symbol, closed-trade stats, entitled dividends, and
   warnings for unmatched sells and unpriced holdings. `--reconcile` compares the derived quantities
-  with live IB positions. `--currency CCY` (default: `ROSMERTA_BASE_CURRENCY`, else GBP) adds the
-  book in that currency, with P&L split into price and FX effects. Pass the native `USD` for the
-  native tables only.
+  with live IB positions. `--currency CCY` (default: `ROSMERTA_BASE_CURRENCY`, else USD) adds the
+  book in that currency, with P&L split into price and FX effects. With the default USD base the
+  book is all-USD, so nothing is added unless you pass e.g. `--currency GBP`.
 - `health [--lists core,benchmarks,holdings,fx] [--detail] [--no-gateway] [--no-edgar] [-q]` —
   one read-only readiness check (`workflows/health.py`, since 2026-12-19).
   - Services: PostgreSQL (connect + version), the IB Gateway (the `gateway status` check) and SEC
@@ -323,7 +323,8 @@ timestamp × symbol). `fx_rate(closes, base, quote)` gives units of `quote` per 
 stored pair, else its inverse, else a cross through a currency both share (missing legs stay
 NaN). `convert(amounts, closes, from_ccy, to_ccy)` applies the rate in force at each timestamp.
 Since 2026-12-19 (design `cross-currency.md`):
-- `base_currency()` reads `ROSMERTA_BASE_CURRENCY` (default `GBP`).
+- `base_currency()` reads `ROSMERTA_BASE_CURRENCY` (default `USD` since bg's call on
+  2026-12-19; set `GBP` to see the book in sterling).
 - `rate_series(hourly, daily, from, to)` gives one rate series: hourly where stored, else daily
   closes counted from 22:00 UTC on their date.
 - `rate_at(series, times)` gives the rate in force at each time, NaN if more than 7 days stale.
@@ -585,7 +586,7 @@ Views: `asset_deep_dive`, `watchlist_overview`, `dividend_returns`, `market_vs_a
   held.
 
 It labels price P&L as gross and shows fees, net and dividends received beside it. A **Currency**
-toggle (Native / the base currency) switches the headline and the Holdings and Closed grids to
+toggle (Native / the base currency, shown only when the base isn't USD) switches the headline and the Holdings and Closed grids to
 base figures with price and FX effect columns. Helpers (`book_view_data`, `symbol_trades`, `avg_cost_for`)
 are tested in `tests/test_portfolio_view.py`; figures live in `dashboards/figures/portfolio.py`.
 

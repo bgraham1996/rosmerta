@@ -1,8 +1,7 @@
 # Cross currency and time zones — design
 
 Status: **built 2026-12-19** (bg: "go with the recommendations", so D1 (a), D3 (c), D7 (b)).
-Whether the IB account's base currency is GBP is still unanswered; the setting defaults to GBP
-either way. Results are under *Findings*. Board item:
+bg then changed the default base to **USD**; GBP stays one setting or flag away. Results are under *Findings*. Board item:
 `RosmertaProject/vault/Dev-Items/Cross currency and timezone support.md` (Cycle 7, main item).
 It builds on `Exchange rate data acquisition` (Cycle 6): GBPUSD, EURUSD and EURGBP are stored
 as `CASH` rows with daily bars from 2016 and hourly bars from 2020, and read through
@@ -245,8 +244,10 @@ resample the labels.
 
 ## Open questions
 
-- **D1:** ~~base currency~~: (a), configurable, default GBP. *Still open: is the IB account's
-  base currency GBP?* That only matters for D3 (b).
+- **D1:** ~~base currency~~: (a), configurable. **bg then set the default to USD**
+  (2026-12-19): with an all-USD book, `portfolio --db` shows the native view and the dashboard
+  toggle shows only Native. `--currency GBP`, or `ROSMERTA_BASE_CURRENCY=GBP`, gives the sterling
+  view with the split.
 - **D3:** ~~rate source~~: (c), stored FX now, with IB's `fxRateToBase` as a later option.
 - **D7:** ~~helper vs column~~: (b), the helper.
 - **ES.c1 rebuild:** re-run the continuous build so the stored series uses the new roll
