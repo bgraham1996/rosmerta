@@ -15,7 +15,7 @@ tags:
 > - **Portfolio in GBP:** a `ROSMERTA_BASE_CURRENCY` setting. Each P&L splits exactly into a price effect and an FX effect. Shown by `portfolio --db --currency` and the dashboard toggle.
 > - **Guard:** a warning when a watchlist mixes currencies.
 > - 30 tests; suite 671.
-> - **bg, same day:** default base currency → **USD** (GBP via `--currency GBP` / `ROSMERTA_BASE_CURRENCY`), and rebuild `ES.c1` (done, see below).
+> - **bg, same day:** default base currency → **USD** (GBP via `--currency GBP` / `ROSMERTA_BASE_CURRENCY`), and rebuild `ES.c1` (done: 1-min series rebuilt after a CSV backup, the same 802,426 timestamps, rolls at the 17:00 CT open).
 > [!todo] 2026-12-19: **design doc drafted, waiting on bg's review**: `project/design/cross-currency.md`.
 > - **Proposal:** convert at analysis time only (stored data stays native). The first cut is the portfolio in a base currency, with each P&L split into a price effect and an FX effect (they add up exactly).
 > - **Time zones:** session-aware trading days. US equities use the New York date, FX rolls at 17:00 New York, futures at 17:00 Chicago. Weekly and monthly bars group session days. This delivers the futures follow-ups' daily bars too.

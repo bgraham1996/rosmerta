@@ -227,9 +227,11 @@ resample the labels.
    - FX: daily closes built from hourly bars match IB's own daily bars within 0.0002 on
      **98.6%** of 5,346 pair-days (median difference 0). With the UTC day it was 55.1%.
    - ES 1-min: all 9 volume rolls move from 00:00 UTC to the 17:00 CT session open (22:00 or
-     23:00 UTC), and the back-adjustment ratios change in the 4th decimal. **The stored `ES.c1`
-     series was built with the old rule and isn't rebuilt yet.** That's a derived-data refresh
-     for bg to OK.
+     23:00 UTC), and the back-adjustment ratios change in the 4th decimal. **Rebuilt** on 2026-12-19 at
+     bg's request (`futures continuous ES --bar-size '1 min'`, after a CSV backup in
+     `db_exports/es_c1_1min_pre_session_rebuild_20261219.csv`). The new build has exactly the
+     same 802,426 timestamps as the stored series, so the upsert left no stale rows. Bars in the
+     roll hour now come from the next contract.
 2. **Base-currency portfolio** (D1–D5), commit b04350f.
    - Code: `fx.base_currency`, `rate_series` and `rate_at`; `portfolio.lots_in_base`,
      `closed_in_base`, `holdings_in_base` and `cash_in_base`; `Portfolio(base=)` and
@@ -250,8 +252,7 @@ resample the labels.
   view with the split.
 - **D3:** ~~rate source~~: (c), stored FX now, with IB's `fxRateToBase` as a later option.
 - **D7:** ~~helper vs column~~: (b), the helper.
-- **ES.c1 rebuild:** re-run the continuous build so the stored series uses the new roll
-  timestamps. This is a prod write of derived data; waiting for bg's OK.
+- **ES.c1 rebuild:** ~~waiting for bg~~: done 2026-12-19.
 
 ## Links
 

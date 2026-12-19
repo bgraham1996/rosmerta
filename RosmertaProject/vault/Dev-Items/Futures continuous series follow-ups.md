@@ -18,7 +18,7 @@ Follow-ups split out of [[Futures contract aggregation and continuous series]] (
 - [ ] Persist the roll schedule (roll dates + adjustment ratios) to a table instead of recomputing on every rebuild.
 - [ ] Open-interest–based roll as an alternative to the volume crossover.
 - [ ] Second-month (`.c2`) continuous series.
-- [x] Session-aware daily resampling for futures (~23h session, not the equity RTH day) — ties into [[Cross currency and timezone support]]. *(2026-12-19: `utils/bars.SESSION_RULES`, 17:00 CT roll, also used by the roll volume. The stored `ES.c1` needs one rebuild to pick up the new roll timestamps.)*
+- [x] Session-aware daily resampling for futures (~23h session, not the equity RTH day) — ties into [[Cross currency and timezone support]]. *(2026-12-19: `utils/bars.SESSION_RULES`, 17:00 CT roll, also used by the roll volume. `ES.c1` (1 min) was rebuilt with it the same day, after a CSV backup: 802,426 bars, same timestamps.)*
 - [ ] Sub-hourly continuous series — `update_futures` currently skips the continuous rebuild for non-hourly bar sizes.
 
 # Dependencies
