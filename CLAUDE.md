@@ -100,7 +100,9 @@ Conventions). Command groups:
   YYYY-MM-DD]` instead shows the book derived from stored trades (`data_models/portfolio.py`):
   holdings with unrealised P&L, realised by symbol, closed-trade stats, entitled dividends, and
   warnings for unmatched sells and unpriced holdings. `--reconcile` compares the derived quantities
-  with live IB positions.
+  with live IB positions. `--currency CCY` (default: `ROSMERTA_BASE_CURRENCY`, else GBP) adds the
+  book in that currency, with P&L split into price and FX effects. Pass the native `USD` for the
+  native tables only.
 - `health [--lists core,benchmarks,holdings,fx] [--detail] [--no-gateway] [--no-edgar] [-q]` —
   one read-only readiness check (`workflows/health.py`, since 2026-12-19).
   - Services: PostgreSQL (connect + version), the IB Gateway (the `gateway status` check) and SEC
@@ -298,14 +300,36 @@ empty stubs are intentional.
 `utils/bars.py` holds the OHLCV resampling used by `Asset` for `daily`/`weekly`/`monthly`
 timeframes (`RESAMPLE_RULES`, `resample_ohlcv`, `OHLCV_AGG`).
 
+**Trading days** (since 2026-12-19, design `cross-currency.md` D7/D8):
+- `SESSION_RULES` give each `sec_type` its day:
+  - `STK`: the New York date;
+  - `CASH`: New York + 7 h, so the FX day rolls at 17:00 NY;
+  - futures: Chicago + 7 h, rolling at 17:00 CT.
+- `session_day` / `session_date` / `session_day_sql` apply the rule.
+- `resample_ohlcv(…, sec_type=)` labels bars with their trading day before binning, so weekly
+  and monthly bars group whole sessions. `Asset` passes its row's `sec_type`.
+- The daily-close SQL in `dividend_analysis` and the futures roll (`continuous._daily_volume` /
+  `_find_roll_ts`) use the same rule.
+- Checked on prod 2026-12-19:
+  - equities are unchanged (161,790 daily closes identical);
+  - FX daily-from-hourly matches IB's daily bars within 0.0002 on 98.6% of days (55% with the
+    UTC day);
+  - ES rolls now land at the 17:00 CT session open instead of UTC midnight.
+
 ### `data_models/fx.py` — exchange rates (read-only)
 
 `load_fx_closes(conn, bar_size='1 day')` gives the wide closes of every `CASH` pair (UTC
 timestamp × symbol). `fx_rate(closes, base, quote)` gives units of `quote` per `base`: the
 stored pair, else its inverse, else a cross through a currency both share (missing legs stay
 NaN). `convert(amounts, closes, from_ccy, to_ccy)` applies the rate in force at each timestamp.
-Nothing converts automatically yet; that is the board item "Cross currency and timezone support".
-Tested in `tests/test_fx.py`.
+Since 2026-12-19 (design `cross-currency.md`):
+- `base_currency()` reads `ROSMERTA_BASE_CURRENCY` (default `GBP`).
+- `rate_series(hourly, daily, from, to)` gives one rate series: hourly where stored, else daily
+  closes counted from 22:00 UTC on their date.
+- `rate_at(series, times)` gives the rate in force at each time, NaN if more than 7 days stale.
+
+Conversion happens at analysis time only; stored data stays in its own currency. Tested in
+`tests/test_fx.py` and `tests/test_portfolio_base.py`.
 
 ### `dividend_analysis.py` — dividend metrics (read-only)
 
@@ -504,7 +528,19 @@ received dividends:
   `cash_transaction`: received, withholding, net, beside the entitled figure. The difference
   shows payments after `as_of` or holdings the trades don't explain.
 
-Tested in `tests/test_portfolio.py` and `tests/test_portfolio_phase3.py`.
+**Base currency** (2026-12-19, design `cross-currency.md`):
+- `Portfolio(conn, as_of, base='GBP')` adds `get_lots_base`, `get_holdings_base`, `get_cash_base`
+  and `base_summary`, built on the pure functions `lots_in_base`, `closed_in_base`,
+  `holdings_in_base` and `cash_in_base`.
+- Rates: a buy converts at the rate at the trade, a sell at the rate at the sale, a holding at the
+  rate at its price's timestamp, cash at the pay date.
+- Split: `price_effect` (qty × price move × exit/today rate) + `fx_effect` (qty × entry price ×
+  rate change) = base P&L exactly.
+- Closed slices now keep `open_fees` / `close_fees`, so each converts at its own rate.
+- A missing rate gives NaN and a `rate_missing` flag, never 1.0. The native view is unchanged.
+
+Tested in `tests/test_portfolio.py`, `tests/test_portfolio_phase3.py` and
+`tests/test_portfolio_base.py`.
 
 ### `indicators.py` — indicator registry
 
@@ -548,7 +584,9 @@ Views: `asset_deep_dive`, `watchlist_overview`, `dividend_returns`, `market_vs_a
 - **Trade chart**: a traded symbol's daily price with buy/sell markers and average cost while
   held.
 
-It labels price P&L as gross and shows fees, net and dividends received beside it. Helpers (`book_view_data`, `symbol_trades`, `avg_cost_for`)
+It labels price P&L as gross and shows fees, net and dividends received beside it. A **Currency**
+toggle (Native / the base currency) switches the headline and the Holdings and Closed grids to
+base figures with price and FX effect columns. Helpers (`book_view_data`, `symbol_trades`, `avg_cost_for`)
 are tested in `tests/test_portfolio_view.py`; figures live in `dashboards/figures/portfolio.py`.
 
 `market_vs_asset` (watchlist + benchmark: SPY / XLV / watchlist average / peer group) has five tabs
@@ -676,6 +714,9 @@ suite asserts the correct behaviour: `Asset.get_price_levels` bins `avg_price` o
 - New CLI commands: lazy-import heavy deps inside the command body and render with Rich, matching
   the existing `fetch`/`bulk` commands.
 - `.env`, `*.csv`, `*.png`, and `db_exports/` are gitignored — don't commit generated data.
+- **Currencies:** convert at analysis time with `data_models/fx.py`, and never store converted
+  values. `market_comparison.load_comparison_data` logs a warning when a watchlist mixes
+  currencies (`warn_mixed_currencies`), because cross-sectional figures don't convert.
 - **Logging** (`utils/logs.py`, since 2026-12-18): modules only do
   `logger = logging.getLogger(__name__)`; never call `logging.basicConfig` in a module.
   - Only entry points call `setup_logging()`: the `cli` group in `main.py` and each module's

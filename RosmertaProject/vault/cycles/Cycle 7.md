@@ -36,7 +36,7 @@ ReviewCount: "0"
 > 1. ~~Check the EDGAR lag~~ (done 2026-12-19: **not cleared**; DUK/PLD/SO still end 2026-03-31 and CEG 2026-06-30 in companyfacts, though all four filed Q3 10-Qs with XBRL instances). ~~Build the fallback parser~~: done 2026-12-19 (`price_retrival/edgar_filings.py`; DUK/PLD/SO/CEG caught up in prod).
 > 2. ~~The cross-currency design doc~~: drafted 2026-12-19 (`project/design/cross-currency.md`), waiting on bg's D1/D3/D7.
 > 3. Indicator ergonomics and docs (small, independent; good for a short session).
-> 4. Cross currency, first cut: base-currency portfolio, then per-exchange time zones and session-aware daily resampling.
+> 4. ~~Cross currency~~: done 2026-12-19. That covers trading days, the GBP portfolio with its price/FX split, and the guard; the `ES.c1` rebuild waits for bg's OK.
 > 5. Futures follow-ups: session-aware daily bars (on the step-4 work), the persisted roll schedule, `.c2`.
 >
 > **Cut order if time runs short:** the open-interest roll and sub-hourly continuous series (futures), then `.c2`, then the indicator docs section, then the EDGAR fallback parser (keep the check).
@@ -46,7 +46,7 @@ ReviewCount: "0"
 > - **Scheduled data refresh:** leave the Gateway up overnight a few times; `rosmerta health -q` in the morning shows whether the run came back clean.
 
 ## Currencies and time zones (main):
-- [ ] [[Cross currency and timezone support]] 🟡: design doc first (`project/design/cross-currency.md`), then the base-currency portfolio and per-exchange session time zones.
+- [x] [[Cross currency and timezone support]] 🟡: design doc first (`project/design/cross-currency.md`), then the base-currency portfolio and per-exchange session time zones.
 
 ## Futures:
 - [ ] [[Futures continuous series follow-ups]] 🟡: session-aware daily bars, persisted roll schedule, `.c2`. The OI roll and sub-hourly series are the first to cut.

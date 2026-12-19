@@ -11,7 +11,8 @@ Rosmerta is a comprehensive command-line tool for financial data analysis, combi
 - **Dividends**: ex-dates and amounts derived from IB adjusted prices
 - **Trades and Portfolio**: executed trades and commissions from IB Flex (or saved Flex
   reports); a FIFO book with realised/unrealised P&L, fees and net, entitled and received
-  dividends, opening lots for shares transferred in, and reconciliation against live IB positions
+  dividends, opening lots for shares transferred in, and reconciliation against live IB positions;
+  also in a base currency (GBP by default) with P&L split into the price and FX effects
 - **Market vs Asset**: SPY/XLV and peer-group benchmarks, relative performance, valuation
   multiples, a fair-value band and statistical price ranges
 - **Exchange rates**: GBPUSD, EURUSD and EURGBP from IB (daily and hourly midpoints), refreshed

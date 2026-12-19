@@ -1,6 +1,8 @@
 # Cross currency and time zones — design
 
-Status: **proposed 2026-12-19, awaiting bg's review.** Nothing is built yet. Board item:
+Status: **built 2026-12-19** (bg: "go with the recommendations", so D1 (a), D3 (c), D7 (b)).
+Whether the IB account's base currency is GBP is still unanswered; the setting defaults to GBP
+either way. Results are under *Findings*. Board item:
 `RosmertaProject/vault/Dev-Items/Cross currency and timezone support.md` (Cycle 7, main item).
 It builds on `Exchange rate data acquisition` (Cycle 6): GBPUSD, EURUSD and EURGBP are stored
 as `CASH` rows with daily bars from 2016 and hourly bars from 2020, and read through
@@ -212,14 +214,43 @@ resample the labels.
 5. Docs: CLAUDE.md (`data_models/fx.py`, portfolio, `utils/bars`), README, this doc's
    *Findings*, the board.
 
+## Findings
+
+### Build (2026-12-19)
+
+1. **Trading days** (D7 b, D8), commit 3fb36a6.
+   - What changed: `utils/bars.SESSION_RULES`, `session_day`, `session_date` and
+     `session_day_sql`; `resample_ohlcv(…, sec_type=)` (with `Asset` passing its `sec_type`); the
+     daily-close SQL in `dividend_analysis`; and `continuous._daily_volume` /
+     `_find_roll_ts` on CME trading days.
+   - Equities: daily closes over `core` are **identical** to the UTC-day version (161,790 rows,
+     0 differences).
+   - FX: daily closes built from hourly bars match IB's own daily bars within 0.0002 on
+     **98.6%** of 5,346 pair-days (median difference 0). With the UTC day it was 55.1%.
+   - ES 1-min: all 9 volume rolls move from 00:00 UTC to the 17:00 CT session open (22:00 or
+     23:00 UTC), and the back-adjustment ratios change in the 4th decimal. **The stored `ES.c1`
+     series was built with the old rule and isn't rebuilt yet.** That's a derived-data refresh
+     for bg to OK.
+2. **Base-currency portfolio** (D1–D5), commit b04350f.
+   - Code: `fx.base_currency`, `rate_series` and `rate_at`; `portfolio.lots_in_base`,
+     `closed_in_base`, `holdings_in_base` and `cash_in_base`; `Portfolio(base=)` and
+     `base_summary`. Closed slices keep `open_fees` / `close_fees`.
+   - Prod (read-only, no figures recorded here because the repo is public): every holding,
+     closed slice and cash row has a rate, and both splits add up exactly.
+3. **Surfacing and guard** (D4, D6), commit 7a2b7a1.
+   - `portfolio --db --currency` (default: the setting).
+   - The dashboard Portfolio view's currency toggle.
+   - `market_comparison.warn_mixed_currencies` in `load_comparison_data`.
+   - Tests: `tests/test_session_day.py` (17) and `tests/test_portfolio_base.py` (13). Suite 671.
+
 ## Open questions
 
-- **D1:** base currency: (a) configurable, default GBP; (b) GBP fixed; or (c) stay in USD?
-  And is the IB account's base currency GBP?
-- **D3:** rate at the trade: our stored FX now with IB's booked rate later (c), or capture IB's
-  `fxRateToBase` straight away (b)?
-- **D7:** session rules in a helper (b), or add a per-stock time-zone column now (c)?
-- D2, D4, D5, D6 and D8 are recommendations. Say if any should go differently.
+- **D1:** ~~base currency~~: (a), configurable, default GBP. *Still open: is the IB account's
+  base currency GBP?* That only matters for D3 (b).
+- **D3:** ~~rate source~~: (c), stored FX now, with IB's `fxRateToBase` as a later option.
+- **D7:** ~~helper vs column~~: (b), the helper.
+- **ES.c1 rebuild:** re-run the continuous build so the stored series uses the new roll
+  timestamps. This is a prod write of derived data; waiting for bg's OK.
 
 ## Links
 
