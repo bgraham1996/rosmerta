@@ -1164,8 +1164,13 @@ class EdgarFundamentalsFetcher:
     # ---------------------------------------------------------
     # Main Fetch Method
     # ---------------------------------------------------------
+    #: Read quarters companyfacts hasn't caught up with from the filings
+    #: themselves (``price_retrival/edgar_filings.py``). The test suite turns it
+    #: off (network); set it per instance or pass ``fill_from_filings``.
+    fill_from_filings = True
+
     def get_fundamentals(self, ticker, start_date=None, end_date=None,
-                         save_to_db=True, replace=False):
+                         save_to_db=True, replace=False, fill_from_filings=None):
         """
         Fetch fundamental data for a stock from SEC EDGAR.
 
@@ -1180,6 +1185,10 @@ class EdgarFundamentalsFetcher:
             replace:     Delete the stock's stored EDGAR rows before saving
                          (one transaction). Full history only: refused with
                          a start or end date, which would drop the rest.
+            fill_from_filings: When companyfacts lags the company's filings,
+                         merge the newer 10-Q/10-K XBRL instances in first
+                         (default: the ``fill_from_filings`` attribute, True).
+                         ``self.last_filings_used`` lists what was added.
 
         Returns:
             List of dicts (one per period), or None on error.
@@ -1212,6 +1221,11 @@ class EdgarFundamentalsFetcher:
         facts_json = self._fetch_company_facts(company_info['cik_padded'])
         if not facts_json:
             return None
+        self.last_filings_used = []
+        if self.fill_from_filings if fill_from_filings is None else fill_from_filings:
+            from price_retrival.edgar_filings import fill_from_filings as _fill
+            self.last_filings_used = _fill(self, company_info['cik'],
+                                           company_info['cik_padded'], facts_json)
 
         # Extract each field
         extracted = {}

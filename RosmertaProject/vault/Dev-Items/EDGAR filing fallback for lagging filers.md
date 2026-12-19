@@ -1,15 +1,20 @@
 ---
 FileType: 🚥 Dev Item
 Type: Enhancement
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: data-quality
 Cycle: "7"
 DependsOn: "[[Better financials coverage and processing]]"
 StartDate: 2026-12-19
-EndDate: 
+EndDate: 2026-12-19
 tags: 
 ---
+> [!info] 2026-12-19: **Done.** `price_retrival/edgar_filings.py`, on by default in `get_fundamentals`.
+> - When companyfacts' newest period is more than 20 days behind the newest 10-Q/10-K, it reads each newer filing's `*_htm.xml` instance. It parses undimensioned us-gaap/dei facts into companyfacts' shape and merges them before the normal pipeline.
+> - **Validation:** it matches companyfacts exactly on AAPL's 10-K (461/461 facts) and KO's 10-Q (632/632, after keeping the most precise duplicate).
+> - **Prod** (after a `pg_dump`): DUK, PLD and SO gained Q2 + Q3 2026, and CEG gained Q3. `check fundamentals --filings` now shows 0 `behind_filings`, and stale went from 5 to 1 (Agilent, whose 10-K isn't filed yet).
+> - 9 tests; suite 641.
 > [!todo] 2026-12-19: **lag check done: it has not cleared, so the parser is needed.** Read-only probes:
 >
 > | Stock | Newest 10-Q (submissions) | companyfacts newest period | Newest fact filed |
@@ -33,11 +38,11 @@ All four had filed their 10-Qs with XBRL. A fresh fetch can't catch up, so their
 
 # Development Plan
 - [x] First re-run `rosmerta check fundamentals --filings`. If the lag has cleared on its own (a temporary SEC backlog), close this as Won't Do. *(2026-12-19: not cleared; see the note at the top.)*
-- [ ] For a stock flagged `behind_filings`, list the newer 10-Q/10-K filings from the submissions API and fetch each one's XBRL instance (`*_htm.xml`) from the filing archive.
-- [ ] Parse the facts the fetcher maps, using contexts (period start/end), units and decimals. Skip dimensioned contexts (segments, classes), which companyfacts leaves out too.
-- [ ] Feed them through the existing classify → de-cumulate → derive pipeline (`_classify_facts`, `derive_fields`), so the labels, Q4 derivation and derived columns behave the same.
-- [ ] Only fill periods newer than the companyfacts data, and record the source (e.g. `source = 'edgar_filing'`, or a note in `fetch_log`).
-- [ ] Tests on a small saved instance document (no network); then run it on prod for the flagged stocks.
+- [x] For a stock flagged `behind_filings`, list the newer 10-Q/10-K filings from the submissions API and fetch each one's XBRL instance (`*_htm.xml`) from the filing archive.
+- [x] Parse the facts the fetcher maps, using contexts (period start/end), units and decimals. Skip dimensioned contexts (segments, classes), which companyfacts leaves out too.
+- [x] Feed them through the existing classify → de-cumulate → derive pipeline (`_classify_facts`, `derive_fields`), so the labels, Q4 derivation and derived columns behave the same.
+- [x] Only fill periods newer than the companyfacts data, and record the source (e.g. `source = 'edgar_filing'`, or a note in `fetch_log`). *Decided: rows stay `source = 'edgar'`. They're the same XBRL facts companyfacts will publish once it catches up, and the fetch logs which filings it used.*
+- [x] Tests on a small saved instance document (no network); then run it on prod for the flagged stocks.
 
 # Dependencies
 ##### Depends on
