@@ -23,6 +23,11 @@ after the label fix.
 - ``stale``: the latest stored period ends more than ``STALE_DAYS`` before
   ``as_of`` (one quarter plus the 45-day filing lag).
 - ``no_data``: a watchlist member with no EDGAR rows at all (foreign filers).
+- ``behind_filings`` (only with ``filings``, i.e. ``check fundamentals
+  --filings``): the company has filed a 10-Q/10-K for a period more than
+  ``BEHIND_DAYS`` after the newest stored one. EDGAR's companyfacts summary
+  lags some combined filers (DUK, PLD, SO in 2026), so a fresh fetch can't
+  catch up (financials-coverage D6 a).
 
 ``since`` limits the period-based findings to period ends on or after that
 date; expected quarters are still worked out over the whole history.
@@ -43,7 +48,10 @@ STALE_DAYS = 135
 
 MISSING_QUARTER, MISSING_FIELDS = 'missing_quarter', 'missing_fields'
 LABEL_CLASH, STALE, NO_DATA = 'label_clash', 'stale', 'no_data'
-KINDS = [MISSING_QUARTER, MISSING_FIELDS, LABEL_CLASH, STALE, NO_DATA]
+BEHIND_FILINGS = 'behind_filings'
+KINDS = [MISSING_QUARTER, MISSING_FIELDS, LABEL_CLASH, STALE, NO_DATA, BEHIND_FILINGS]
+#: A filed report period this many days past the newest stored period is "behind".
+BEHIND_DAYS = 20
 
 #: Field groups checked in each stored quarter. A group is empty when every
 #: column in it is NULL.
@@ -130,9 +138,13 @@ def expected_gaps(ends: list[pd.Timestamp]) -> list[pd.Timestamp]:
 
 def find_issues(rows: pd.DataFrame, members: Iterable[str],
                 as_of: Optional[pd.Timestamp] = None,
-                since: Optional[pd.Timestamp] = None) -> pd.DataFrame:
+                since: Optional[pd.Timestamp] = None,
+                filings: Optional[dict] = None) -> pd.DataFrame:
     """Every finding for ``members`` (``FINDING_COLUMNS``), ordered by symbol,
-    kind (``KINDS`` order) and period end. ``as_of`` defaults to today."""
+    kind (``KINDS`` order) and period end. ``as_of`` defaults to today.
+    ``filings`` maps symbol → ``(report_date, form, filing_date)`` of its newest
+    10-Q/10-K (``EdgarFundamentalsFetcher.latest_periodic_filing``); without it
+    there are no ``behind_filings`` findings."""
     as_of = pd.Timestamp(as_of if as_of is not None else pd.Timestamp.today()).normalize()
     since = pd.Timestamp(since) if since is not None else None
     out = []
@@ -179,6 +191,14 @@ def find_issues(rows: pd.DataFrame, members: Iterable[str],
             age = (as_of - latest).days
             if age > STALE_DAYS:
                 out.append((sym, STALE, latest, f"latest period {age} days old"))
+            filed = (filings or {}).get(sym)
+            if filed:
+                report, form, filing_date = filed
+                report = pd.Timestamp(report)
+                if (report - latest).days > BEHIND_DAYS:
+                    out.append((sym, BEHIND_FILINGS, latest,
+                                f"{form} for {report:%Y-%m-%d} filed {filing_date}; "
+                                f"stored to {latest:%Y-%m-%d}"))
 
     df = pd.DataFrame(out, columns=FINDING_COLUMNS)
     if df.empty:

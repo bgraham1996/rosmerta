@@ -650,6 +650,85 @@ def _parse_weights(spec):
     return out
 
 
+@cli.command('metrics')
+@click.option('--lists', 'lists', default='core,holdings', show_default=True,
+              help='Comma-separated watchlists')
+@click.option('--symbol', 'symbols', multiple=True,
+              help='Only these symbols (repeatable, case-insensitive)')
+@click.option('--sort', 'sort_by', default='operating_margin', show_default=True,
+              type=click.Choice(['symbol', 'gross_margin', 'operating_margin', 'net_margin',
+                                 'fcf_margin', 'roe', 'roa', 'net_debt_to_op_income',
+                                 'ocf_to_net_income', 'revenue_growth', 'op_income_growth']),
+              help='Column to sort by (best first)')
+@click.option('--as-of', default=None, help='As of YYYY-MM-DD (default: latest close)')
+def metrics(lists, symbols, sort_by, as_of):
+    """Derived fundamental metrics per stock, point in time (read-only).
+
+    TTM margins (gross / operating / net / FCF), ROE and ROA on average
+    balances, net debt and net debt / operating income (operating income stands
+    in for EBITDA), OCF / net income, and YoY revenue and operating-income
+    growth. Computed at read time from stored EDGAR rows; nothing is written.
+    Design: project/design/financials-coverage.md (D8).
+
+    \b
+    Example: rosmerta metrics --sort roe
+    Example: rosmerta metrics --symbol KO --symbol PEP
+    """
+    import math
+    import psycopg2
+    from price_models import fundamental_metrics as fm
+    from price_models import valuation_score as vs
+
+    names = [s.strip() for s in lists.split(',') if s.strip()]
+    conn = psycopg2.connect(**get_db_config())
+    try:
+        conn.set_session(readonly=True)
+        with console.status(f"Loading {', '.join(names)}…"):
+            data = vs.load_universe(conn, names)
+    finally:
+        conn.close()
+    if data.prices.empty:
+        console.print(f"[yellow]No prices for {', '.join(names)}.[/yellow]")
+        return
+    snap = fm.metrics_snapshot(data, as_of=as_of)
+    if symbols:
+        wanted = {s.upper() for s in symbols}
+        snap = snap[snap['symbol'].str.upper().isin(wanted)]
+    if sort_by == 'symbol':
+        snap = snap.sort_values('symbol')
+    else:
+        snap = snap.sort_values(sort_by, ascending=sort_by in fm.LOWER_IS_BETTER,
+                                na_position='last')
+
+    def pct(v):
+        return "—" if v is None or (isinstance(v, float) and math.isnan(v)) else f"{v:.1%}"
+
+    def num(v, fmt):
+        return "—" if v is None or (isinstance(v, float) and math.isnan(v)) else format(v, fmt)
+
+    t = Table(title=f"Fundamental metrics — {', '.join(names)} — as of "
+                    f"{snap['as_of'].iat[0]:%Y-%m-%d}" if not snap.empty else "Fundamental metrics")
+    for col, j in (("Symbol", "left"), ("Period", "left"), ("Gross", "right"), ("Op", "right"),
+                   ("Net", "right"), ("FCF", "right"), ("ROE", "right"), ("ROA", "right"),
+                   ("Net debt", "right"), ("ND/OpInc", "right"), ("OCF/NI", "right"),
+                   ("Rev g", "right"), ("OpInc g", "right")):
+        t.add_column(col, justify=j, style="cyan bold" if col == "Symbol" else None)
+    for _, r in snap.iterrows():
+        period = "—" if r['period_end'] is None or (isinstance(r['period_end'], float)) \
+            or str(r['period_end']) == 'NaT' else f"{r['period_end']:%Y-%m-%d}"
+        nd = r['net_debt']
+        t.add_row(r['symbol'], period, pct(r['gross_margin']), pct(r['operating_margin']),
+                  pct(r['net_margin']), pct(r['fcf_margin']), pct(r['roe']), pct(r['roa']),
+                  num(nd / 1e9 if nd == nd else nd, ',.1f') + ("bn" if nd == nd else ""),
+                  num(r['net_debt_to_op_income'], '.1f'), num(r['ocf_to_net_income'], '.2f'),
+                  pct(r['revenue_growth']), pct(r['op_income_growth']))
+    console.print(t)
+    console.print("[dim]TTM figures from stored EDGAR rows, counted from their filing lag. "
+                  "ND/OpInc uses operating income (no D&A stored), so it reads higher than "
+                  "net debt / EBITDA. Banks and brokers have no gross or operating line, and "
+                  "their OCF moves with client funds, so OCF/NI means little for them.[/dim]")
+
+
 @cli.command('score')
 @click.option('--lists', 'lists', default='core,holdings', show_default=True,
               help='Comma-separated watchlists ranked together')
@@ -909,19 +988,23 @@ def check_gaps(lists, bar_size, detail, no_stale, repair, apply_, max_windows):
               help='List every finding, or one line per stock with counts per kind')
 @click.option('--kind', 'kinds', multiple=True,
               type=click.Choice(['missing_quarter', 'missing_fields', 'label_clash', 'stale',
-                                 'no_data']),
+                                 'no_data', 'behind_filings']),
               help='With --detail: only these kinds (repeatable)')
 @click.option('--symbol', 'symbols', multiple=True,
               help='Only these symbols (repeatable, case-insensitive)')
 @click.option('--as-of', default=None, help='Date the stale check counts from (default today)')
-def check_fundamentals(lists, since, detail, kinds, symbols, as_of):
+@click.option('--filings', is_flag=True,
+              help='Also compare with the newest 10-Q/10-K in SEC submissions (one request '
+                   'per stock; needs the network and the `email` User-Agent)')
+def check_fundamentals(lists, since, detail, kinds, symbols, as_of, filings):
     """Find holes in stored EDGAR fundamentals (read-only).
 
     Expected quarters come from each stock's own quarter ends, not from the
     Q1-Q4 labels (which are wrong for 52/53-week fiscal years). Kinds:
     missing_quarter, missing_fields (revenue / net_income / cash_flow / shares /
     eps empty in a quarter), label_clash (two period ends under one fiscal-year
-    label), stale (latest period > 135 days old) and no_data (no EDGAR rows).
+    label), stale (latest period > 135 days old), no_data (no EDGAR rows) and,
+    with --filings, behind_filings (a newer 10-Q/10-K is filed than stored).
 
     \b
     Example: rosmerta check fundamentals
@@ -953,11 +1036,19 @@ def check_fundamentals(lists, since, detail, kinds, symbols, as_of):
         console.print(f"[yellow]No stocks in {', '.join(names)}.[/yellow]")
         return
 
-    issues = fc.find_issues(rows, members, as_of=as_of, since=since_ts)
+    filed = None
+    if filings:
+        from price_retrival.edgar_api import EdgarFundamentalsFetcher
+        fetcher = EdgarFundamentalsFetcher(db_config=None, user_agent=email)
+        with_rows = sorted(set(rows['symbol'])) if not rows.empty else []
+        with console.status(f"Checking SEC submissions for {len(with_rows)} stocks…"):
+            filed = {s: fetcher.latest_periodic_filing(s) for s in with_rows}
+    issues = fc.find_issues(rows, members, as_of=as_of, since=since_ts, filings=filed)
     scope = f"since {since}" if since else "all history"
     title = f"Fundamentals — {', '.join(names)} — {scope}"
     kind_style = {fc.MISSING_QUARTER: 'red', fc.MISSING_FIELDS: 'yellow',
-                  fc.LABEL_CLASH: 'magenta', fc.STALE: 'blue', fc.NO_DATA: 'red'}
+                  fc.LABEL_CLASH: 'magenta', fc.STALE: 'blue', fc.NO_DATA: 'red',
+                  fc.BEHIND_FILINGS: 'blue'}
 
     def d(ts):
         return '' if pd.isna(ts) else f"{ts:%Y-%m-%d}"
@@ -1003,6 +1094,51 @@ def check_fundamentals(lists, since, detail, kinds, symbols, as_of):
         console.print(f"[dim]{issues['symbol'].nunique()} of {len(members)} stocks have findings: "
                       f"{', '.join(parts)}. --detail lists them; see "
                       f"project/design/fundamentals-quality.md.[/dim]")
+
+
+@check.command('edgar-tags')
+@click.argument('symbol')
+@click.option('--column', default=None,
+              help='Only this column (e.g. revenue, total_debt, interest_expense)')
+@click.option('--all', 'show_all', is_flag=True,
+              help='Also list mapped tags the company never used (0 facts)')
+def check_edgar_tags(symbol, column, show_all):
+    """Which XBRL concepts a company tags for each column (one EDGAR request).
+
+    mapped = in XBRL_TAG_MAP (first match per period wins, in list order);
+    component = an input to a derived column (total_liabilities, total_debt,
+    gross_profit); candidate = present but not used, often why a column is
+    empty. Design: project/design/financials-coverage.md (D7).
+
+    \b
+    Example: rosmerta check edgar-tags MS --column revenue
+    """
+    from price_retrival.edgar_api import EdgarFundamentalsFetcher, tag_coverage
+    fetcher = EdgarFundamentalsFetcher(db_config=None, user_agent=email)
+    info = fetcher.resolve_ticker(symbol)
+    if not info:
+        console.print(f"[red]{symbol.upper()} isn't in the SEC ticker list.[/red]")
+        raise SystemExit(1)
+    with console.status(f"Fetching companyfacts for {symbol.upper()}…"):
+        facts = fetcher._fetch_company_facts(info['cik_padded'])
+    if not facts:
+        console.print(f"[red]No XBRL companyfacts for {symbol.upper()} (foreign filer?).[/red]")
+        raise SystemExit(1)
+    rows = [r for r in tag_coverage(facts, column) if show_all or r[3]]
+    t = Table(title=f"{symbol.upper()} — {info['name']} — XBRL concepts (10-K/10-Q facts)")
+    t.add_column("Column")
+    t.add_column("Tag", overflow="fold")
+    t.add_column("Role")
+    t.add_column("Facts", justify="right")
+    t.add_column("Range", no_wrap=True)
+    role_style = {'mapped': 'green', 'component': 'cyan', 'candidate': 'yellow'}
+    last_col = None
+    for col, tag, role, n, first, last in rows:
+        st = role_style[role] if n else 'dim'
+        t.add_row(col if col != last_col else '', tag, f"[{st}]{role}[/{st}]", str(n),
+                  f"{first[:7]}→{last[:7]}" if n else '—')
+        last_col = col
+    console.print(t)
 
 
 # ─── Gateway command group ──────────────────────────────────

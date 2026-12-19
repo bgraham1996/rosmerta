@@ -145,11 +145,20 @@ Conventions). Command groups:
   Expected quarters come from each stock's own quarter ends (steps rounded to whole quarters),
   **never the Q1–Q4 labels**, which are wrong for 52/53-week filers until the phase-2 fetcher
   fix. Kinds: `missing_quarter`, `missing_fields` (revenue / net_income / cash_flow / shares /
-  eps all-NULL in a quarter), `label_clash`, `stale` (> 135 days), `no_data`. Summary is the
-  default; it also prints field-group fill rates. Tested in `tests/test_fundamentals_check.py`.
+  eps all-NULL in a quarter), `label_clash`, `stale` (> 135 days), `no_data`, and with
+  `--filings` (network, one SEC request per stock) `behind_filings`: a newer 10-Q/10-K is filed
+  than stored, because companyfacts lags some combined filers (DUK, PLD, SO, CEG in Dec 2026;
+  fix planned in Cycle 7). Summary is the default; it also prints field-group fill rates.
+  Tested in `tests/test_fundamentals_check.py` and `tests/test_financials_visibility.py`.
+- `check edgar-tags SYMBOL [--column C] [--all]` — which XBRL concepts a company tags per column
+  (one EDGAR request): `mapped` (in `XBRL_TAG_MAP`), `component` (inputs to derived columns),
+  `candidate` (`CANDIDATE_TAGS`, present but unused). The first stop when a column is empty.
 - `score [--lists core,holdings] [--top 25] [--weights value=1,momentum=1,growth=1] [--as-of]
   [--backtest]` — the composite valuation score (`price_models/valuation_score.py`): rank, points
   per pillar, entry context; `--backtest` adds the month-end rank backtest per pillar. Read-only.
+- `metrics [--lists core,holdings] [--symbol S] [--sort operating_margin] [--as-of]` — derived
+  fundamental metrics per stock, point in time (`price_models/fundamental_metrics.py`).
+  Read-only.
 - `dashboard` — launch Dash.
 
 `main.py` imports fetcher modules lazily *inside* each command so the CLI starts fast and a
@@ -195,6 +204,20 @@ commands consistent with this lazy-import + Rich-output style.
     125 days (17-week quarters). Tested in `tests/test_edgar_quarters.py`.
   - V's EPS and share counts are per share class (dimensioned) and absent from companyfacts, so
     V stays without them.
+  Since 2026-12-18 (design `financials-coverage.md`; prod reloaded the same day after a
+  `pg_dump`):
+  - **Derived columns** come from `COMPONENT_TAGS` (fetched, never stored) through
+    `derive_fields`:
+    - `total_liabilities` = `Liabilities`, else liabilities-and-equity − equity incl. NCI. The
+      old fallback stored total assets for 31 stocks.
+    - `total_debt` = total borrowings (`total_debt_from`): LTD incl. current maturities (or
+      noncurrent + current) + short-term borrowings (else commercial paper). `DebtCurrent` or
+      the combined amount win when tagged. Leases are excluded.
+    - `gross_profit` = revenue − a cost line that includes D&A, when GrossProfit isn't tagged.
+  - **Revenue:** `RevenuesNetOfInterestExpense` is first for revenue, so brokers and banks get
+    net revenues. IBKR stored commissions only before; MS had none.
+  - **Coverage tools:** `CANDIDATE_TAGS` + `tag_coverage` back `check edgar-tags`, and
+    `latest_periodic_filing` (submissions API) backs `check fundamentals --filings`.
 - `dividends_api.py` — `get_dividends(...)` fetches from `IBDividendsFetcher`, which pulls daily
   `TRADES` and `ADJUSTED_LAST` bars and derives ex-dates + cash amounts with the pure
   `derive_dividends_from_bars` (`source='ib_adjusted'`; no pay/declaration dates). IB's
@@ -395,6 +418,21 @@ first; no tag → `untagged`). Periods `1d / 1w / 1m / 3m / ytd / 1y` use `windo
   (`etfs=True`, labelled by sector, plus SPY as `market`).
 
 Tested in `tests/test_sector_moves.py`.
+
+#### `price_models/fundamental_metrics.py` — derived fundamental metrics (read-only)
+
+Design: `project/design/financials-coverage.md` D8. Read time, never stored.
+- `metrics_table(fundamentals)` works over `ttm_table(…, FLOW_FIELDS, STOCK_FIELDS)` (the extra
+  fields include gross profit, operating income, OCF and total assets). It gives:
+  - TTM gross / operating / net / FCF margin (NaN unless revenue > 0);
+  - ROE and ROA on the average of the period-end and year-earlier balance;
+  - `net_debt` (total borrowings − cash) and `net_debt_to_op_income` (operating income stands
+    in for EBITDA);
+  - `ocf_to_net_income`;
+  - YoY `revenue_growth` and `op_income_growth` (change ÷ |prior|).
+- `metrics_snapshot(data, as_of)` is point in time with `<metric>_rank` percentiles. The
+  `rosmerta metrics` CLI shows it.
+- Not part of the valuation score. Tested in `tests/test_fundamental_metrics.py`.
 
 ### `data_models/portfolio.py` — portfolio analytics (read-only)
 

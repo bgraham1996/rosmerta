@@ -115,6 +115,8 @@ FUNDAMENTAL_COLUMNS = [
     'revenue', 'net_income', 'eps_diluted', 'operating_cash_flow', 'capex',
     'free_cash_flow', 'total_equity', 'total_debt', 'cash_and_equivalents',
     'shares_outstanding',
+    # read by price_models/fundamental_metrics.py (financials-coverage D8)
+    'gross_profit', 'operating_income', 'total_assets',
 ]
 
 _FUNDAMENTALS_SQL = f"""
@@ -1011,8 +1013,19 @@ TTM_COLUMNS = (['symbol', 'period_end', 'known_from']
                + list(STOCK_FIELDS))
 
 
-def ttm_table(fundamentals: pd.DataFrame) -> pd.DataFrame:
+def ttm_columns(flow_fields=FLOW_FIELDS, stock_fields=STOCK_FIELDS) -> list:
+    """``ttm_table``'s columns for the given field sets."""
+    return (['symbol', 'period_end', 'known_from'] + list(flow_fields)
+            + [f'{f}_basis' for f in flow_fields] + list(stock_fields))
+
+
+def ttm_table(fundamentals: pd.DataFrame, flow_fields=FLOW_FIELDS,
+              stock_fields=STOCK_FIELDS) -> pd.DataFrame:
     """Trailing-twelve-month flows and period-end balances, per stock and period.
+
+    ``flow_fields`` / ``stock_fields`` default to what the multiples need;
+    ``fundamental_metrics`` asks for more (gross profit, operating income, OCF,
+    total assets).
 
     One row per distinct ``period_end`` (quarter or fiscal year), with
     ``known_from`` per design decision D7 and a ``<field>_basis`` saying how
@@ -1020,14 +1033,16 @@ def ttm_table(fundamentals: pd.DataFrame) -> pd.DataFrame:
     to operating cash flow − capex where only those are stored. Share counts
     go through ``clean_shares`` (today's split basis, bad counts dropped).
     """
+    flow_fields, stock_fields = tuple(flow_fields), tuple(stock_fields)
+    columns = ttm_columns(flow_fields, stock_fields)
     if fundamentals.empty:
-        return pd.DataFrame(columns=TTM_COLUMNS)
+        return pd.DataFrame(columns=columns)
     f = clean_shares(fundamentals)
     if {'operating_cash_flow', 'capex'} <= set(f.columns):
         f['free_cash_flow'] = f['free_cash_flow'].fillna(
             f['operating_cash_flow'] - f['capex'])
     f['known_from'] = known_from(f)
-    for c in FLOW_FIELDS + STOCK_FIELDS:
+    for c in flow_fields + stock_fields:
         if c not in f.columns:
             f[c] = np.nan
     rows = []
@@ -1040,15 +1055,15 @@ def ttm_table(fundamentals: pd.DataFrame) -> pd.DataFrame:
         kf = g.groupby('period_end')['known_from'].max()
         table = pd.DataFrame({'symbol': sym, 'period_end': ends,
                               'known_from': kf.reindex(ends).values})
-        for field_ in FLOW_FIELDS:
+        for field_ in flow_fields:
             res = _ttm_flow(q[field_] if field_ in q else pd.Series(dtype=float),
                             a[field_] if field_ in a else pd.Series(dtype=float), ends)
             table[field_] = [v for v, _ in res]
             table[f'{field_}_basis'] = [b for _, b in res]
-        for field_ in STOCK_FIELDS:
+        for field_ in stock_fields:
             table[field_] = allp[field_].reindex(ends).values
         rows.append(table)
-    return pd.concat(rows, ignore_index=True)[TTM_COLUMNS]
+    return pd.concat(rows, ignore_index=True)[columns]
 
 
 def multiples_panels(data: ComparisonData) -> dict:

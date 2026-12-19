@@ -38,6 +38,10 @@ email = os.getenv('email')
 XBRL_TAG_MAP = {
     # --- Income Statement ---
     'revenue': [
+        # Brokers and banks report "net revenues" here; for them the
+        # contract-revenue tag below is only fees/commissions (IBKR: 2.44 bn of
+        # 6.21 bn in FY2025) and MS tags nothing else (financials-coverage D3).
+        'RevenuesNetOfInterestExpense',
         'RevenueFromContractWithCustomerExcludingAssessedTax',
         'RevenueFromContractWithCustomerIncludingAssessedTax',
         'Revenues',
@@ -87,7 +91,8 @@ XBRL_TAG_MAP = {
     ],
     'total_liabilities': [
         'Liabilities',
-        'LiabilitiesAndStockholdersEquity',  # fallback: subtract equity
+        # Filers without `Liabilities` (KO, AMZN, …) are derived from
+        # COMPONENT_TAGS in derive_fields (financials-coverage D2).
     ],
     'total_equity': [
         'StockholdersEquity',
@@ -168,6 +173,166 @@ XBRL_TAG_MAP = {
         'GainLossOnInvestments',                  # BRK: 201 facts
     ],
 }
+
+# Concepts fetched only as inputs to derived columns (``derive_fields``);
+# they aren't stored. Design: project/design/financials-coverage.md.
+COMPONENT_TAGS = {
+    # D2: liabilities = (liabilities + equity) - total equity incl. NCI
+    'liabilities_and_equity': ['LiabilitiesAndStockholdersEquity'],
+    'equity_incl_nci': ['StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest'],
+    # D4 (b): total borrowings, leases excluded
+    'debt_combined': ['DebtLongtermAndShorttermCombinedAmount'],
+    'ltd_incl_current': ['LongTermDebt',
+                         'LongTermDebtAndCapitalLeaseObligationsIncludingCurrentMaturities'],
+    'ltd_noncurrent': ['LongTermDebtNoncurrent', 'LongTermDebtAndCapitalLeaseObligations'],
+    'ltd_current': ['LongTermDebtCurrent', 'LongTermDebtAndCapitalLeaseObligationsCurrent'],
+    'debt_current': ['DebtCurrent'],  # current LTD + short-term borrowings
+    'short_term_borrowings': ['ShortTermBorrowings'],
+    'commercial_paper': ['CommercialPaper'],
+    # D5: gross profit only from a cost line that includes D&A
+    'cost_of_revenue_incl_da': ['CostOfGoodsAndServicesSold', 'CostOfGoodsSold',
+                                'CostOfRevenue'],
+}
+COMPONENT_INSTANT = {
+    'liabilities_and_equity', 'equity_incl_nci', 'debt_combined', 'ltd_incl_current',
+    'ltd_noncurrent', 'ltd_current', 'debt_current', 'short_term_borrowings',
+    'commercial_paper',
+}
+
+
+def total_debt_from(c):
+    """Total borrowings for one period from component values (D4 b).
+
+    ``DebtLongtermAndShorttermCombinedAmount`` when tagged. Otherwise long-term
+    debt including current maturities (``LongTermDebt``, or noncurrent +
+    current portion), plus short-term borrowings, or commercial paper when
+    no short-term borrowings are tagged (they often include it). A
+    ``DebtCurrent`` total replaces the current portion and short-term lines.
+    Leases are excluded. None when nothing is tagged.
+    """
+    def g(k):
+        return c.get(k)
+
+    if g('debt_combined') is not None:
+        return g('debt_combined')
+    noncurrent = g('ltd_noncurrent')
+    if g('debt_current') is not None and (noncurrent is not None
+                                          or g('ltd_incl_current') is None):
+        return (noncurrent or 0) + g('debt_current')
+    long_total = g('ltd_incl_current')
+    if long_total is None and (noncurrent is not None or g('ltd_current') is not None):
+        long_total = (noncurrent or 0) + (g('ltd_current') or 0)
+    short = g('short_term_borrowings')
+    if short is None:
+        short = g('commercial_paper')
+    if long_total is None and short is None:
+        return None
+    return (long_total or 0) + (short or 0)
+
+
+def derive_fields(record, components):
+    """Fill derived columns in place for one period (financials-coverage D2, D4, D5).
+
+    - ``total_liabilities``: ``Liabilities`` when tagged, else liabilities and
+      equity minus total equity (incl. NCI when tagged).
+    - ``total_debt``: ``total_debt_from`` the components, when any is tagged
+      (it replaces the single-tag value).
+    - ``gross_profit``: revenue minus a cost line that includes D&A, when
+      ``GrossProfit`` isn't tagged.
+    """
+    if record.get('total_liabilities') is None:
+        le = components.get('liabilities_and_equity')
+        eq = components.get('equity_incl_nci')
+        if eq is None:
+            eq = record.get('total_equity')
+        if le is not None and eq is not None:
+            record['total_liabilities'] = le - eq
+    debt = total_debt_from(components)
+    if debt is not None:
+        record['total_debt'] = debt
+    if record.get('gross_profit') is None:
+        rev, cost = record.get('revenue'), components.get('cost_of_revenue_incl_da')
+        if rev is not None and cost is not None:
+            record['gross_profit'] = rev - cost
+    return record
+
+
+#: Concepts worth knowing about when a column comes back empty: not mapped, but
+#: often the reason ("this filer tags X instead"). Shown by
+#: ``rosmerta check edgar-tags`` (financials-coverage D7). Keys without a stored
+#: column (interest_expense, depreciation) are inputs for later metrics.
+CANDIDATE_TAGS = {
+    'revenue': ['InterestAndDividendIncomeOperating', 'NoninterestIncome',
+                'RegulatedAndUnregulatedOperatingRevenue', 'ElectricUtilityRevenue',
+                'RealEstateRevenueNet', 'OperatingLeasesIncomeStatementLeaseRevenue',
+                'RevenueFromContractWithCustomerProductAndServiceExcludingAssessedTax'],
+    'operating_income': [
+        'IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest',
+        'IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments'],
+    'total_debt': ['OperatingLeaseLiability', 'FinanceLeaseLiability', 'SecuredDebt',
+                   'UnsecuredDebt', 'OtherLongTermDebt', 'NotesPayable', 'LongTermDebtFairValue'],
+    'cash_and_equivalents': ['CashCashEquivalentsRestrictedCashAndRestrictedCashEquivalents',
+                             'ShortTermInvestments', 'MarketableSecuritiesCurrent'],
+    'capex': ['PaymentsToAcquireOtherPropertyPlantAndEquipment', 'PaymentsForCapitalImprovements',
+              'PaymentsToAcquireRealEstate'],
+    'shares_outstanding': ['WeightedAverageNumberOfSharesOutstandingBasic'],
+    'interest_expense': ['InterestExpense', 'InterestExpenseNonoperating', 'InterestExpenseDebt'],
+    'depreciation': ['DepreciationDepletionAndAmortization', 'DepreciationAndAmortization',
+                     'DepreciationAmortizationAndAccretionNet'],
+}
+
+TAG_COVERAGE_COLUMNS = ['column', 'tag', 'role', 'facts', 'first', 'last']
+
+
+def tag_coverage(company_facts, column=None):
+    """Which concepts a company tags for each column (``TAG_COVERAGE_COLUMNS``).
+
+    ``role`` is ``mapped`` (in ``XBRL_TAG_MAP``, first match per period wins,
+    in list order), ``component`` (an input to a derived column, see
+    ``COMPONENT_TAGS``) or ``candidate`` (``CANDIDATE_TAGS``: present but not
+    used). Only 10-K/10-Q facts count. Concepts the company doesn't tag are
+    left out, except mapped ones, which are listed with 0 facts so an empty
+    column shows what was tried. Pure; no network.
+    """
+    facts = company_facts.get('facts', {})
+    forms = {'10-K', '10-K/A', '10-Q', '10-Q/A'}
+
+    def stats(tag):
+        vals = []
+        for tax in ('us-gaap', 'dei'):
+            for unit in facts.get(tax, {}).get(tag, {}).get('units', {}).values():
+                vals.extend(v for v in unit if v.get('form') in forms and v.get('end'))
+        if not vals:
+            return 0, None, None
+        ends = sorted(v['end'] for v in vals)
+        return len(vals), ends[0], ends[-1]
+
+    derived_inputs = {
+        'total_liabilities': ['liabilities_and_equity', 'equity_incl_nci'],
+        'total_debt': ['debt_combined', 'ltd_incl_current', 'ltd_noncurrent', 'ltd_current',
+                       'debt_current', 'short_term_borrowings', 'commercial_paper'],
+        'gross_profit': ['cost_of_revenue_incl_da'],
+    }
+    rows = []
+    columns = list(dict.fromkeys(list(XBRL_TAG_MAP) + list(CANDIDATE_TAGS)))
+    for col in columns:
+        if column and col != column:
+            continue
+        for tag in XBRL_TAG_MAP.get(col, []):
+            rows.append((col, tag, 'mapped', *stats(tag)))
+        listed = set(XBRL_TAG_MAP.get(col, []))
+        for name in derived_inputs.get(col, []):
+            for tag in COMPONENT_TAGS[name]:
+                n, first, last = stats(tag)
+                if n and tag not in listed:
+                    rows.append((col, tag, 'component', n, first, last))
+                    listed.add(tag)
+        for tag in CANDIDATE_TAGS.get(col, []):
+            n, first, last = stats(tag)
+            if n:
+                rows.append((col, tag, 'candidate', n, first, last))
+    return rows
+
 
 # Tags that represent balance sheet (point-in-time / "instant") values
 # vs income statement / cash flow (duration) values.
@@ -470,10 +635,30 @@ class EdgarFundamentalsFetcher:
             self.logger.error(f"Error fetching company facts: {e}")
             return None
 
+    def latest_periodic_filing(self, ticker):
+        """``(report_date, form, filing_date)`` of the newest 10-Q/10-K in the
+        SEC submissions list, or None (financials-coverage D6 a). Network."""
+        info = self.resolve_ticker(ticker)
+        if not info:
+            return None
+        try:
+            sub = self._throttled_get(
+                f"https://data.sec.gov/submissions/CIK{info['cik_padded']}.json").json()
+        except Exception as e:  # noqa: BLE001 - reported as no filing
+            self.logger.warning(f"{ticker}: submissions lookup failed: {e}")
+            return None
+        recent = sub.get('filings', {}).get('recent', {})
+        for form, report, filed in zip(recent.get('form', []), recent.get('reportDate', []),
+                                       recent.get('filingDate', [])):
+            if form in ('10-Q', '10-K', '10-Q/A', '10-K/A') and report:
+                return report, form, filed
+        return None
+
     # ---------------------------------------------------------
     # Extract & Deduplicate Facts
     # ---------------------------------------------------------
-    def _extract_facts(self, company_facts, db_column, start_date, end_date):
+    def _extract_facts(self, company_facts, db_column, start_date, end_date,
+                       tags=None, instant=None):
         """
         For a given DB column, try each XBRL tag in priority order.
         Extract facts, deduplicate, and filter by date range.
@@ -482,11 +667,11 @@ class EdgarFundamentalsFetcher:
         where period_end is a date string and period_type is
         'Q1','Q2','Q3','Q4', or 'FY'.
         """
-        xbrl_tags = XBRL_TAG_MAP.get(db_column, [])
+        xbrl_tags = tags if tags is not None else XBRL_TAG_MAP.get(db_column, [])
         if not xbrl_tags:
             return {}
 
-        is_instant = db_column in INSTANT_TAGS
+        is_instant = instant if instant is not None else db_column in INSTANT_TAGS
         # Per-share figures don't subtract cleanly (share counts move between
         # periods), so EPS quarters are never derived from YTD differences.
         decumulate = not is_instant and db_column not in NO_DECUMULATE
@@ -1034,6 +1219,12 @@ class EdgarFundamentalsFetcher:
             extracted[db_column] = self._extract_facts(
                 facts_json, db_column, start_date, end_date
             )
+        # Inputs to derived columns (not stored themselves)
+        components = {
+            name: self._extract_facts(facts_json, name, start_date, end_date,
+                                      tags=tags, instant=name in COMPONENT_INSTANT)
+            for name, tags in COMPONENT_TAGS.items()
+        }
 
         # Collect all unique (period_end, period_type) keys across all fields
         all_periods = set()
@@ -1112,6 +1303,9 @@ class EdgarFundamentalsFetcher:
             # metadata that don't represent real financial periods.
             if not any(record.get(f) is not None for f in data_fields):
                 continue
+
+            derive_fields(record, {name: values.get(key)
+                                   for name, values in components.items()})
 
             # Compute free_cash_flow if not directly available
             if record.get('free_cash_flow') is None:
