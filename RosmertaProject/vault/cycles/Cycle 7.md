@@ -35,7 +35,7 @@ ReviewCount: "0"
 > [!info] Suggested order:
 > 1. ~~Check the EDGAR lag~~ (done 2026-12-19: **not cleared**; DUK/PLD/SO still end 2026-03-31 and CEG 2026-06-30 in companyfacts, though all four filed Q3 10-Qs with XBRL instances). ~~Build the fallback parser~~: done 2026-12-19 (`price_retrival/edgar_filings.py`; DUK/PLD/SO/CEG caught up in prod).
 > 2. ~~The cross-currency design doc~~: drafted 2026-12-19 (`project/design/cross-currency.md`), waiting on bg's D1/D3/D7.
-> 3. Indicator ergonomics and docs (small, independent; good for a short session).
+> 3. ~~Indicator ergonomics and docs~~: done 2026-12-19 (parameter checks, batch helpers, conn-first order, the three missing doc sections).
 > 4. ~~Cross currency~~: done 2026-12-19. That covers trading days, the GBP portfolio with its price/FX split, and the guard; `ES.c1` was rebuilt with the new roll rule; the default base currency is USD (bg).
 > 5. Futures follow-ups: session-aware daily bars (on the step-4 work), the persisted roll schedule, `.c2`.
 >
@@ -52,8 +52,8 @@ ReviewCount: "0"
 - [ ] [[Futures continuous series follow-ups]] 🟡: session-aware daily bars, persisted roll schedule, `.c2`. The OI roll and sub-hourly series are the first to cut.
 
 ## Indicators:
-- [ ] [[Market Indicator API Ergonomics]] 🟡: `add_indicator_family` / `add_indicator_range`, a natural `add_indicators` signature, parameter validation at construction, FakeDB tests.
-- [ ] [[Docs for using indicators]] 🟢: the detailed `ema_arb`, `rsi_ema_cross` and `trading_days_offset_gain` sections in `docs/indicators.md`.
+- [x] [[Market Indicator API Ergonomics]] 🟡: `add_indicator_family` / `add_indicator_range`, a natural `add_indicators` signature, parameter validation at construction, FakeDB tests.
+- [x] [[Docs for using indicators]] 🟢: the detailed `ema_arb`, `rsi_ema_cross` and `trading_days_offset_gain` sections in `docs/indicators.md`.
 
 ## Data quality:
 - [x] [[EDGAR filing fallback for lagging filers]] 🟡: check whether the lag cleared, then the filing-instance parser for DUK, PLD, SO and CEG if needed.

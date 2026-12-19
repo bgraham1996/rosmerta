@@ -32,7 +32,6 @@ def main(start_date, end_date, stock_list='core'):
         market = Market(connection, start_date, end_date, stock_list)
         market.seed_assets(connection)
         market.populate_assets(connection)
-        for window in EMA_WINDOWS:
-            market.add_indicators(connection, Indicator('ema', window=window))
+        market.add_indicator_family(connection, 'ema', 'window', EMA_WINDOWS)
 
     return market

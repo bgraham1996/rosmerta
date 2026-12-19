@@ -33,12 +33,12 @@ print("==================================")
 print("=========  sma50  ================")
 with connection as conn:
     sma50 = Indicator('sma', window=50)
-    pfe.add_indicator(sma50, conn)
+    pfe.add_indicator(conn, sma50)
     print(sma50._result.tail(5))
 
 
 with connection as conn:
-    pfe.add_indicator(Indicator('obv'), conn, source=['close', 'volume'])
+    pfe.add_indicator(conn, Indicator('obv'), source=['close', 'volume'])
     
 
 with connection as conn:

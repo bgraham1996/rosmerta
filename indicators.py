@@ -19,6 +19,8 @@ Full catalog, the ``Asset`` ``source=`` contract, and usage recipes live in
 ``docs/indicators.md``.
 """
 
+import inspect
+
 import pandas as pd
 import numpy as np
 from datetime import datetime as dt
@@ -32,6 +34,38 @@ def register(name):
         return fn
     return decorator
 
+def indicator_params(name):
+    """``{param: default}`` an indicator accepts after its input argument
+    (``inspect.Parameter.empty`` for a required one)."""
+    fn = _REGISTRY[name]
+    params = list(inspect.signature(fn).parameters.values())[1:]
+    return {p.name: p.default for p in params
+            if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)}
+
+
+def check_params(name, params):
+    """Raise ``TypeError`` now, not at ``compute`` time, when ``params`` names
+    an argument the indicator doesn't take or leaves out a required one.
+    Indicators that accept ``**kwargs`` skip the unknown-name check."""
+    fn = _REGISTRY[name]
+    sig = list(inspect.signature(fn).parameters.values())[1:]
+    if any(p.kind == p.VAR_KEYWORD for p in sig):
+        return
+    accepted = indicator_params(name)
+    unknown = sorted(set(params) - set(accepted))
+    missing = sorted(p for p, d in accepted.items()
+                     if d is inspect.Parameter.empty and p not in params)
+    if unknown or missing:
+        shown = ', '.join(p if d is inspect.Parameter.empty else f'{p}={d!r}'
+                          for p, d in accepted.items()) or 'no parameters'
+        parts = []
+        if unknown:
+            parts.append(f"unknown parameter(s) {', '.join(unknown)}")
+        if missing:
+            parts.append(f"missing required {', '.join(missing)}")
+        raise TypeError(f"Indicator {name!r}: {'; '.join(parts)}. It takes: {shown}")
+
+
 class Indicator:
     """A registered indicator function bound to a set of parameters.
 
@@ -42,6 +76,7 @@ class Indicator:
     def __init__(self, name, **params):
         if name not in _REGISTRY:
             raise ValueError(f"Unknown Indicator: {name}")
+        check_params(name, params)
         self.name = name
         self.params = params
         self._result = None

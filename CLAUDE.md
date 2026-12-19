@@ -294,8 +294,12 @@ empty stubs are intentional.
   `Asset`s drawn from a watchlist; builds cross-sectional panels (`get_panel(field)`) and market
   stats. Workflow: `seed_assets()` → `populate_assets()` → `get_panel()` / `get_market_stats()`.
   Indicators apply across the whole market via `add_indicators(conn, Indicator(...))` (each asset
-  gets its own copy) and their cross-sectional (timestamp × symbol) result is read back with
-  `get_indicator_panel(conn, name, **params)` — single-Series indicators only.
+  gets its own copy), or a whole family at once via `add_indicator_family(conn, name, param,
+  values, **fixed)` / `add_indicator_range(conn, name, param, start, stop, step)`. Their
+  cross-sectional (timestamp × symbol) result is read back with
+  `get_indicator_panel(conn, name, **params)` — single-Series indicators only. Argument order is
+  conn first everywhere: `Asset.add_indicator(conn, indicator, source=)`. The legacy
+  `(indicator, conn)` order is still accepted.
 
 `utils/bars.py` holds the OHLCV resampling used by `Asset` for `daily`/`weekly`/`monthly`
 timeframes (`RESAMPLE_RULES`, `resample_ohlcv`, `OHLCV_AGG`).
@@ -547,8 +551,12 @@ Tested in `tests/test_portfolio.py`, `tests/test_portfolio_phase3.py` and
 
 Indicators register via the `@register("name")` decorator into `_REGISTRY`; `Indicator(name,
 **params)` wraps a registered function with a cache and a `key` (name + sorted params). `Asset`
-consumes these through `add_indicator` / `get_indicator`. Built-ins: `sma, ema, rsi, bollinger,
-obv, vwap`. Add a new indicator by writing a `@register`-decorated function — no other wiring.
+consumes these through `add_indicator` / `get_indicator`. `Indicator(...)` checks its
+parameters against the function's signature when constructed (`check_params`): an unknown or
+missing parameter raises `TypeError` listing the valid ones. `indicator_params(name)` lists them.
+Built-ins: `sma, ema, ema_arb, rsi, rsi_ema_cross, macd, bollinger, atr, stochastic, adx, obv, vwap`
+plus the forward-looking family; `docs/indicators.md` is the catalog. Add a new indicator by
+writing a `@register`-decorated function — no other wiring.
 
 ### `dashboards/` — Dash app
 
