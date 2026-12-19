@@ -1,25 +1,62 @@
 ---
-StartDate:
-EndDate:
-Version:
-Priority:
-Status: ⚪ Planned
+StartDate: 2026-12-19
+EndDate: 2027-01-01
+Version: "[[V1006]]"
+Priority: 🔴
+Status: 🟡 In Progress
 Dev Status:
-DevStatus: Planned
+DevStatus: In Progress
 Cycle: "7"
 ReviewCount: "0"
 ---
 
 # Cycle Objectives
 
-**Stub, created 2026-12-18** so a follow-up has a home. bg asked for the EDGAR filing fallback to go into Cycle 7. Window, version and the rest of the scope are still to be planned.
+**Planned 2026-12-19** (bg picked the window, the main item and the extras; the order and cut line are suggestions). bg chose to start straight away: [[Cycle 6]] closed early with its whole scope done.
+
+1. **Currencies and time zones** (main): [[Cross currency and timezone support]]. It builds on the FX pairs that landed in Cycle 6 (`data_models/fx.py`).
+   - **Design doc first** (`project/design/cross-currency.md`): where conversion happens (analysis-side, raw data stays as stored), which base currency (likely GBP for the portfolio), and what `stocks.currency` / trade currencies mean.
+   - **Likely first cut:** the portfolio in a base currency (holdings, P&L and dividends at the rate in force), and per-exchange time zones for session-aware daily resampling. The daily-resampling part is shared with the futures follow-ups.
+2. **Futures:** [[Futures continuous series follow-ups]]. Session-aware daily bars for the ~23h futures day come first, since they share the time-zone work. Then persist the roll schedule, and the second-month series.
+3. **Indicators:** [[Market Indicator API Ergonomics]] (batch helpers, fail-fast parameter checks) and the last section of [[Docs for using indicators]].
+4. **Data quality:** [[EDGAR filing fallback for lagging filers]]. Re-run `check fundamentals --filings` first, because the companyfacts lag may have cleared on its own.
+5. **Carry-over:** [[Scheduled data refresh]] closes after a few clean 22:35 runs with the Gateway left up.
 
 # Cycle Metadata
 
-- **Window:** to be decided (after [[Cycle 6]], which ends 2027-01-05).
-- **Version:** to be decided.
+- **Version:** [[V1006]] (1.0.0.6)
+- **Window:** 2026-12-19 → 2027-01-01, two weeks over the holidays, so expect less time than usual.
+- **Predecessor:** [[Cycle 6]] (V1.0.0.5, closed 2026-12-19, all done early).
+- **Carry-over from Cycle 6:** [[Scheduled data refresh]] (evidence only, no code).
+- **Rule from the Cycle 3 retro:** anything added mid-cycle replaces a named item here, which moves back to the backlog. Don't stack.
 
 # Dev Items in Cycle
 
+> [!info] Suggested order:
+> 1. Check the EDGAR lag (`check fundamentals --filings`). If it has cleared, close the fallback item as Won't Do; if not, build it.
+> 2. The cross-currency design doc, for bg's review.
+> 3. Indicator ergonomics and docs (small, independent; good for a short session).
+> 4. Cross currency, first cut: base-currency portfolio, then per-exchange time zones and session-aware daily resampling.
+> 5. Futures follow-ups: session-aware daily bars (on the step-4 work), the persisted roll schedule, `.c2`.
+>
+> **Cut order if time runs short:** the open-interest roll and sub-hourly continuous series (futures), then `.c2`, then the indicator docs section, then the EDGAR fallback parser (keep the check).
+
+> [!warning] Needs bg
+> - **Cross currency:** review the design doc (base currency, where conversion happens) before building.
+> - **Scheduled data refresh:** leave the Gateway up overnight a few times; `rosmerta health -q` in the morning shows whether the run came back clean.
+
+## Currencies and time zones (main):
+- [ ] [[Cross currency and timezone support]] 🟡: design doc first (`project/design/cross-currency.md`), then the base-currency portfolio and per-exchange session time zones.
+
+## Futures:
+- [ ] [[Futures continuous series follow-ups]] 🟡: session-aware daily bars, persisted roll schedule, `.c2`. The OI roll and sub-hourly series are the first to cut.
+
+## Indicators:
+- [ ] [[Market Indicator API Ergonomics]] 🟡: `add_indicator_family` / `add_indicator_range`, a natural `add_indicators` signature, parameter validation at construction, FakeDB tests.
+- [ ] [[Docs for using indicators]] 🟢: the detailed `ema_arb`, `rsi_ema_cross` and `trading_days_offset_gain` sections in `docs/indicators.md`.
+
 ## Data quality:
-- [ ] [[EDGAR filing fallback for lagging filers]] 🟡: read missing quarters from filing XBRL instances for stocks flagged `behind_filings` (DUK, PLD, SO, CEG on 2026-12-18). Check first whether the lag cleared on its own.
+- [ ] [[EDGAR filing fallback for lagging filers]] 🟡: check whether the lag cleared, then the filing-instance parser for DUK, PLD, SO and CEG if needed.
+
+## Carry-over:
+- [ ] [[Scheduled data refresh]] 🔴: no code left; it closes on clean nightly runs.

@@ -1,16 +1,23 @@
 ---
-StartDate: 2026-12-23
-EndDate: 2027-01-05
+StartDate: 2026-12-18
+EndDate: 2026-12-19
 Version: "[[V1005]]"
 Priority: 🔴
-Status: ⚪ Planned
+Status: ✅ Done
 Dev Status:
-DevStatus: Planned
+DevStatus: Released
 Cycle: "6"
 ReviewCount: "0"
 ---
 
 # Cycle Objectives
+
+> [!success] **Closed 2026-12-19, done early** (bg). Every planned and added item landed on 2026-12-18/19, before the planned window (2026-12-23 → 2027-01-05). The dates above are when the work actually happened. [[V1005]] is released. bg chose to start [[Cycle 7]] at once (2026-12-19 → 2027-01-01) rather than wait for the window.
+>
+> **Retro.**
+> - **Delivered:** all 9 items. That's the hygiene chores, logging, the sector ETFs and Sector Moves view, the financials fixes with a prod reload and read-time metrics, FX data, and `health` / `init`.
+> - **Carried to [[Cycle 7]]:** [[Scheduled data refresh]]. Its only open step is evidence (clean 22:35 runs with the Gateway left up), not code.
+> - **What to change:** the cut order never came into play, because the scope fit inside two days. When a cycle finishes this early, pull the next one forward (done here) rather than stacking additions.
 
 **Planned 2026-12-18** (bg picked the window, the main item and the extras; the order and cut line are suggestions). Cycle 6 takes over [[Cycle 5]]'s window because Cycle 5's whole scope was done before it started.
 
@@ -69,4 +76,4 @@ ReviewCount: "0"
 - [x] [[Install process]] 🟢: wire a `[project.scripts]` entry point or make the README honest about `uv run main.py`.
 
 ## Carry-over:
-- [ ] [[Scheduled data refresh]] 🔴: no code left; it closes on clean nightly runs.
+- [ ] [[Scheduled data refresh]] 🔴: no code left; it closes on clean nightly runs. **Carried to [[Cycle 7]]** (2026-12-19).

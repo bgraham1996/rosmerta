@@ -1,15 +1,16 @@
 ---
 FileType: 🚥 Dev Item
 Type: Chore
-Status: Backlog
+Status: Planned
 Priority: 🟢
 Bucket: docs
-Cycle:
+Cycle: "7"
 DependsOn: 
 StartDate: 
 EndDate: 
 tags: 
 ---
+> [!info] **2026-12-19: scheduled into [[Cycle 7]]** (bg). Only the detailed sections for `ema_arb`, `rsi_ema_cross` and `trading_days_offset_gain` are left.
 > [!info] 2026-12-15: back to **Backlog** (board tidy). Not in a cycle, and nothing has moved since PR #16. `docs/indicators.md` covers the original plan (sections 1–4: registry, `Indicator` wrapper, input contract, using indicators, adding one, the catalog). Only the detailed sections for three later indicators are left (new plan line below).
 
 > [!info] Largely delivered 2026-11-12 by PR #16 (`12d6f06`): `docs/indicators.md` covers the registry, the `Indicator` wrapper, the `source=` contract, recipes, how to add one, and the full catalog. **Remaining:** detailed sections for `ema_arb`, `rsi_ema_cross` and `trading_days_offset_gain` (catalog rows only so far).

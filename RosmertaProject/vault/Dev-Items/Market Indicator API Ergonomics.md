@@ -1,15 +1,16 @@
 ---
 FileType: 🚥 Dev Item
 Type: Enhancement
-Status: Backlog
+Status: Planned
 Priority: 🟡
 Bucket: analysis
-Cycle:
+Cycle: "7"
 DependsOn: 
 StartDate: 
 EndDate: 
 tags: 
 ---
+> [!info] **2026-12-19: scheduled into [[Cycle 7]]** (bg).
 > [!info] Checked 2026-11-11 — **not done.** The workflow call sites now use the correct `add_indicators(conn, indicator, source=...)` order (`stats.py`, `daily_ema_fan.py`, `vwap_fan.py`), and `Market.get_indicator_panel` exists (`64703ef`), but the batch helpers and construction-time param validation below have not been built.
 
 # Summary

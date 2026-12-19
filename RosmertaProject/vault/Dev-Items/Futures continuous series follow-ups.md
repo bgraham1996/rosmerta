@@ -1,15 +1,16 @@
 ---
 FileType: 🚥 Dev Item
 Type: Enhancement
-Status: Backlog
+Status: Planned
 Priority: 🟡
 Bucket: analysis
-Cycle:
+Cycle: "7"
 DependsOn: Futures contract aggregation and continuous series
 StartDate:
 EndDate:
 tags:
 ---
+> [!info] **2026-12-19: scheduled into [[Cycle 7]]** (bg). Session-aware daily bars and the persisted roll schedule first; the OI roll and sub-hourly series are first to cut.
 # Summary
 Follow-ups split out of [[Futures contract aggregation and continuous series]] (Done, [[Cycle 2]]). The `CONTFUT` series (`ES.c1`, volume roll + ratio back-adjustment) works and is live-verified; these extend it.
 
