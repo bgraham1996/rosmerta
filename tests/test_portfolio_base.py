@@ -189,3 +189,41 @@ def test_portfolio_without_base_refuses_base_views():
     p = pf.Portfolio(_Conn(_db()), as_of='2025-06-03')
     with pytest.raises(ValueError):
         p.base_summary()
+
+
+# ------------------------------------------------------------------ D6 guard
+def test_mixed_currency_guard(caplog):
+    from price_models import market_comparison as mc
+    same = pd.DataFrame({'symbol': ['A', 'B'], 'currency': ['USD', 'usd']})
+    assert mc.warn_mixed_currencies(same, 'core') is None
+    mixed = pd.DataFrame({'symbol': ['A', 'B', 'C', 'D'],
+                          'currency': ['USD', 'USD', 'GBP', None]})
+    with caplog.at_level('WARNING'):
+        msg = mc.warn_mixed_currencies(mixed, 'core')
+    assert 'most members are USD' in msg and 'GBP: C' in msg and '?: D' in msg
+    assert 'mixes currencies' in caplog.text
+    assert mc.member_currencies(pd.DataFrame()) == {}
+
+
+# ------------------------------------------------------------------ dashboard
+def test_dashboard_book_view_in_base():
+    import json
+    from dashboards.views import portfolio as pv
+    p = pf.Portfolio(_Conn(_db()), as_of='2025-06-03', base='GBP')
+    v = pv.book_view_data(p, in_base=True)
+    labels = [k for k, _ in v['headline']]
+    assert 'Unrealised (GBP)' in labels and '… price / FX' in labels
+    json.dumps(v['holdings_rows'])
+    json.dumps(v['closed_rows'])
+    assert {'cost_basis_base', 'price_effect', 'fx_effect', 'rate_now'} <= set(v['holdings_rows'][0])
+    assert {'realized_base', 'fx_effect'} <= set(v['closed_rows'][0])
+    native = pv.book_view_data(pf.Portfolio(_Conn(_db()), as_of='2025-06-03'))
+    assert 'Unrealised' in [k for k, _ in native['headline']]
+
+
+def test_dashboard_columns_and_toggle():
+    from dashboards.views import portfolio as pv
+    assert 'unrealized_base' in [c['field'] for c in pv.holdings_column_defs('GBP')]
+    assert 'unrealized' in [c['field'] for c in pv.holdings_column_defs()]
+    assert 'realized_base' in [c['field'] for c in pv.closed_column_defs('GBP')]
+    assert [o['value'] for o in pv.currency_options('GBP')] == [pv.NATIVE, 'GBP']
