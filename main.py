@@ -1864,7 +1864,10 @@ def futures_fetch(root, expiry, exchange, currency, start, end, bar_size,
               help='1 = front month (.c1); 2 = second month (.c2), rolling on .c1\'s dates')
 @click.option('--recompute-rolls', is_flag=True,
               help='Rebuild every roll from the bars instead of reusing the stored schedule')
-def futures_continuous(root, symbol, bar_size, depth, recompute_rolls):
+@click.option('--min-coverage', default=0.8, type=click.FloatRange(0.0, 1.0), show_default=True,
+              help='With --depth 2+: store only if the deeper contract has bars for at least '
+                   'this share of every window (thinly traded deferred months leave gaps)')
+def futures_continuous(root, symbol, bar_size, depth, recompute_rolls, min_coverage):
     """Build + store a root's continuous series from its registered contracts.
 
     Splices the root's contracts (already fetched into the DB) into one gap-free
@@ -1892,7 +1895,8 @@ def futures_continuous(root, symbol, bar_size, depth, recompute_rolls):
     conn = psycopg2.connect(**get_db_config())
     try:
         result = build_and_store_continuous(conn, root, series_symbol=symbol, bar_size=bar_size,
-                                            depth=depth, recompute_rolls=recompute_rolls)
+                                            depth=depth, recompute_rolls=recompute_rolls,
+                                            min_coverage=min_coverage)
     finally:
         conn.close()
 
