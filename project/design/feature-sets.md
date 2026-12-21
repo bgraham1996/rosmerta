@@ -1,6 +1,7 @@
 # Feature sets — design
 
-Status: **proposed 2026-12-21** (draft; needs bg's calls on D5, D7, D8 and D10). Board item:
+Status: **proposed 2026-12-21; D7, D8, D10 decided by bg the same day.** D5 grew into a targets
+registry (D11–D15, needs bg's calls on D12, D13 and D15). Board item:
 `RosmertaProject/vault/Dev-Items/Feature Generation Workflow.md` (Cycle 8 main item). First
 consumers: `Basic clustering analysis`, then `XGBoost Model`. Builds on `price-models.md` (the
 loaders and point-in-time rules) and the indicator registry (`indicators.py`).
@@ -16,7 +17,8 @@ point back to.
 
 It is **not** a model, a trainer or a model registry. Those are `XGBoost Model` and
 `ML model storage and registry`. This doc covers the inputs only, plus the one rule they rely on:
-labels are kept apart from features.
+targets (what a model predicts) are kept apart from features. How targets are defined is in
+D11–D15, because bg wants several of them, one model each, read side by side.
 
 ## Non-goals (first cut)
 
@@ -136,7 +138,7 @@ would have to rebuild the panel `Market.get_indicator_panel` already builds. The
   same history cut at *t*, and the value at *t* must match. Any feature that peeks fails it.
   This is cheap, catches a whole class of bugs, and runs on every new feature automatically.
 
-### D5: Labels are a separate registry → **`@label` with the same spec shape, horizon declared** (**needs your call** on the first label)
+### ~~D5: Labels are a separate registry → `@label` with the same spec shape, horizon declared~~ superseded 2026-12-21, see D11–D15
 
 - `@label("fwd_excess_ret")`, `Label("fwd_excess_ret", "daily", days=21)`. Labels may look forward,
   and that's the only place allowed to. The five forward-looking indicators bridge in here
@@ -176,7 +178,7 @@ V1_NO_VALUE = register_set("v1-no-value", V1 - VALUE)
   checking. YAML or TOML would mean a second parser and a second place to make typos. Revisit if
   sets ever need editing from the dashboard.
 
-### D7: Persistence → **compute on demand first; then a per-feature Parquet cache** (**needs your call**)
+### D7: Persistence → **compute on demand first; then a per-feature Parquet cache** (decided 2026-12-21, bg)
 
 - **Phase 1:** no storage. `build(set, as_of=…)` computes in memory. The v1 set should take seconds
   on the daily universe, so it may never need more.
@@ -190,7 +192,7 @@ V1_NO_VALUE = register_set("v1-no-value", V1 - VALUE)
 Your call: whether you'd rather have the features queryable in Postgres from the start, for
 example to look at them from `psql`. I'd hold off: the cost is a migration per feature change.
 
-### D8: The v1 feature list (**needs your call**, see the proposal)
+### D8: The v1 feature list → **as proposed** (decided 2026-12-21, bg)
 
 A starting set built from what already exists. Daily rows unless noted:
 
@@ -217,7 +219,7 @@ so it asks for `dropna` or an explicit imputer **in the consumer**, where the ch
 Warm-up rows (the first 252 days for a 1-year return) are NaN by nature, and `build(min_coverage=…)`
 can trim them.
 
-### D10: Where it lives and how it's run → **a top-level `features/` package plus `rosmerta features …`** (**needs your call** on the name)
+### D10: Where it lives and how it's run → **a top-level `features/` package plus `rosmerta features …`** (decided 2026-12-21, bg)
 
 ```
 features/
@@ -227,7 +229,7 @@ features/
   price.py      ret, vol, stretch, range features
   relative.py   excess_ret, beta, corr, ranks
   fundamental.py  multiples and metrics features
-  labels.py     fwd_excess_ret and the indicator bridge for labels
+  targets.py    @target, Target, the v1 targets and the bridge for forward indicators (D11)
   sets.py       named sets (v1, …)
 ```
 
@@ -241,6 +243,144 @@ features/
 
 Your call: `features/` at the top level (alongside `price_models/`, `indicators.py`), or under
 `data_models/features/`. I'd pick the top level: it has its own registry, as `indicators.py` does.
+
+## Answers from bg (2026-12-21)
+
+- **D7:** as recommended: on demand first, a Parquet cache only if builds are slow.
+- **D8:** the v1 list as proposed.
+- **D10:** a new top-level `features/` directory.
+- **D5:** rather than pick one label, build a **system for targets** like the one for features:
+  flexibly define the behaviours to model, and train **one model per target**. bg's example: one
+  model predicts the 21-day return and another the chance the price drops within 21 days. When both
+  predict strongly (a high return *and* a high chance of a drop), that conflict is itself the
+  signal to look closer at the stock and its technicals. Worked out in D11–D15 below.
+
+## Targets: what we model
+
+A **target** is a behaviour of the price after row *t* that a model learns to predict. It's the
+mirror image of a feature: features may only look backwards, targets only forwards.
+
+### Probe: are two targets worth it? (prod, checked 2026-12-21)
+
+`core` + `holdings`, 97 stocks with hourly bars, 1,751 New York days, daily close and low from
+hourly bars, entry at day *t*'s close, a 21-trading-day window:
+
+| | |
+|---|---|
+| Low touches ≥ 5% below entry within 21 days | 50.7% of rows |
+| ≥ 8% | 31.9% |
+| ≥ 10% | 23.3% |
+| 8% drop rate per stock | p10 17%, median 29%, p90 53% |
+| Spearman, 21-day excess return vs 21-day forward drawdown | 0.56 |
+| Top-quintile excess return **and** an 8% drop on the way | 2.3% of all rows; **11.1% of top-quintile rows** |
+
+What it says:
+- The two behaviours are related (0.56: winners tend to fall less) but far from the same thing.
+  About one winner in nine still went through an 8% drop first. A return model can't see that
+  path, and a long-only holder with a stop feels it. So a second model adds information.
+- The drop rate differs about threefold between stocks, so a fixed threshold partly measures how
+  volatile a stock is. D13 is about that.
+- A drop of 5% is a coin toss, too common to be useful. 8–10% is a real event.
+
+### D11: Targets are a registry like features → **`@target` + `Target(name, timeframe, **params)`** (recommended)
+
+```python
+@target("fwd_excess_ret", kind="regression", direction="up", inputs="close")
+def fwd_excess_ret(close, days):                 # panel in, panel out
+    fwd = close.shift(-days) / close - 1
+    return fwd.sub(fwd.mean(axis=1), axis=0)
+
+@target("drop_hit", kind="binary", direction="down", inputs="ohlcv")
+def drop_hit(ohlcv, days, threshold, scale="pct"):
+    ...                                           # 1 if the low touches entry × (1 − threshold) within `days`
+
+Target("fwd_excess_ret", "daily", days=21)        # key: fwd_excess_ret(days=21)@daily
+Target("drop_hit", "daily", days=21, threshold=0.08)
+```
+
+- It has the same machinery as features: parameter checks, stable keys, families
+  (`Target.family("drop_hit", "daily", threshold=[0.05, 0.08, 0.10], days=21)`), versions.
+- Every target declares:
+  - **`kind`**: `regression`, `binary`, or later `multiclass`. This picks the model objective
+    and the metrics (D14).
+  - **`direction`**: `up` (a high value is good for a long holder) or `down` (a high value is a
+    risk). This lets predictions from different targets go on one bullish-to-bearish scale
+    without anyone remembering which way each one points.
+  - **`horizon`**: bars looked ahead, read from its parameters (`days`). The builder drops the
+    last `horizon` rows per symbol, and the walk-forward split leaves a gap of `horizon` between
+    train and test (D14).
+- The five forward-looking indicators bridge in here, and only here
+  (`Target.indicator("max_forward_drawdown", "daily", window=21)`). That's the other half of D2.
+- **Entry convention:** a target at row *t* is measured from *t*'s close, using bars *t*+1 …
+  *t*+horizon only. That's the price you could actually trade at after seeing row *t*'s features.
+
+### D12: The v1 targets → **`fwd_excess_ret(days=21)` and `drop_hit(days=21, threshold=0.08)`** (**needs your call**)
+
+- **Return:** the 21-day return over the equal-weight universe (the original D5 pick). It strips the
+  market's drift, so a model can't look clever by being long in a bull market. It matches the
+  score's ~1-month backtest horizon.
+- **Drop risk:** whether the **low touches** 8% below entry at any point in the next 21 trading days
+  (path-based, from daily lows). Path-based is what a stop-loss would feel; a close-to-close
+  version would miss a drop that recovers by day 21. 8% gives a base rate of 32%, a real event
+  without being rare.
+- The probe suggests a third target is cheap to add later: `max_up(days=21)`, the best high
+  before day 21, to separate "it went up and gave it back" from "it never went up".
+
+Your call: the threshold (8%, or 10% at 23%), and whether the return target is excess or raw.
+
+### D13: Fixed or volatility-scaled thresholds → **both, as a parameter; v1 uses fixed** (**needs your call**)
+
+- `scale="pct"`: a fixed 8%. Easy to read, maps to a real stop, and the model can learn that
+  volatile stocks hit it more often, because `vol_63` and `atr_pct` are features.
+- `scale="vol"`: the threshold is *k* × the stock's 63-day daily σ × √21 at *t* (point-in-time).
+  It asks "an unusually big drop *for this stock*", and the base rate is roughly the same across
+  stocks (the probe found a 17–53% spread with a fixed threshold).
+- Both are the same target with a different parameter, so trying the other costs one line.
+  I'd start with the fixed threshold, because it's what you'd act on, and add the vol-scaled one if
+  the fixed one turns out to be just a volatility proxy (check: does it beat a model using `vol_63`
+  alone?).
+
+### D14: One model per target, with a spec that names everything → **`ModelSpec(feature_set, target, model, window)`** (recommended; the trainer itself belongs to `XGBoost Model`)
+
+- A model is defined by **one feature set fingerprint + one target key + a model type and its
+  parameters + a training scheme**. Its id is a hash of those. Two targets mean two models, never
+  one model with two heads: each can be retrained, swapped or dropped alone, and its metrics are
+  its own.
+- **Evaluation follows the target's `kind`:**
+  - regression: rank IC (Spearman per date, then averaged) and the top-minus-bottom quintile
+    spread, the same as `rank_backtest`;
+  - binary: AUC, Brier score and a calibration table (when it says 40%, does it happen ~40% of
+    the time?). Calibration matters here, because the conflict rule reads the probability.
+- **Purged walk-forward:** expanding train window, test on the next block, with a gap of the
+  target's horizon between them. Daily rows overlap 20 of 21 days with their neighbours, so a
+  random split would leak. Training can sample weekly rows to cut the overlap.
+- Model artefacts, metadata and the registry API are `ML model storage and registry`. This doc only
+  fixes what a spec must record.
+
+### D15: Reading models side by side → **a `Lens`: predictions to percentiles, then conflict rules** (**needs your call** on the first rule)
+
+```python
+lens = Lens([ret_model, drop_model])
+view = lens.view(as_of)          # one row per stock: each prediction, its percentile, its "bullish" score
+lens.conflicts(view)             # stocks where the rules fire
+```
+
+- Each model's predictions become **cross-sectional percentiles** for the date. A regression
+  return and a probability aren't on the same scale, and percentiles make them comparable. For a
+  `direction="down"` target, the bullish score is 1 − percentile.
+- **Conflict rules** are small declarative predicates, registered like everything else:
+  `@rule("bull_but_fragile")`: return percentile ≥ 0.8 **and** drop-probability percentile ≥ 0.8.
+  For your book (long-only) that's "the model likes it, but the path may hurt": check the
+  technicals and the stop distance before buying. Other rules come for free:
+  `quiet_laggard` (both low) or `agree_bull` (return high, drop low, the clean buys).
+- The probe gives a baseline: 11% of realised winners dropped 8% first. If the models are any
+  good, `bull_but_fragile` should fire on roughly that kind of share, not half the list.
+- Output: a CLI table (`rosmerta models lens --as-of`) first, then a Score-tab-style dashboard
+  panel when there's something worth showing.
+
+Your call: the first rule's thresholds (the top quintile on both is my pick), and whether the lens
+should also show the valuation score beside the model views. It's a transparent baseline that
+costs nothing to add.
 
 ## Out of scope / later
 
@@ -267,7 +407,10 @@ Each phase is usable on its own and has tests on the FakeDB/fixture panels (no D
    date, so the two paths can't drift.
 4. **CLI** (`features list|show|build|coverage`) and a prod run of `v1`, with timings and coverage
    in *Findings*.
-5. **Labels** (`labels.py`): the first label and the horizon trim. This can wait until XGBoost
+5. **Targets** (`targets.py`, D11–D13): `@target`, `Target`, `kind` / `direction` / horizon, the
+   two v1 targets and the horizon trim, with a test that each target reads only bars *t*+1 …
+   *t*+horizon from an entry at *t*'s close. The model spec (D14) and the lens (D15) come with
+   `XGBoost Model`. This can wait until XGBoost
    starts. Clustering doesn't need it.
 6. **Cache** (D7 phase 2), only if phase 4 shows a build is slow.
 
@@ -275,11 +418,14 @@ Then `Basic clustering analysis` takes the `v1` matrix at one date (adding `scik
 
 ## Open questions
 
-1. **D5:** first label: forward 21-day excess return vs the universe (my pick), raw return, or a
-   top-quintile class?
-2. **D7:** compute on demand with an optional Parquet cache (my pick), or a Postgres table?
-3. **D8:** the v1 list: add or drop anything? Dividend features in v1, or a separate set?
-4. **D10:** `features/` at the top level (my pick) or under `data_models/`?
+Answered 2026-12-21: D7 (on demand, Parquet later), D8 (v1 list as proposed), D10 (top-level
+`features/`). D5 became D11–D15.
+
+1. **D12:** the drop threshold: 8% (32% base rate, my pick) or 10% (23%)? Excess return over the
+   universe (my pick) or raw?
+2. **D13:** start with a fixed threshold (my pick), vol-scaled, or both from the start?
+3. **D15:** first conflict rule: both in the top quintile (my pick)? Show the valuation score in
+   the lens too?
 
 ## Links
 

@@ -30,7 +30,7 @@ ReviewCount: "0"
 # Dev Items in Cycle
 
 > [!info] Suggested order:
-> 1. bg answers the feature-set design calls (D5 first label, D7 storage, D8 the v1 list, D10 package location).
+> 1. ~~bg answers the feature-set design calls~~ (D7/D8/D10 done 2026-12-21; the targets calls D12/D13/D15 are open but only block design phase 5).
 > 2. Registry and specs, then the builder with the point-in-time test, then the v1 features and CLI.
 > 3. The trades-step timing check can run alongside: it needs a couple of manual Flex requests at different times, at least 15 minutes apart.
 > 4. Clustering on the v1 matrix.
@@ -39,7 +39,7 @@ ReviewCount: "0"
 > **Cut order if time runs short:** Futures in Asset and Market, then clustering. Labels (design phase 5) can wait for the XGBoost cycle.
 
 > [!warning] Needs bg
-> - **Feature sets:** answers to D5, D7, D8 and D10 in `project/design/feature-sets.md`.
+> - **Feature sets:** D7, D8, D10 answered 2026-12-21. Still open: the targets calls D12, D13 and D15 (they don't block the feature registry).
 > - **Scheduled data refresh:** keep the Gateway up on weeknights; `rosmerta health -q` in the morning.
 
 ## Feature sets (main):

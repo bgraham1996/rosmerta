@@ -10,6 +10,7 @@ StartDate:
 EndDate: 
 tags: 
 ---
+> [!info] 2026-12-21: targets are now designed in `project/design/feature-sets.md` (D11–D15): `@target` specs, **one model per target** (v1: 21-day excess return and an 8% drop within 21 days), a `ModelSpec` naming feature set + target + model, purged walk-forward evaluation, and a lens that flags conflicting predictions.
 # Summary
 "Basic XGBoost implementation" from the V1.0.0 checklist — a first ML model over the generated feature matrix (e.g. predicting forward returns / the `days_offset_gain` target), benchmarked against the transparent valuation score. Post-V2: only worth doing once feature generation and clean data exist, so it sits behind them as a Cycle-3 candidate.
 
