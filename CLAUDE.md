@@ -698,8 +698,10 @@ the test suite still start when Postgres is down.
   - `--depth 2` builds `.c2`, one contract further out on `.c1`'s roll dates. It's **only stored
     when the deferred contract covers ≥ 80% of every window** (`MIN_DEEP_COVERAGE`); otherwise it
     prints the coverage per window and writes nothing.
-  - ES's deferred months were fetched only about 3 weeks before each became the front (14–41%
-    coverage on 9 of 10 windows), so `ES.c2` isn't stored until they're fetched further back.
+  - `--min-coverage` lowers the bar. ES's deferred months were backfilled on 2026-12-19/21, and
+    all 9 `.c2` joins line up, but the contracts didn't trade in about a third of minutes (54–99%
+    coverage). **`ES.c2` is deliberately not stored** (bg, 2026-12-21): nothing reads it yet. Build
+    it on demand with `futures continuous ES --bar-size '1 min' --depth 2 --min-coverage …`.
 
 ## Tests
 

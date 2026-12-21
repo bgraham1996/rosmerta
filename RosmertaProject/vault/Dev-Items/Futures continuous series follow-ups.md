@@ -1,15 +1,22 @@
 ---
 FileType: 🚥 Dev Item
 Type: Enhancement
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: analysis
 Cycle: "7"
 DependsOn: Futures contract aggregation and continuous series
 StartDate:
-EndDate:
+EndDate: 2026-12-21
 tags:
 ---
+> [!info] 2026-12-21: **Done** (bg agreed with the recommendation).
+> - **Deferred-month backfill:** 1-minute bars fetched for ES's deferred months (523 contract-days plus 10 join days).
+> - **`.c2` joins:** all 9 now share a bar, with ratios of 1.006–1.013.
+> - **ES.c2 not stored, by choice:** the deferred contracts didn't trade in about a third of minutes (54–99% coverage per window). Nothing reads a `.c2` yet, and it rebuilds in about a minute when something does: `futures continuous ES --bar-size '1 min' --depth 2 --min-coverage …`.
+> - **Kept:** the code, the stored `ES.c1` roll schedule and the raw contract bars.
+> - **Cut** (left unticked below): the open-interest roll and the sub-hourly nightly rebuild.
+> - **Keeping a `.c2` current later** would need deferred months fetched earlier: [[Fetch deferred futures months earlier]] (Backlog).
 > [!todo] 2026-12-19: **roll schedule stored, `.c2` built; OI roll and sub-hourly refresh cut.**
 > - `futures_roll` table (migration applied to prod). `.c1` builds reuse stored rolls; `futures rolls ES --bar-size '1 min'` lists the 9 ES rolls. `ES.c1` was rebuilt and is unchanged.
 > - `futures continuous --depth 2` builds `.c2` on `.c1`'s dates, with a coverage guard.
@@ -23,7 +30,7 @@ Follow-ups split out of [[Futures contract aggregation and continuous series]] (
 # Development Plan
 - [x] Persist the roll schedule (roll dates + adjustment ratios) to a table instead of recomputing on every rebuild. *(2026-12-19: `futures_roll`; builds reuse stored rolls, `--recompute-rolls` rebuilds; ES.c1 1-min schedule stored, 9 rolls)*
 - [ ] Open-interest–based roll as an alternative to the volume crossover. *(cut from Cycle 7: first on the cut list)*
-- [x] Second-month (`.c2`) continuous series. *(2026-12-19: `--depth 2`, on .c1's roll dates; stored only at ≥ 80% coverage per window. **ES.c2 isn't stored yet:** the deferred contracts were fetched only ~3 weeks before each became front.)*
+- [x] Second-month (`.c2`) continuous series. *(2026-12-19: `--depth 2`, on .c1's roll dates; stored only at ≥ 80% coverage per window. **ES.c2 built, not stored, by choice** (bg, 2026-12-21): see the note at the top.)*
 - [x] Session-aware daily resampling for futures (~23h session, not the equity RTH day) — ties into [[Cross currency and timezone support]]. *(2026-12-19: `utils/bars.SESSION_RULES`, 17:00 CT roll, also used by the roll volume. `ES.c1` (1 min) was rebuilt with it the same day, after a CSV backup: 802,426 bars, same timestamps.)*
 - [ ] Sub-hourly continuous series — `update_futures` currently skips the continuous rebuild for non-hourly bar sizes. *(cut from Cycle 7; the CLI builds 1-min series by hand)*
 
