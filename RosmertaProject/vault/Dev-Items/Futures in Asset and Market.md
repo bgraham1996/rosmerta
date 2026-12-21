@@ -1,15 +1,16 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: Backlog
+Status: Planned
 Priority: 🟡
 Bucket: analysis
-Cycle:
+Cycle: "8"
 DependsOn: Futures OHLCV storage and retrieval
 StartDate: 
 EndDate: 
 tags: 
 ---
+> [!info] 2026-12-21: scheduled into [[Cycle 8]] (bg), first on the cut list. `ES.c1` and its stored roll schedule (`futures_roll`) are solid now, but nothing in the analysis layer reads them. The feature-set design leaves room for a futures universe later.
 # Summary
 Decide and build how `data_models.Asset` / `Market` consume futures once contracts + candles exist in the DB (see [[Futures asset data retrival and storage]]). Deferred — deliberately not part of the near-term storage slice.
 
