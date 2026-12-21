@@ -37,7 +37,7 @@ ReviewCount: "0"
 > 2. ~~The cross-currency design doc~~: drafted 2026-12-19 (`project/design/cross-currency.md`), waiting on bg's D1/D3/D7.
 > 3. ~~Indicator ergonomics and docs~~: done 2026-12-19 (parameter checks, batch helpers, conn-first order, the three missing doc sections).
 > 4. ~~Cross currency~~: done 2026-12-19. That covers trading days, the GBP portfolio with its price/FX split, and the guard; `ES.c1` was rebuilt with the new roll rule; the default base currency is USD (bg).
-> 5. Futures follow-ups: session-aware daily bars (on the step-4 work), the persisted roll schedule, `.c2`.
+> 5. Futures follow-ups: ~~session-aware daily bars~~, ~~the persisted roll schedule~~, `.c2` built and the deferred months backfilled; **ES.c2 not stored, by choice** (bg, 2026-12-21). The OI roll and sub-hourly refresh are cut; keeping `.c2` current later is [[Fetch deferred futures months earlier]] (Backlog). **Only [[Scheduled data refresh]] is left in the cycle.**
 >
 > **Cut order if time runs short:** the open-interest roll and sub-hourly continuous series (futures), then `.c2`, then the indicator docs section, then the EDGAR fallback parser (keep the check).
 
@@ -49,7 +49,7 @@ ReviewCount: "0"
 - [x] [[Cross currency and timezone support]] 🟡: design doc first (`project/design/cross-currency.md`), then the base-currency portfolio and per-exchange session time zones.
 
 ## Futures:
-- [ ] [[Futures continuous series follow-ups]] 🟡: session-aware daily bars, persisted roll schedule, `.c2`. The OI roll and sub-hourly series are the first to cut.
+- [x] [[Futures continuous series follow-ups]] 🟡: session-aware daily bars, persisted roll schedule, `.c2`. The OI roll and sub-hourly series are the first to cut.
 
 ## Indicators:
 - [x] [[Market Indicator API Ergonomics]] 🟡: `add_indicator_family` / `add_indicator_range`, a natural `add_indicators` signature, parameter validation at construction, FakeDB tests.

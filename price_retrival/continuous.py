@@ -44,12 +44,12 @@ def _daily_volume(candles):
     return agg
 
 
-def _find_roll_ts(front, nxt):
-    """Timestamp at which the active contract switches from ``front`` to ``nxt``.
+def _find_roll(front, nxt):
+    """``(roll_ts, method)``: when the active contract switches from ``front`` to ``nxt``.
 
-    Volume roll: the first bar of ``nxt`` on/after the first *overlap day* where
-    ``nxt``'s daily volume exceeds ``front``'s. Fallback: the first ``nxt`` bar
-    on/after ``front``'s expiry; ultimately ``nxt``'s first bar.
+    ``volume``: the first bar of ``nxt`` in the first CME trading day where
+    ``nxt``'s volume exceeds ``front``'s. Fallbacks: ``expiry`` (the first ``nxt``
+    bar on/after ``front``'s expiry), then ``first_bar`` (``nxt``'s first bar).
     """
     from utils.bars import session_date
     fv, nv = _daily_volume(front['candles']), _daily_volume(nxt['candles'])
@@ -57,13 +57,18 @@ def _find_roll_ts(front, nxt):
         if nv[d] > fv[d]:
             for ts, *_ in nxt['candles']:
                 if session_date(ts, 'FUT') >= d:
-                    return ts
+                    return ts, 'volume'
     expiry = front.get('expiry')
     if expiry is not None:
         for ts, *_ in nxt['candles']:
             if ts.date() >= expiry:
-                return ts
-    return nxt['candles'][0][0]
+                return ts, 'expiry'
+    return nxt['candles'][0][0], 'first_bar'
+
+
+def _find_roll_ts(front, nxt):
+    """The roll timestamp alone (see ``_find_roll``)."""
+    return _find_roll(front, nxt)[0]
 
 
 def _roll_ratio(front, nxt, roll_ts):
@@ -77,71 +82,190 @@ def _roll_ratio(front, nxt, roll_ts):
     return 1.0
 
 
-def build_continuous(contracts):
-    """Build a continuous series from a root's contracts (pure).
+def front_rolls(contracts, fixed=None):
+    """The front-month (``.c1``) roll schedule over expiry-ordered ``contracts``.
 
-    ``contracts``: an iterable of dicts ``{symbol, expiry (date), candles}`` where
-    ``candles`` is ``[(ts, o, h, l, c, v), ...]`` (ts tz-aware, ascending).
-    Contracts are processed in **expiry order**; the last (newest) is the
-    unadjusted anchor. Returns::
-
-        {'candles': [(ts, o, h, l, c, v), ...],   # back-adjusted, time-ordered
-         'rolls':   [{'from','to','roll_ts','ratio'}, ...],
-         'factors': {symbol: cumulative_factor, ...}}
-
-    An empty input → empty series; a single contract → its candles unchanged.
+    ``fixed`` maps ``(from_symbol, to_symbol)`` to a stored roll
+    (``{'roll_ts', 'ratio', 'method'}``), which is reused as is; any other pair
+    is computed (``_find_roll`` / ``_roll_ratio``). Returns
+    ``[{'from', 'to', 'roll_ts', 'ratio', 'method'}, ...]``.
     """
-    contracts = sorted((c for c in contracts if c['candles']), key=lambda c: c['expiry'])
-    if not contracts:
-        return {'candles': [], 'rolls': [], 'factors': {}}
-    if len(contracts) == 1:
-        c = contracts[0]
-        return {'candles': list(c['candles']), 'rolls': [], 'factors': {c['symbol']: 1.0}}
-
-    n = len(contracts)
+    fixed = fixed or {}
     rolls = []
-    for i in range(n - 1):
-        front, nxt = contracts[i], contracts[i + 1]
-        roll_ts = _find_roll_ts(front, nxt)
-        rolls.append({'from': front['symbol'], 'to': nxt['symbol'],
-                      'roll_ts': roll_ts, 'ratio': _roll_ratio(front, nxt, roll_ts)})
+    for front, nxt in zip(contracts, contracts[1:]):
+        stored = fixed.get((front['symbol'], nxt['symbol']))
+        if stored is not None:
+            rolls.append({'from': front['symbol'], 'to': nxt['symbol'],
+                          'roll_ts': stored['roll_ts'], 'ratio': float(stored['ratio']),
+                          'method': stored.get('method', 'stored')})
+            continue
+        roll_ts, method = _find_roll(front, nxt)
+        rolls.append({'from': front['symbol'], 'to': nxt['symbol'], 'roll_ts': roll_ts,
+                      'ratio': _roll_ratio(front, nxt, roll_ts), 'method': method})
+    return rolls
 
-    # Cumulative back-adjust factors: anchor (newest) = 1.0; older = product of
-    # the ratios of every roll at or after it.
+
+def _assemble(chain, transitions):
+    """Splice ``chain`` = ``[(contract, lo, hi), ...]`` with back-adjustment.
+
+    ``transitions[m]`` is the join from ``chain[m]`` to ``chain[m + 1]`` (its
+    ``ratio``). The last element is the unadjusted anchor."""
+    n = len(chain)
     factors = [1.0] * n
-    for i in range(n - 2, -1, -1):
-        factors[i] = factors[i + 1] * rolls[i]['ratio']
-
-    # Assemble each contract's active slice [roll_in, roll_out), scaled by factor.
+    for m in range(n - 2, -1, -1):
+        factors[m] = factors[m + 1] * transitions[m]['ratio']
     out = {}
-    for i, c in enumerate(contracts):
-        lo = rolls[i - 1]['roll_ts'] if i > 0 else None
-        hi = rolls[i]['roll_ts'] if i < n - 1 else None
-        f = factors[i]
+    for (c, lo, hi), f in zip(chain, factors):
         for ts, o, h, l, cl, v in c['candles']:
             if lo is not None and ts < lo:
                 continue
             if hi is not None and ts >= hi:
                 continue
             out[ts] = (ts, o * f, h * f, l * f, cl * f, v)
+    return [out[ts] for ts in sorted(out)], {c['symbol']: f for (c, _, _), f in zip(chain, factors)}
 
-    candles = [out[ts] for ts in sorted(out)]
-    return {'candles': candles, 'rolls': rolls,
-            'factors': {c['symbol']: factors[i] for i, c in enumerate(contracts)}}
+
+def build_continuous(contracts, depth=1, fixed_rolls=None, extra=None, fixed_series=None):
+    """Build a continuous series from a root's contracts (pure).
+
+    ``contracts``: dicts ``{symbol, expiry (date), candles}`` where ``candles`` is
+    ``[(ts, o, h, l, c, v), ...]`` (ts tz-aware, ascending); processed in expiry
+    order, up to and including the current front month.
+
+    ``depth=1`` is the front-month series (``.c1``): contract *i* is active from
+    the roll into it until the roll out of it, and the newest is the unadjusted
+    anchor. ``depth=2`` (``.c2``) follows the *same* roll dates one contract
+    further out: while contract *i* is the front, the series is contract *i+1*.
+    ``extra`` holds the contracts after the front, needed for the deeper series'
+    last stretch. ``fixed_rolls`` are stored front rolls to reuse
+    (``front_rolls``); ``fixed_series`` stored ratios of the deeper series'
+    own joins, keyed ``(from, to)``.
+
+    Returns ``{'candles', 'rolls', 'front_rolls', 'factors', 'coverage'}``.
+    ``rolls`` are the series' own joins (``{'from', 'to', 'roll_ts', 'ratio',
+    'method'}``; ``follows_c1`` for depth ≥ 2, or ``no_overlap`` when the two
+    contracts share no bar before the join, so the ratio falls back to 1.0 and
+    the series jumps there). ``coverage`` (depth ≥ 2) gives, per window, the
+    share of the front contract's bars the deeper contract also has: deferred
+    months are often fetched only weeks before they become the front. An empty
+    input → an empty series; a single contract at depth 1 → its candles unchanged.
+    """
+    if depth < 1:
+        raise ValueError('depth must be 1 (front month) or more')
+    contracts = sorted((c for c in contracts if c['candles']), key=lambda c: c['expiry'])
+    extra = sorted((c for c in (extra or []) if c['candles']), key=lambda c: c['expiry'])
+    empty = {'candles': [], 'rolls': [], 'front_rolls': [], 'factors': {}, 'coverage': []}
+    if not contracts:
+        return empty
+    fr = front_rolls(contracts, fixed_rolls)
+    n = len(contracts)
+    allc = contracts + extra
+    chain = []
+    for i in range(n):
+        j = i + depth - 1
+        if j >= len(allc):
+            break
+        lo = fr[i - 1]['roll_ts'] if i > 0 else None
+        hi = fr[i]['roll_ts'] if i < n - 1 else None
+        chain.append((allc[j], lo, hi))
+    if not chain:
+        return {**empty, 'front_rolls': fr}
+    coverage = []
+    if depth == 1:
+        transitions = fr
+    else:
+        fixed_series = fixed_series or {}
+        transitions = []
+        for (a, _, hi), (b, _, _) in zip(chain, chain[1:]):
+            stored = fixed_series.get((a['symbol'], b['symbol']))
+            if stored is not None:
+                ratio, method = float(stored['ratio']), stored.get('method', 'follows_c1')
+            else:
+                before = {ts for ts, *_ in a['candles'] if ts < hi}
+                shared = any(ts in before for ts, *_ in b['candles'] if ts < hi)
+                ratio = _roll_ratio(a, b, hi)
+                method = 'follows_c1' if shared else 'no_overlap'
+            transitions.append({'from': a['symbol'], 'to': b['symbol'], 'roll_ts': hi,
+                                'ratio': ratio, 'method': method})
+        for i, (c, lo, hi) in enumerate(chain):
+            front_ts = [ts for ts, *_ in contracts[i]['candles']
+                        if (lo is None or ts >= lo) and (hi is None or ts < hi)]
+            have = {ts for ts, *_ in c['candles']}
+            share = (sum(ts in have for ts in front_ts) / len(front_ts)) if front_ts else 0.0
+            coverage.append({'symbol': c['symbol'], 'front': contracts[i]['symbol'],
+                             'lo': lo, 'hi': hi, 'coverage': share})
+    candles, factors = _assemble(chain, transitions)
+    return {'candles': candles, 'rolls': transitions, 'front_rolls': fr, 'factors': factors,
+            'coverage': coverage}
+
+
+_ROLLS_SQL = """
+SELECT f.symbol, t.symbol, r.roll_ts, r.ratio, r.method
+FROM futures_roll r
+JOIN stocks s ON s.stock_id = r.series_stock_id
+JOIN stocks f ON f.stock_id = r.from_stock_id
+JOIN stocks t ON t.stock_id = r.to_stock_id
+WHERE s.symbol = %s AND r.bar_size = %s
+ORDER BY r.seq
+"""
+
+
+def load_rolls(conn, series_symbol, bar_size=ohlcv_store._HOURLY):
+    """Stored rolls of a continuous series: ``{(from, to): {roll_ts, ratio, method}}``
+    in roll order (empty if none stored)."""
+    with conn.cursor() as cur:
+        cur.execute(_ROLLS_SQL, (series_symbol, bar_size))
+        rows = cur.fetchall()
+    return {(f, t): {'roll_ts': ts, 'ratio': float(ratio), 'method': method}
+            for f, t, ts, ratio, method in rows}
+
+
+def save_rolls(conn, series_id, bar_size, rolls, ids):
+    """Replace a series' stored rolls at ``bar_size`` with ``rolls`` (one
+    transaction with the caller's commit). ``ids`` maps symbol → stock_id."""
+    with conn.cursor() as cur:
+        cur.execute("DELETE FROM futures_roll WHERE series_stock_id = %s AND bar_size = %s",
+                    (series_id, bar_size))
+        for seq, r in enumerate(rolls):
+            cur.execute(
+                """INSERT INTO futures_roll (series_stock_id, bar_size, seq, from_stock_id,
+                                             to_stock_id, roll_ts, ratio, method)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+                (series_id, bar_size, seq, ids[r['from']], ids[r['to']], r['roll_ts'],
+                 float(r['ratio']), r['method']))
+
+
+#: A deeper series (depth ≥ 2) is only stored when its contract has bars for at
+#: least this share of every window's front-contract bars.
+MIN_DEEP_COVERAGE = 0.8
 
 
 def build_and_store_continuous(conn, root, series_symbol=None, as_of=None,
-                               bar_size=ohlcv_store._HOURLY):
-    """Read a root's raw contracts, build the continuous series, and persist it
-    as a ``CONTFUT`` child row (default symbol ``<root>.c1``).
+                               bar_size=ohlcv_store._HOURLY, depth=1, recompute_rolls=False,
+                               min_coverage=MIN_DEEP_COVERAGE):
+    """Read a root's raw contracts, build a continuous series, persist its bars
+    as a ``CONTFUT`` child row and its roll schedule in ``futures_roll``.
 
-    Includes only contracts that have candles and whose expiry is on/before the
-    current front month (``futures.get_front_contract``) — future, not-yet-active
-    contracts are excluded. ``bar_size`` selects the timeframe to splice: raw
-    contracts are read at that size from ``price_bars`` and the result is stored
-    back at the same size (so a root can carry an hourly *and* a 1-min continuous
-    series side by side). Returns a summary dict (``symbol, stock_id, bars,
-    rolls, factors, bar_size``) or ``None`` if there is nothing to build.
+    ``depth=1`` builds ``<root>.c1`` (the front month), ``depth=2`` builds
+    ``<root>.c2`` (one contract further out, rolling on ``.c1``'s dates).
+    Contracts with candles up to the current front month
+    (``futures.get_front_contract``) are used, plus the next ``depth − 1``
+    after it for a deeper series. ``bar_size`` selects the timeframe to splice
+    (raw contracts are read and the result stored at that size).
+
+    **Rolls are stored and reused:** the front rolls already in ``futures_roll``
+    (for ``<root>.c1`` at this bar size) are kept, so history doesn't move when
+    old contracts get new bars; only rolls not yet stored are computed. Pass
+    ``recompute_rolls=True`` to rebuild every roll from the bars.
+
+    **A deeper series is only stored when it's complete enough:** if any window's
+    ``coverage`` is under ``min_coverage`` (the deferred contract wasn't fetched
+    far enough back), nothing is written and the result has ``stored=False``
+    with the coverage per window, so gaps and unadjusted joins never reach the DB.
+
+    Returns ``{symbol, stock_id, bars, rolls, factors, bar_size, contracts,
+    depth, reused, coverage, stored}`` (``reused`` = rolls taken from storage) or
+    ``None`` if there is nothing to build.
     """
     from price_retrival import futures
 
@@ -150,25 +274,52 @@ def build_and_store_continuous(conn, root, series_symbol=None, as_of=None,
         return None
     front_expiry = futures._as_date(front[2])
 
-    contracts = []
+    contracts, after = [], []
     for sid, sym, expiry, _mult, _conid in futures.get_child_contracts(conn, root):
         ed = futures._as_date(expiry)
-        if ed is None or (front_expiry is not None and ed > front_expiry):
+        if ed is None:
             continue
         rows = ohlcv_store.read_bars(conn, sid, bar_size=bar_size)
         if not rows:
             continue
         candles = [(r[1], float(r[2]), float(r[3]), float(r[4]), float(r[5]), int(r[6]))
                    for r in rows]
-        contracts.append({'symbol': sym, 'stock_id': sid, 'expiry': ed, 'candles': candles})
+        c = {'symbol': sym, 'stock_id': sid, 'expiry': ed, 'candles': candles}
+        (contracts if front_expiry is None or ed <= front_expiry else after).append(c)
 
     if not contracts:
         return None
 
-    result = build_continuous(contracts)
-    symbol = series_symbol or f"{root}.c1"
+    c1_symbol = f"{root}.c1"
+    symbol = series_symbol or f"{root}.c{depth}"
+    fixed_front = {} if recompute_rolls else load_rolls(conn, c1_symbol, bar_size)
+    fixed_series = ({} if recompute_rolls or depth == 1
+                    else load_rolls(conn, symbol, bar_size))
+    result = build_continuous(contracts, depth=depth, fixed_rolls=fixed_front,
+                              extra=after[:depth - 1], fixed_series=fixed_series)
+    if not result['candles']:
+        return None
+    reused = sum(1 for r in result['front_rolls']
+                 if (r['from'], r['to']) in fixed_front)
+    thin = [w for w in result['coverage'] if w['coverage'] < min_coverage]
+    if depth > 1 and thin:
+        return {'symbol': symbol, 'stock_id': None, 'bars': 0, 'depth': depth,
+                'rolls': result['rolls'], 'factors': result['factors'], 'reused': reused,
+                'bar_size': bar_size, 'contracts': list(result['factors']),
+                'coverage': result['coverage'], 'stored': False,
+                'reason': (f"{len(thin)} of {len(result['coverage'])} windows have under "
+                           f"{min_coverage:.0%} of the front's bars in the deeper contract; "
+                           "fetch the deferred contracts further back first")}
     cont_id = futures.register_continuous(conn, root, symbol)
     n = ohlcv_store.upsert_bars(conn, cont_id, result['candles'], bar_size=bar_size)
-    return {'symbol': symbol, 'stock_id': cont_id, 'bars': n,
-            'rolls': result['rolls'], 'factors': result['factors'],
-            'bar_size': bar_size, 'contracts': [c['symbol'] for c in contracts]}
+    ids = {c['symbol']: c['stock_id'] for c in contracts + after}
+    save_rolls(conn, cont_id, bar_size, result['rolls'], ids)
+    if depth > 1 and not fixed_front:
+        # keep .c1's schedule in step when a deeper series computed it first
+        c1_id = futures.register_continuous(conn, root, c1_symbol)
+        save_rolls(conn, c1_id, bar_size, result['front_rolls'], ids)
+    conn.commit()
+    return {'symbol': symbol, 'stock_id': cont_id, 'bars': n, 'depth': depth,
+            'rolls': result['rolls'], 'factors': result['factors'], 'reused': reused,
+            'bar_size': bar_size, 'contracts': list(result['factors']),
+            'coverage': result['coverage'], 'stored': True}
