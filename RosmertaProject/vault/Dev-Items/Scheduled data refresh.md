@@ -4,12 +4,13 @@ Type: Feature
 Status: In Progress
 Priority: 🔴
 Bucket: ingestion
-Cycle: "7"
+Cycle: "8"
 DependsOn: Headless IB
 StartDate:
 EndDate:
 tags:
 ---
+> [!info] **2026-12-21: carried to [[Cycle 8]]** ([[Cycle 7]] closed). Runs since the last note: 12-15 prices ✓ trades ✗ (Flex "could not be generated"); 12-16 and 12-17 Gateway down, prices skipped (12-17 trades ✗, token expired, since renewed); 12-18 prices ✓ trades ✗ ("could not be generated" on all 7 tries). So a clean night now also needs [[Reliable Flex trades step]].
 > [!info] **2026-12-19: carried to [[Cycle 7]]** ([[Cycle 6]] closed early). Still no code left. It closes after a few clean 22:35 runs with the Gateway up; `rosmerta health -q` is the quick morning check. The last plan box mentions the LAN DB box, which is no longer involved: Postgres moved to the Mac on 2026-12-15.
 > [!info] **2026-12-18: moved to Cycle 6** (bg), skipping [[Cycle 5]]. Still In Progress: it closes after a few clean 22:35 runs with the Gateway left up.
 

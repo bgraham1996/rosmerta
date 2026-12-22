@@ -1,22 +1,28 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: Backlog
+Status: In Progress
 Priority: 🟢
 Bucket: analysis
-Cycle:
+Cycle: "8"
 DependsOn: 
 StartDate: 2026-09-20
 EndDate: 
 tags: 
 ---
+> [!info] 2026-12-22: **all design calls answered** (bg): D12 8% drop and excess return over the universe; D13 a fixed % to start; D15 the valuation score sits in the lens as the baseline. A second (drop) model isn't worth training yet: both targets get defined, the return model is trained first. `feature-sets.md` is ready to build.
+> [!todo] 2026-12-21: **[[Cycle 8]] main item, In Progress** (bg wants to start on the ML side). Design doc drafted: `project/design/feature-sets.md`.
+> - **Shape (bg's idea):** features registered with a decorator like the indicators; each `Feature(name, timeframe, **params)` is pinned to one timeframe and parameter set, with a stable key; feature sets are named lists of specs that combine with `+` / `-` and families.
+> - **Safety:** forward-looking indicators are flagged and refused as features; labels get their own registry; a truncation test checks every feature is point-in-time.
+> - **bg decided (2026-12-21):** D7 on demand (Parquet cache only if slow), D8 the v1 list as proposed, D10 a top-level `features/` directory.
+> - **D5 became a targets registry** (D11–D15): `@target` specs like features, one model per target, and a lens that flags conflicts (e.g. a high predicted return *and* a high chance of an 8% drop). Prod probe: 11% of realised top-quintile winners dropped 8% on the way. Waiting on bg: D12 (threshold, excess vs raw), D13 (fixed vs vol-scaled), D15 (first conflict rule).
 > [!info] 2026-12-15: back to **Backlog** (board tidy). No activity since 2026-09-20 and not in a cycle. The feature scripts in `workflows/basic_feature_generation/` stay as they are. Much of the per-stock stats side now exists in `price_models/price_stats.py` ([[Goals-Oriented Stats Layer]], done 2026-12-15), so a v1 feature set should start from it. Still to decide: the v1 feature set and whether to persist it. Pick this up with [[XGBoost Model]].
 
 # Summary
 A reusable **feature-generation** step that turns raw price/fundamental data into a standard, per-ticker feature set (returns, volatility, indicator values, macro stats) — the shared input other analysis and any future ML consumes. This is the home for the started `workflows/basic_feature_generation/` scaffolding, and it keeps feature logic in one place rather than re-derived per consumer.
 
 # Development Plan
-- [ ] Decide the v1 feature set (multi-timeframe returns, realised vol, indicator snapshots, running 20d returns, etc.).
+- [x] Decide the v1 feature set (multi-timeframe returns, realised vol, indicator snapshots, running 20d returns, etc.). *(`feature-sets.md` D8, about 35 columns; bg agreed 2026-12-21)*
 - [ ] Build it on `data_models.Asset`/`Market` + the indicator registry so features come from the existing computation layer.
 - [ ] Persist / cache generated features (table or on-demand panel) for reuse across views and models.
 - [ ] Land under `workflows/basic_feature_generation/`; FakeDB tests for determinism.
@@ -34,3 +40,6 @@ A reusable **feature-generation** step that turns raw price/fundamental data int
 
 > [!info] In progress (2026-09-20)
 > The `workflows/basic_feature_generation/` scaffolding is now **real code** on `main` (commit `bedeb39`): `daily_ema_fan`, `ema_cross_rsi_booster`, `vwap_fan` (+ `macro_stats/running_20d_returns`), with workflow tests. **Remaining:** decide the v1 unified feature set and persist/cache a reusable per-ticker feature matrix (currently these are individual feature scripts, not one standard output).
+- [ ] Registry and specs: `@feature`, `Feature`, keys, transforms, `FeatureSet` composition and fingerprints; `lookahead` flag on `@register` (design phase 1).
+- [ ] `FeatureData` per universe + timeframe and the point-in-time builder, with the truncation test over every feature (phase 2).
+- [ ] v1 features and set, checked against the snapshot models (phase 3); `rosmerta features list|show|build|coverage` and a prod run (phase 4).

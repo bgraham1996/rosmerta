@@ -3,14 +3,20 @@ StartDate: 2026-12-19
 EndDate: 2027-01-01
 Version: "[[V1006]]"
 Priority: 🔴
-Status: 🟡 In Progress
+Status: ✅ Done
 Dev Status:
-DevStatus: In Progress
+DevStatus: Released
 Cycle: "7"
 ReviewCount: "0"
 ---
 
 # Cycle Objectives
+
+> [!success] **Closed 2026-12-21, early** (bg moved on to [[Cycle 8]] to start the ML work). [[V1006]] is released.
+> **Retro.**
+> - **Delivered:** 5 of 6 items: cross currency and trading-day rules (USD base, GBP view with a price/FX split), the EDGAR filing fallback, indicator ergonomics and docs, and the futures follow-ups (stored roll schedule, `.c2` builder; ES.c2 not stored, by choice).
+> - **Carried to [[Cycle 8]]:** [[Scheduled data refresh]]. Its trades step keeps failing on IB's side, so it now depends on the new [[Reliable Flex trades step]].
+> - **What to change:** the refresh has been "evidence only" for three cycles. Give it a concrete code fix (the trades step) instead of waiting for clean nights.
 
 **Planned 2026-12-19** (bg picked the window, the main item and the extras; the order and cut line are suggestions). bg chose to start straight away: [[Cycle 6]] closed early with its whole scope done.
 
@@ -37,7 +43,7 @@ ReviewCount: "0"
 > 2. ~~The cross-currency design doc~~: drafted 2026-12-19 (`project/design/cross-currency.md`), waiting on bg's D1/D3/D7.
 > 3. ~~Indicator ergonomics and docs~~: done 2026-12-19 (parameter checks, batch helpers, conn-first order, the three missing doc sections).
 > 4. ~~Cross currency~~: done 2026-12-19. That covers trading days, the GBP portfolio with its price/FX split, and the guard; `ES.c1` was rebuilt with the new roll rule; the default base currency is USD (bg).
-> 5. Futures follow-ups: ~~session-aware daily bars~~, ~~the persisted roll schedule~~, `.c2` built and the deferred months backfilled; **ES.c2 not stored, by choice** (bg, 2026-12-21). The OI roll and sub-hourly refresh are cut; keeping `.c2` current later is [[Fetch deferred futures months earlier]] (Backlog). **Only [[Scheduled data refresh]] is left in the cycle.**
+> 5. Futures follow-ups: ~~session-aware daily bars~~, ~~the persisted roll schedule~~, `.c2` built and the deferred months backfilled; **ES.c2 not stored, by choice** (bg, 2026-12-21). The OI roll and sub-hourly refresh are cut; keeping `.c2` current later is Fetch deferred futures months earlier (Backlog). **Only [[Scheduled data refresh]] is left in the cycle.**
 >
 > **Cut order if time runs short:** the open-interest roll and sub-hourly continuous series (futures), then `.c2`, then the indicator docs section, then the EDGAR fallback parser (keep the check).
 
@@ -59,4 +65,4 @@ ReviewCount: "0"
 - [x] [[EDGAR filing fallback for lagging filers]] 🟡: check whether the lag cleared, then the filing-instance parser for DUK, PLD, SO and CEG if needed.
 
 ## Carry-over:
-- [ ] [[Scheduled data refresh]] 🔴: no code left; it closes on clean nightly runs.
+- [ ] [[Scheduled data refresh]] 🔴: no code left; it closes on clean nightly runs. *Carried to [[Cycle 8]] on 2026-12-21.*
