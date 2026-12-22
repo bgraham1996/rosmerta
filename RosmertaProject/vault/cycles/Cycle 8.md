@@ -39,7 +39,7 @@ ReviewCount: "0"
 > **Cut order if time runs short:** Futures in Asset and Market, then clustering. Labels (design phase 5) can wait for the XGBoost cycle.
 
 > [!warning] Needs bg
-> - **Feature sets:** D7, D8, D10 answered 2026-12-21. Still open: the targets calls D12, D13 and D15 (they don't block the feature registry).
+> - **Feature sets:** all design calls answered (2026-12-21/22); ready to build.
 > - **Scheduled data refresh:** keep the Gateway up on weeknights; `rosmerta health -q` in the morning.
 
 ## Feature sets (main):

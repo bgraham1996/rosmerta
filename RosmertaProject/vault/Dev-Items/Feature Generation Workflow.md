@@ -10,6 +10,7 @@ StartDate: 2026-09-20
 EndDate: 
 tags: 
 ---
+> [!info] 2026-12-22: **all design calls answered** (bg): D12 8% drop and excess return over the universe; D13 a fixed % to start; D15 the valuation score sits in the lens as the baseline. A second (drop) model isn't worth training yet: both targets get defined, the return model is trained first. `feature-sets.md` is ready to build.
 > [!todo] 2026-12-21: **[[Cycle 8]] main item, In Progress** (bg wants to start on the ML side). Design doc drafted: `project/design/feature-sets.md`.
 > - **Shape (bg's idea):** features registered with a decorator like the indicators; each `Feature(name, timeframe, **params)` is pinned to one timeframe and parameter set, with a stable key; feature sets are named lists of specs that combine with `+` / `-` and families.
 > - **Safety:** forward-looking indicators are flagged and refused as features; labels get their own registry; a truncation test checks every feature is point-in-time.

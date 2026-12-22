@@ -1,7 +1,7 @@
 # Feature sets — design
 
-Status: **proposed 2026-12-21; D7, D8, D10 decided by bg the same day.** D5 grew into a targets
-registry (D11–D15, needs bg's calls on D12, D13 and D15). Board item:
+Status: **decided 2026-12-22, ready to build.** D7, D8, D10 decided by bg on 2026-12-21; D5 grew
+into a targets registry (D11–D15), whose calls bg answered on 2026-12-22. Board item:
 `RosmertaProject/vault/Dev-Items/Feature Generation Workflow.md` (Cycle 8 main item). First
 consumers: `Basic clustering analysis`, then `XGBoost Model`. Builds on `price-models.md` (the
 loaders and point-in-time rules) and the indicator registry (`indicators.py`).
@@ -314,7 +314,7 @@ Target("drop_hit", "daily", days=21, threshold=0.08)
 - **Entry convention:** a target at row *t* is measured from *t*'s close, using bars *t*+1 …
   *t*+horizon only. That's the price you could actually trade at after seeing row *t*'s features.
 
-### D12: The v1 targets → **`fwd_excess_ret(days=21)` and `drop_hit(days=21, threshold=0.08)`** (**needs your call**)
+### D12: The v1 targets → **`fwd_excess_ret(days=21)` and `drop_hit(days=21, threshold=0.08)`** (decided 2026-12-22, bg: 8%, excess over the universe)
 
 - **Return:** the 21-day return over the equal-weight universe (the original D5 pick). It strips the
   market's drift, so a model can't look clever by being long in a bull market. It matches the
@@ -328,7 +328,7 @@ Target("drop_hit", "daily", days=21, threshold=0.08)
 
 Your call: the threshold (8%, or 10% at 23%), and whether the return target is excess or raw.
 
-### D13: Fixed or volatility-scaled thresholds → **both, as a parameter; v1 uses fixed** (**needs your call**)
+### D13: Fixed or volatility-scaled thresholds → **both, as a parameter; v1 uses fixed** (decided 2026-12-22, bg: start with a fixed %)
 
 - `scale="pct"`: a fixed 8%. Easy to read, maps to a real stop, and the model can learn that
   volatile stocks hit it more often, because `vol_63` and `atr_pct` are features.
@@ -357,7 +357,7 @@ Your call: the threshold (8%, or 10% at 23%), and whether the return target is e
 - Model artefacts, metadata and the registry API are `ML model storage and registry`. This doc only
   fixes what a spec must record.
 
-### D15: Reading models side by side → **a `Lens`: predictions to percentiles, then conflict rules** (**needs your call** on the first rule)
+### D15: Reading models side by side → **a `Lens`: predictions to percentiles, then conflict rules** (decided 2026-12-22, bg: the valuation score sits in the lens as the baseline)
 
 ```python
 lens = Lens([ret_model, drop_model])
@@ -381,6 +381,18 @@ lens.conflicts(view)             # stocks where the rules fire
 Your call: the first rule's thresholds (the top quintile on both is my pick), and whether the lens
 should also show the valuation score beside the model views. It's a transparent baseline that
 costs nothing to add.
+
+## Answers from bg (2026-12-22)
+
+- **"A second model isn't worth it right now."** Read as: both v1 targets are *defined* in the
+  registry (one function each, so the drop target is ready), but only the **return model is
+  trained first**. The drop model, and with it the `bull_but_fragile` conflict rule, waits until
+  the return model has shown something. bg to correct this reading if it's wrong.
+- **D12:** 8% drop threshold; the return target is the excess over the equal-weight universe.
+- **D13:** a fixed % to start. `scale="vol"` stays a parameter for later.
+- **D15:** the lens shows the **valuation score beside the model(s) as the baseline**. With one
+  model, the first lens compares the return model's percentile with the score's rank, and a big
+  disagreement between them is the first "look closer" flag (`model_vs_score`).
 
 ## Out of scope / later
 
@@ -418,14 +430,8 @@ Then `Basic clustering analysis` takes the `v1` matrix at one date (adding `scik
 
 ## Open questions
 
-Answered 2026-12-21: D7 (on demand, Parquet later), D8 (v1 list as proposed), D10 (top-level
-`features/`). D5 became D11–D15.
-
-1. **D12:** the drop threshold: 8% (32% base rate, my pick) or 10% (23%)? Excess return over the
-   universe (my pick) or raw?
-2. **D13:** start with a fixed threshold (my pick), vol-scaled, or both from the start?
-3. **D15:** first conflict rule: both in the top quintile (my pick)? Show the valuation score in
-   the lens too?
+None blocking. All calls answered (D7, D8, D10 on 2026-12-21; D12, D13, D15 on 2026-12-22). To
+confirm when XGBoost starts: the reading above that only the return model is trained first.
 
 ## Links
 
