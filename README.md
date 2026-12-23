@@ -18,6 +18,7 @@ Rosmerta is a comprehensive command-line tool for financial data analysis, combi
   multiples, a fair-value band and statistical price ranges
 - **Exchange rates**: GBPUSD, EURUSD and EURGBP from IB (daily and hourly midpoints), refreshed
   nightly, with a helper that gives any direction or cross (`data_models/fx.py`)
+- **Clusters**: which stocks move together or behave alike, with your holdings marked.
 - **Sector Moves**: sector returns over 1 day to 1 year, each sector's contribution to the
   universe move, breadth, our sectors vs the SPDR sector ETFs, and a members drill-down
 - **Unattended refresh**: headless IB Gateway (IBC) and a scheduled nightly data refresh

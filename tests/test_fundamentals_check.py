@@ -5,7 +5,7 @@ import pytest
 
 from price_retrival import fundamentals_check as fc
 
-FULL = {c: 1.0 for c in fc.FIELD_COLUMNS}
+FULL = {c: 1.0 for c in fc.FIELD_COLUMNS + ['gross_profit']}
 
 
 def row(symbol, end, label, fy, **fields):
@@ -199,6 +199,16 @@ class _Conn:
         pass
 
 
+def test_gross_profit_above_revenue_is_implausible():
+    rows = frame(row('AAA', '2022-09-30', 'Q3', 2022, revenue=10.0, gross_profit=4.0),
+                 row('AAA', '2022-12-31', 'Q4', 2022, revenue=10.0, gross_profit=28.5),
+                 row('AAA', '2022-12-31', 'FY', 2022, revenue=40.0, gross_profit=-5.0))
+    issues = fc.find_issues(rows, ['AAA'], as_of=AS_OF)
+    assert issues[['kind', 'detail']].values.tolist() == [
+        [fc.IMPLAUSIBLE, 'Q4: gross profit 2.85x revenue']]
+    assert fc.find_issues(rows, ['AAA'], as_of=AS_OF, since='2023-01-01').empty
+
+
 def test_loaders_shape_and_params():
     r = row('AAA', '2022-03-31', 'Q1', 2022)
     conn = _Conn([[('AAA',), ('BBB',)], [tuple(r[c] for c in fc.ROW_COLUMNS)]])
@@ -218,6 +228,16 @@ def _run_cli(monkeypatch, members, rows, *args):
     monkeypatch.setattr(fc, 'load_members', lambda conn, names: list(members))
     monkeypatch.setattr(fc, 'load_rows', lambda conn, names: rows)
     return CliRunner().invoke(main.cli, ['check', 'fundamentals', *args])
+
+
+def test_cli_detail_shows_every_kind(monkeypatch):
+    rows = frame(row('KO', '2022-09-30', 'Q3', 2022, revenue=1.0, gross_profit=2.5))
+    for kind in fc.KINDS:
+        issues = pd.DataFrame([('KO', kind, pd.Timestamp('2022-09-30'), 'why')],
+                              columns=fc.FINDING_COLUMNS)
+        monkeypatch.setattr(fc, 'find_issues', lambda *a, _i=issues, **k: _i)
+        res = _run_cli(monkeypatch, ['KO'], rows, '--detail', '--kind', kind)
+        assert res.exit_code == 0 and kind in res.output, res.output
 
 
 def test_cli_summary_and_detail(monkeypatch):

@@ -8,3 +8,4 @@ from dashboards.views import dividend_returns   # noqa: F401
 from dashboards.views import market_vs_asset   # noqa: F401
 from dashboards.views import portfolio   # noqa: F401
 from dashboards.views import sector_moves   # noqa: F401
+from dashboards.views import clusters   # noqa: F401

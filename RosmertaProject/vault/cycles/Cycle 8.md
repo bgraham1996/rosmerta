@@ -46,7 +46,7 @@ ReviewCount: "0"
 - [ ] [[Feature Generation Workflow]] 🟢: registry, `FeatureData`, point-in-time builder, the `v1` set and `rosmerta features`.
 
 ## First use:
-- [ ] [[Basic clustering analysis]] 🟡 (CLI built 2026-12-23; dashboard view left): the `v1` matrix at a date, standardised, k-means / hierarchical; adds `scikit-learn`.
+- [x] [[Basic clustering analysis]] 🟡 (done 2026-12-23, dashboard view included): the `v1` matrix at a date, standardised, k-means / hierarchical; adds `scikit-learn`.
 
 ## Reliability:
 - [ ] [[Reliable Flex trades step]] 🔴: check the timing theory, move or reschedule the trades attempt, treat a soft throttle as a warning.

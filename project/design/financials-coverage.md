@@ -190,6 +190,26 @@ backup first and takes one transaction per stock. A `pg_dump` of the table goes 
 
 **Recommend (a).** The 2026-12-18 reload took about a minute per list, and this leaves one consistent basis.
 
+### D10: gross profit consistency (2026-12-23, built)
+
+D5 trusted the first cost tag and mixed tagged with derived figures. Traced over all 85 EDGAR stocks:
+
+- **Largest cost tag wins.** CAT tags a small sub-item `CostOfGoodsAndServicesSold` (0.05 of 44.75 bn
+  in 2025), so its full-year margin came out near 100% and Q4 above revenue.
+- **Within a fiscal year, tagged and derived figures must agree** to 10% of revenue. If most periods
+  disagree, the cost line is partial (CRL, EXEL) and nothing is derived that year. If one does, that
+  tagged figure is stale (HON Q3 2025, revenue restated) and is replaced.
+- **Q4 in a mixed year comes from costs**, not from subtracting tagged quarters from a derived year
+  (AMGN, ABT, TMO, GILD, A).
+- **Gross profit above positive revenue is left empty.** Negative stays: ALB, MU and MRNA had some.
+
+Compared with prod: 188 of 6,797 periods change, 33 of them to empty; revenue and net income change
+nowhere. Since 2021 only CAT and HON change by more than a rounding. No figure above revenue remains.
+
+Known and left: CVS's margin steps from about 20% to 45% in 2023, when its cost tag stopped covering
+health-care costs. Derived Q4s of restated years are wrong in every column, not only this one (board:
+*Restated years break derived Q4 figures*).
+
 ## Out of scope / later
 
 - The D6 (b) filing-instance parser, if the companyfacts lag doesn't clear.

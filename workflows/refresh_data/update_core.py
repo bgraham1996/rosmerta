@@ -139,7 +139,7 @@ def main(stock_list='core', bar_size=BAR_SIZE):
             bar_size=bar_size,
         )
         results.append(result)
-        note = f" — {result.error}" if result.error else ""
+        note = f" — {result.note}" if result.note else ""
         print(f"    {result.status} ({result.records} bars){note}")
 
         # Pace requests to stay under IB rate limits (skip after the last one).

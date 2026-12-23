@@ -172,6 +172,7 @@ Conventions). Command groups:
   the filing fallback below now fills them on fetch). Summary is the default; it also prints
   field-group fill rates.
   Tested in `tests/test_fundamentals_check.py` and `tests/test_financials_visibility.py`.
+  Also `implausible`: gross profit above revenue.
 - `futures continuous ROOT [--bar-size] [--depth 1|2] [--recompute-rolls]` / `futures rolls ROOT
   [--depth] [--bar-size]` — build a continuous series and store its roll schedule, or show the
   stored schedule (see *Continuous series* under Database).
@@ -247,6 +248,9 @@ commands consistent with this lazy-import + Rich-output style.
       noncurrent + current) + short-term borrowings (else commercial paper). `DebtCurrent` or
       the combined amount win when tagged. Leases are excluded.
     - `gross_profit` = revenue − a cost line that includes D&A, when GrossProfit isn't tagged.
+      Since 2026-12-23 (D10) the **largest** cost tag wins (`LARGEST_WINS`), a fiscal year never
+      mixes tagged and derived figures that disagree (`settle_gross_profit`), Q4 is worked out from
+      costs when it would mix them, and a figure above revenue is left empty.
   - **Revenue:** `RevenuesNetOfInterestExpense` is first for revenue, so brokers and banks get
     net revenues. IBKR stored commissions only before; MS had none.
   - **Coverage tools:** `CANDIDATE_TAGS` + `tag_coverage` back `check edgar-tags`, and
@@ -269,6 +273,17 @@ commands consistent with this lazy-import + Rich-output style.
   earlier `ib_adjusted` rows in the fetched window; tickers with records join the `dividends`
   watchlist. `EdgarDividendsFetcher` is cross-check only (EDGAR gives period totals, not payments)
   and is never stored. Dividends actually *received* come from Flex Cash Transactions (not built).
+- `price_basis.py` — catches a **split or spin-off** (since 2026-12-23). IB then rescales a stock's
+  whole history, but an incremental fetch brings only new bars, which left a false 82% crash in CTVA.
+  - Every fetch re-reads its last stored day, so `get_hourly_bars` compares those bars before
+    saving (`basis_factor`: one steady ratio more than 0.5% off). No extra IB requests.
+  - On a mismatch it refetches the whole history, backs the old bars up to
+    `<log dir>/price_basis/*.csv`, and replaces them in one transaction.
+  - If the refetch covers under 98% of stored bars it raises and saves **nothing**, so the next run
+    still sees the mismatch.
+  - Reported in `FetchResult.rebase`, the notes column and the refresh's `prices` step. Dividends
+    stored before the event need a refetch too. FX is skipped; futures use another path.
+  - Tested in `tests/test_price_basis.py`.
 - `gaps.py` — the price-gap detector behind `check gaps`. Sessions come from the **stored data**,
   not a holiday calendar. A New York day is a session when ≥ 50% of the usual number of stored
   equities have bars (rolling 21-day median). Its expected bar count is that day's most common
@@ -523,6 +538,7 @@ Design: `project/design/financials-coverage.md` D8. Read time, never stored.
   (the 23 price features, ranked). Weak and short-lived groups (silhouette ≈ 0.23; about a third
   the same a month apart), so read it as a snapshot. Stocks missing a feature are dropped and
   reported, never filled.
+- `report(source, mode, k=)` builds everything the CLI and the Clusters view show.
 - `comovement` scores any grouping against sectors. Tested in `tests/test_clustering.py`.
 
 ### `data_models/portfolio.py` — portfolio analytics (read-only)
@@ -624,7 +640,17 @@ the package is what triggers registration). `theme.py`, `figures/` (Plotly figur
 `assets/style.css` support the views.
 
 Views: `asset_deep_dive`, `watchlist_overview`, `dividend_returns`, `market_vs_asset`, `portfolio`,
-`sector_moves`, `placeholder`.
+`sector_moves`, `clusters`, `placeholder`.
+
+`clusters` (over `price_models/clustering.report`, core + holdings) is one page: grouping and
+cluster-count controls, a headline strip, the cluster grid (a click selects), a correlation heatmap in
+cluster order, a two-dimensional map, and the members. Clusters never get their own colours (there can
+be twelve). Figures: `dashboards/figures/clusters.py`; tested in `tests/test_clusters_view.py`.
+
+**AG Grid (dash-ag-grid 35):** `valueFormatter` functions must be *expressions*
+(`d3.format('+.2f')(params.value)`), and the theme goes in `dashGridOptions['theme']`, as `clusters`
+does. The older views' `function(params) {…}` bodies and `ag-theme-…-dark` class do nothing
+(board: "Dashboard grids ignore theme and number formats").
 
 `sector_moves` (over `price_models/sector_moves.py`) is one page.
 - **Controls:** watchlist, an "Include holdings" toggle (default on, loaded through

@@ -1,16 +1,16 @@
 ---
 FileType: 🚥 Dev Item
 Type: Bug
-Status: Backlog
+Status: Done
 Priority: 🟡
 Bucket: ingestion
 Cycle:
 DependsOn:
 StartDate:
-EndDate:
+EndDate: 2026-12-23
 tags:
 ---
-> [!info] 2026-12-23: **fixed in prod** (bg approved). The item stays open for the last step, stopping it happening again.
+> [!info] 2026-12-23: **fixed in prod** (bg approved). The last step, stopping it happening again, was built the same day (`price_retrival/price_basis.py`): every fetch compares the bars it shares with the stored ones, and replaces the whole history when IB has rescaled it.
 > - Nothing happened in July. Corteva spun off its seed business (Vylor) on 2026-10-01, and IB then rescaled CTVA's whole history by 5.571 (volume the other way). Our prices had stopped at mid-July 2026, and the catch-up fetched only newer bars, already rescaled. 17 July is where the two fetches meet.
 > - All 11,458 stored bars before 2026-07-17 match IB's at exactly 5.571×, with none missing on either side; later bars already agree.
 > - All 109 stocks in `core`, `holdings` and `benchmarks` were checked for 6–16 July: **CTVA is the only one affected** (the rest are within 0.07%).
@@ -27,8 +27,8 @@ It distorts CTVA's returns, volatility, stretch and valuation multiples, the uni
 - [x] Confirm the event, its date and factor. Compare IB's current daily history before 2026-07-17 with ours (`fetch price CTVA --bar-size '1 day' --no-db`).
 - [x] *(done 2026-12-23: 11,458 bars rewritten; checked against the backup and IB's daily bars)* If IB's history is adjusted, back up CTVA's bars, then refetch from its first bar (an upsert on the same timestamps). If it isn't, decide how to adjust.
 - [ ] Check share counts are on the same basis: `clean_shares` only knows whole-number split ratios.
-- [ ] *(CTVA no longer listed)* Re-check with `market_comparison.suspect_moves`. It also lists MRNA +178% (2026-08-19), BNTX +63% (2020-03-17) and OKLO −54% (2024-05-10); decide whether each is real.
-- [ ] Stop it happening again: the nightly fetch only adds newer bars, so any future split or spin-off leaves the same break. Compare a few already-stored bars with IB on each fetch, and refetch the full history when they differ.
+- [x] *(CTVA no longer listed)* Re-check with `market_comparison.suspect_moves`. It also lists MRNA +178% (2026-08-19), BNTX +63% (2020-03-17) and OKLO −54% (2024-05-10); decide whether each is real.
+- [x] Stop it happening again: the nightly fetch only adds newer bars, so any future split or spin-off leaves the same break. Compare a few already-stored bars with IB on each fetch, and refetch the full history when they differ.
 
 # Dependencies
 ##### Requires

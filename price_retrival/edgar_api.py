@@ -189,10 +189,14 @@ COMPONENT_TAGS = {
     'debt_current': ['DebtCurrent'],  # current LTD + short-term borrowings
     'short_term_borrowings': ['ShortTermBorrowings'],
     'commercial_paper': ['CommercialPaper'],
-    # D5: gross profit only from a cost line that includes D&A
+    # D5: gross profit only from a cost line that includes D&A. The largest
+    # wins (LARGEST_WINS): CAT tags a small sub-item CostOfGoodsAndServicesSold
+    # beside its CostOfRevenue total.
     'cost_of_revenue_incl_da': ['CostOfGoodsAndServicesSold', 'CostOfGoodsSold',
                                 'CostOfRevenue'],
 }
+#: Components where the largest tagged value for a period is used, not the first.
+LARGEST_WINS = {'cost_of_revenue_incl_da'}
 COMPONENT_INSTANT = {
     'liabilities_and_equity', 'equity_incl_nci', 'debt_combined', 'ltd_incl_current',
     'ltd_noncurrent', 'ltd_current', 'debt_current', 'short_term_borrowings',
@@ -255,6 +259,51 @@ def derive_fields(record, components):
         if rev is not None and cost is not None:
             record['gross_profit'] = rev - cost
     return record
+
+
+#: A tagged GrossProfit this far (share of revenue) from revenue - cost means
+#: the two describe different things.
+GROSS_PROFIT_TOLERANCE = 0.10
+
+
+def settle_gross_profit(records):
+    """Make gross profit consistent within each fiscal year, in place
+    (financials-coverage D10).
+
+    Reads the private ``_cost`` (cost line incl. D&A) and ``_gp_tagged`` keys.
+    Where a filer tags GrossProfit in some periods of a year and the cost line
+    in others, the two can disagree:
+
+    - in most periods that have both: the cost line isn't its whole cost (CRL
+      tags products only), so nothing is derived from it that year;
+    - in the odd one: that tagged figure is the outlier (HON Q3 2025, where
+      revenue was restated and GrossProfit wasn't), so revenue - cost replaces it.
+    """
+    years = {}
+    for r in records:
+        years.setdefault(r['fiscal_year'], []).append(r)
+    for rows in years.values():
+        both = [r for r in rows if r.get('_gp_tagged') and r.get('_cost') is not None
+                and (r.get('revenue') or 0) > 0]
+        off = [r for r in both if abs(r['gross_profit'] - (r['revenue'] - r['_cost']))
+               > GROSS_PROFIT_TOLERANCE * r['revenue']]
+        if not off:
+            continue
+        if 2 * len(off) > len(both):
+            for r in rows:
+                if not r.get('_gp_tagged'):
+                    r['gross_profit'] = r['_cost'] = None
+        else:
+            for r in off:
+                r['gross_profit'], r['_gp_tagged'] = r['revenue'] - r['_cost'], False
+
+
+def drop_impossible_gross_profit(record):
+    """Empty a gross profit above positive revenue, in place: some input is
+    wrong and there's no telling which. A negative one is legitimate."""
+    rev, gp = record.get('revenue'), record.get('gross_profit')
+    if rev is not None and gp is not None and rev > 0 and gp > rev:
+        record['gross_profit'] = None
 
 
 #: Concepts worth knowing about when a column comes back empty: not mapped, but
@@ -658,10 +707,13 @@ class EdgarFundamentalsFetcher:
     # Extract & Deduplicate Facts
     # ---------------------------------------------------------
     def _extract_facts(self, company_facts, db_column, start_date, end_date,
-                       tags=None, instant=None):
+                       tags=None, instant=None, largest=False):
         """
         For a given DB column, try each XBRL tag in priority order.
         Extract facts, deduplicate, and filter by date range.
+
+        With ``largest``, a period tagged under several concepts takes the
+        largest value instead of the first tag's.
 
         Returns a dict: {(period_end, period_type): value}
         where period_end is a date string and period_type is
@@ -707,7 +759,7 @@ class EdgarFundamentalsFetcher:
                 # Merge: only add periods not already covered by a
                 # higher-priority tag
                 for key, value in tag_result.items():
-                    if key not in merged_result:
+                    if key not in merged_result or (largest and value > merged_result[key]):
                         merged_result[key] = value
 
         return merged_result
@@ -1093,6 +1145,17 @@ class EdgarFundamentalsFetcher:
                 else:
                     q4[field] = None
 
+            # Gross profit tagged in some periods and derived in others doesn't
+            # subtract (EXEL's Q4 came out at 1.6x revenue): use the cost line
+            # throughout, or leave it empty.
+            year = (fy_rec, q1, q2, q3)
+            if len({bool(r.get('_gp_tagged')) for r in year}) > 1:
+                costs = [r.get('_cost') for r in year]
+                q4['gross_profit'] = (
+                    q4['revenue'] - (costs[0] - sum(costs[1:]))
+                    if q4['revenue'] is not None and None not in costs else None)
+            drop_impossible_gross_profit(q4)
+
             # Instant fields: copy from FY (same point-in-time snapshot)
             for field in self.INSTANT_FIELDS:
                 q4[field] = fy_rec.get(field)
@@ -1236,7 +1299,8 @@ class EdgarFundamentalsFetcher:
         # Inputs to derived columns (not stored themselves)
         components = {
             name: self._extract_facts(facts_json, name, start_date, end_date,
-                                      tags=tags, instant=name in COMPONENT_INSTANT)
+                                      tags=tags, instant=name in COMPONENT_INSTANT,
+                                      largest=name in LARGEST_WINS)
             for name, tags in COMPONENT_TAGS.items()
         }
 
@@ -1318,6 +1382,8 @@ class EdgarFundamentalsFetcher:
             if not any(record.get(f) is not None for f in data_fields):
                 continue
 
+            record['_gp_tagged'] = record.get('gross_profit') is not None
+            record['_cost'] = components['cost_of_revenue_incl_da'].get(key)
             derive_fields(record, {name: values.get(key)
                                    for name, values in components.items()})
 
@@ -1328,10 +1394,12 @@ class EdgarFundamentalsFetcher:
                 if ocf is not None and capex is not None:
                     record['free_cash_flow'] = ocf - capex
 
-            # Compute ratios
-            record.update(self._compute_ratios(record))
-
             records.append(record)
+
+        settle_gross_profit(records)
+        for record in records:
+            drop_impossible_gross_profit(record)
+            record.update(self._compute_ratios(record))
 
         self.logger.info(
             f"Extracted {len(records)} periods for {ticker} "
@@ -1353,6 +1421,10 @@ class EdgarFundamentalsFetcher:
             self.logger.info(
                 f"Derived {len(derived_q4)} Q4 record(s) for {ticker}"
             )
+
+        for record in records:
+            record.pop('_cost', None)
+            record.pop('_gp_tagged', None)
 
         # Save to DB
         if save_to_db and self.db_config:

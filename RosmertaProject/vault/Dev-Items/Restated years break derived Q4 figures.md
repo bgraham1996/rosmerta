@@ -1,0 +1,31 @@
+---
+FileType: 🚥 Dev Item
+Type: Bug
+Status: Backlog
+Priority: 🟡
+Bucket: ingestion
+Cycle:
+DependsOn:
+StartDate:
+EndDate:
+tags:
+---
+> [!info] 2026-12-23: found while fixing [[Gross profit wrong for some filers]].
+
+# Summary
+Q4 is derived as full year − (Q1 + Q2 + Q3), taking the latest filing for each. When a company restates a year for a spin-off or disposal, the full year is on the new basis and the quarters may not be, so Q4 is nonsense in **every** column.
+
+Examples of derived Q4 revenue: MMM 2022 $0.011bn, MA 2022 −$3.7bn, DD 2023 −$2.6bn, IBM 2019 and 2020 about $2bn, PFE 2018 and 2019 under $2bn. A rough scan (Q4 under half or over twice the other quarters' average, since 2015) lists 34 rows, but some are real: SMG is seasonal, MRNA and SMR are lumpy.
+
+Trailing-year sums that end on that Q4 still add up to the restated year. The next three quarters' don't, so those TTM multiples and growth figures are wrong.
+
+# Development Plan
+- [ ] Keep facts by filing, and derive Q4 only from a full year and quarters on the same basis (e.g. as first reported).
+- [ ] When they can't be matched, leave Q4 empty rather than store it.
+- [ ] Add these rows to the `implausible` kind of `check fundamentals`.
+
+# Links
+##### Relevant Docs
+- `price_retrival/edgar_api.py` (`_derive_q4_records`), `project/design/financials-coverage.md` D10.
+##### Prerequisite for
+- [[XGBoost Model]].
