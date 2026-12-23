@@ -42,7 +42,7 @@ def _log_returns(close):
 
 @feature("ret")
 def ret(close, bars):
-    """Return over the last ``bars`` bars."""
+    """Return over the last N ``bars``."""
     return close / close.shift(bars) - 1.0
 
 

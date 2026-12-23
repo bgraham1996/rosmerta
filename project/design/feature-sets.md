@@ -1,6 +1,6 @@
 # Feature sets — design
 
-Status: **decided 2026-12-22; phases 1–3 (registry, builder, v1 features) built 2026-12-23.** D7, D8, D10 decided by bg on 2026-12-21; D5 grew
+Status: **decided 2026-12-22; phases 1–4 (registry, builder, v1 features, CLI) built 2026-12-23.** D7, D8, D10 decided by bg on 2026-12-21; D5 grew
 into a targets registry (D11–D15), whose calls bg answered on 2026-12-22. Board item:
 `RosmertaProject/vault/Dev-Items/Feature Generation Workflow.md` (Cycle 8 main item). First
 consumers: `Basic clustering analysis`, then `XGBoost Model`. Builds on `price-models.md` (the
@@ -417,7 +417,7 @@ Each phase is usable on its own and has tests on the FakeDB/fixture panels (no D
 3. **Done 2026-12-23. v1 features** (`price.py`, `relative.py`, `fundamental.py`) and the `v1` set. Values checked
    against the snapshot models (`stock_stats`, `relative_metrics`, `multiples_snapshot`) at one
    date, so the two paths can't drift.
-4. **CLI** (`features list|show|build|coverage`) and a prod run of `v1`, with timings and coverage
+4. **Done 2026-12-23. CLI** (`features list|show|build|coverage`) and a prod run of `v1`, with timings and coverage
    in *Findings*.
 5. **Targets** (`targets.py`, D11–D13): `@target`, `Target`, `kind` / `direction` / horizon, the
    two v1 targets and the horizon trim, with a test that each target reads only bars *t*+1 …
@@ -496,6 +496,16 @@ columns, not "about 35", because each value multiple comes raw, vs its own 5 yea
 - **Suspect source data**, passed through unchanged: CTVA −82% on 2026-07-17 (looks like an unadjusted
   spin-off) distorts its returns, volatility and stretch; gross margin is above 100% for CAT
   (May 2024 – Mar 2025) and EXEL (Aug 2021 – Mar 2022), which can't be right.
+
+**Phase 4 (2026-12-23)** (`main.py`, `tests/test_cli_features.py`):
+- `features build` prints a summary, and writes only with `--out`. It checks the path first, and won't
+  overwrite a file without `--force`.
+- **CSV by default, not Parquet.** `.parquet` works only if `pyarrow` is installed, and it isn't: pandas 3
+  switches its text columns to `pyarrow` storage across the whole app once it is, too wide a change
+  for a file format. Revisit if CSVs get slow (2026 so far: 23,490 rows, 17 MB).
+- `features coverage` lists the thinnest first, over all rows and on the last day; `--by-stock` turns
+  it round.
+- Phase 6 (the cache) isn't needed: the full `v1` build takes about 8 s.
 
 ## Open questions
 

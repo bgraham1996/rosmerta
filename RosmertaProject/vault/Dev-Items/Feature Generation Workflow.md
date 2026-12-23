@@ -10,7 +10,8 @@ StartDate: 2026-09-20
 EndDate: 
 tags: 
 ---
-> [!info] 2026-12-23: **phase 3 built**: the 41-column `v1` set (`features/sets.py`), pinned to the snapshot models by `tests/test_feature_v1.py`. Prod: 162,452 rows in 7.9 s. Only 16 of 97 stocks have every column on the last day (fundamentals gaps), which matters for [[Basic clustering analysis]]. Next: phase 4, the `rosmerta features` CLI.
+> [!info] 2026-12-23: **phase 4 built**: `rosmerta features list | show | build | coverage`. That completes the feature side of the design; targets (phase 5) wait for [[XGBoost Model]], and the cache (phase 6) isn't needed. Next user: [[Basic clustering analysis]].
+> [!info] 2026-12-23: **phase 3 built**: the 41-column `v1` set (`features/sets.py`), pinned to the snapshot models by `tests/test_feature_v1.py`. Prod: 162,452 rows in 7.9 s. Only 16 of 97 stocks have every column on the last day (fundamentals gaps), which matters for [[Basic clustering analysis]].
 > [!info] 2026-12-23: **phase 2 built** (`features/data.py`, `features/build.py`, `tests/test_feature_build.py`): one source per universe, a view per timeframe, the point-in-time builder with coverage, and a look-ahead check over every feature. Trial on prod: 162,452 rows × 41 columns in 1.8 s.
 > [!info] 2026-12-23: **phase 1 built** (`features/registry.py`, `tests/test_feature_registry.py`): registry, specs, transforms, sets and fingerprints, and the lookahead guard on indicators. Details in `feature-sets.md`, *As built*.
 > [!info] 2026-12-22: **all design calls answered** (bg): D12 8% drop and excess return over the universe; D13 a fixed % to start; D15 the valuation score sits in the lens as the baseline. A second (drop) model isn't worth training yet: both targets get defined, the return model is trained first. `feature-sets.md` is ready to build.
@@ -46,4 +47,4 @@ A reusable **feature-generation** step that turns raw price/fundamental data int
 - [x] Registry and specs: `@feature`, `Feature`, keys, transforms, `FeatureSet` composition and fingerprints; `lookahead` flag on `@register` (design phase 1).
 - [x] `FeatureData` per universe + timeframe and the point-in-time builder, with the truncation test over every feature (phase 2).
 - [x] v1 features and set, checked against the snapshot models (phase 3).
-- [ ] `rosmerta features list|show|build|coverage` and a prod run (phase 4).
+- [x] `rosmerta features list|show|build|coverage` and a prod run (phase 4).

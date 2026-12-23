@@ -85,6 +85,8 @@ def build(conn, feature_set, as_of=None, start=None, min_coverage=0.0, source=No
     source = source or load_source(conn, fs.universe or DEFAULT_UNIVERSE)
     if as_of is not None:
         source = source.cut(as_of)
+        if source.comparison.closes.empty:
+            raise ValueError(f"No stored prices on or before {pd.Timestamp(as_of).date()}")
     views = {}
 
     def view(timeframe):

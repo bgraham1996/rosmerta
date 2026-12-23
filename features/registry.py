@@ -48,6 +48,12 @@ class FeatureDef:
     version: int        # bump when the maths changes; part of a set's fingerprint
     timeframes: tuple = TIMEFRAMES      # where the maths makes sense
 
+    @property
+    def summary(self):
+        """First sentence of the function's docstring, for listings."""
+        text = " ".join((self.fn.__doc__ or "").split("\n\n")[0].split()).replace("``", "")
+        return re.split(r"(?<=\.)\s", text)[0].rstrip(".:")
+
 
 def feature(name, *, inputs="close", scope="series", version=1, timeframes=TIMEFRAMES):
     """Decorator that registers a feature function under ``name``.

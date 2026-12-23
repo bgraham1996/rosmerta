@@ -14,7 +14,7 @@ ReviewCount: "0"
 
 **Planned 2026-12-21** (bg agreed the proposal: the main item, the extras and the cut order, and wants to start on the ML side now). [[Cycle 7]] closed the same day with all but the carry-over done.
 
-1. **Feature sets** (main): [[Feature Generation Workflow]]. A registry of features in the indicator style, each spec pinned to one timeframe and parameter set, and named feature sets that recombine freely. Design doc first: `project/design/feature-sets.md` (decided 2026-12-22; phases 1–3 built 2026-12-23).
+1. **Feature sets** (main): [[Feature Generation Workflow]]. A registry of features in the indicator style, each spec pinned to one timeframe and parameter set, and named feature sets that recombine freely. Design doc first: `project/design/feature-sets.md` (decided 2026-12-22; phases 1–4 built 2026-12-23).
 2. **First use:** [[Basic clustering analysis]] over the `v1` matrix at a date.
 3. **Reliability:** [[Reliable Flex trades step]]. The trades step failed on 3 of the last 4 nights (IB's "could not be generated" throttle, probably IB's end-of-day processing around 17:30 New York). Fixing it lets [[Scheduled data refresh]] close.
 4. **Futures in the analysis layer:** [[Futures in Asset and Market]].
@@ -31,7 +31,7 @@ ReviewCount: "0"
 
 > [!info] Suggested order:
 > 1. ~~bg answers the feature-set design calls~~ (all answered by 2026-12-22).
-> 2. ~~Registry and specs, then the builder with the point-in-time test, then the v1 features~~ (done 2026-12-23), then the CLI.
+> 2. ~~Registry and specs, then the builder with the point-in-time test, then the v1 features and CLI~~ (done 2026-12-23).
 > 3. The trades-step timing check can run alongside: it needs a couple of manual Flex requests at different times, at least 15 minutes apart.
 > 4. Clustering on the v1 matrix.
 > 5. Futures in Asset and Market.

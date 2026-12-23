@@ -184,6 +184,11 @@ Conventions). Command groups:
 - `metrics [--lists core,holdings] [--symbol S] [--sort operating_margin] [--as-of]` — derived
   fundamental metrics per stock, point in time (`price_models/fundamental_metrics.py`).
   Read-only.
+- `features list` / `features show SET` — registered features, named sets, keys and fingerprint
+  (no DB). `features build SET [--as-of] [--start] [--min-coverage] [--out FILE [--force]]` — build
+  the matrix; writes only to the file you name (`.csv`, `.csv.gz`; `.parquet` only if `pyarrow` is
+  installed, which it isn't on purpose: pandas 3 would switch string storage app-wide).
+  `features coverage SET [--by-stock]` — how much of it has values. Read-only connection.
 - `dashboard` — launch Dash.
 
 `main.py` imports fetcher modules lazily *inside* each command so the CLI starts fast and a
@@ -566,10 +571,10 @@ reads them back.
 
 ### `features/` — feature sets for ML (read-only, being built)
 
-Design and build plan: `project/design/feature-sets.md`. Phases 1–3 are built (2026-12-23):
+Design and build plan: `project/design/feature-sets.md`. Phases 1–4 are built (2026-12-23):
 the registry and specs (`registry.py`), the data layer and builder (`data.py`, `build.py`), and the
 v1 features (`price.py`, `relative.py`, `fundamental.py`) with the 41-column `v1` set (`sets.py`).
-No CLI yet (phase 4).
+The CLI is `rosmerta features …`. Targets (phase 5) wait for the XGBoost work.
 - `@feature(name, inputs=, scope=, version=)` registers a function; `Feature(name, timeframe,
   **params)` pins it. The `key` (`ret(bars=21)@daily`) is its identity and column name, with
   defaults written in. `.rank()` / `.zscore()` add a cross-sectional transform.
@@ -592,7 +597,8 @@ No CLI yet (phase 4).
   features read the shared `multiples` / `metrics` inputs, so add one there, not by hand.
 - `timeframes=` on `@feature` limits where a feature's maths is valid. Window parameters are `bars`.
 - Not point in time: watchlist membership and tags are today's, so there is survivorship bias.
-- Tested in `tests/test_feature_registry.py`, `test_feature_build.py` and `test_feature_v1.py`.
+- Tested in `tests/test_feature_registry.py`, `test_feature_build.py`,
+  `test_feature_v1.py` and `test_cli_features.py`.
 
 ### `dashboards/` — Dash app
 

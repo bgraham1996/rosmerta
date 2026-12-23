@@ -6,6 +6,8 @@ dist/
 wheels/
 *.egg-info
 *.csv
+*.csv.gz
+*.parquet
 # Virtual environments
 .venv
 .png
