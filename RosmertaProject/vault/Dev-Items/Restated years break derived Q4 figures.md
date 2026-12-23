@@ -15,7 +15,7 @@ tags:
 # Summary
 Q4 is derived as full year − (Q1 + Q2 + Q3), taking the latest filing for each. When a company restates a year for a spin-off or disposal, the full year is on the new basis and the quarters may not be, so Q4 is nonsense in **every** column.
 
-Examples of derived Q4 revenue: MMM 2022 $0.011bn, MA 2022 −$3.7bn, DD 2023 −$2.6bn, IBM 2019 and 2020 about $2bn, PFE 2018 and 2019 under $2bn. A rough scan (Q4 under half or over twice the other quarters' average, since 2015) lists 34 rows, but some are real: SMG is seasonal, MRNA and SMR are lumpy.
+Examples of derived Q4 revenue: MMM 2022 $0.011bn, MA 2022 −$3.7bn, DD 2023 −$2.6bn, IBM 2019 and 2020 about $2bn, PFE 2018 and 2019 under $2bn. HON is hit in three years running: Q4 revenue of $5.8bn (2023), $9.2bn (2024) and $14.3bn (2025), and a 57% gross margin in Q4 2024 where about 38% is right. A rough scan (Q4 under half or over twice the other quarters' average, since 2015) lists 34 rows, but some are real: SMG is seasonal, MRNA and SMR are lumpy.
 
 Trailing-year sums that end on that Q4 still add up to the restated year. The next three quarters' don't, so those TTM multiples and growth figures are wrong.
 

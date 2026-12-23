@@ -1,16 +1,17 @@
 ---
 FileType: 🚥 Dev Item
 Type: Bug
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: ingestion
 Cycle:
 DependsOn:
 StartDate: 2026-12-23
-EndDate:
+EndDate: 2026-12-23
 tags:
 ---
-> [!info] 2026-12-23: **fetcher fixed, prod not reloaded yet.** Causes and rules: `project/design/financials-coverage.md` D10. The reload changes 188 stored periods over 21 stocks; since 2021 only CAT and HON matter.
+> [!info] 2026-12-23: **fixed, and prod reloaded the same day** (bg approved). Causes and rules: `project/design/financials-coverage.md` D10. The reload changed 188 gross profit values over 21 stocks and nothing else (plus two new periods for A). None is above revenue now.
+> HON Q4 2024 got worse (37% → 57%): that year is restated, so it belongs to [[Restated years break derived Q4 figures]].
 > [!info] 2026-12-23: filed from [[Feature Generation Workflow]] phase 3 (bg agreed). Fix before training any model.
 
 # Summary
@@ -27,7 +28,7 @@ It feeds `gross_margin` in `rosmerta metrics` and the `v1` feature set. The valu
 - [x] Trace EXEL, CRL, IBM, DD, LLY and VZ with `check edgar-tags SYMBOL --column gross_profit`.
 - [x] Never store a gross profit above revenue when revenue is positive: leave it empty instead. Negative gross profit is legitimate (ALB, MU).
 - [x] Add an `implausible` kind to `check fundamentals` for stored rows like these.
-- [ ] *(tests done; reload waiting on bg)* Tests in `tests/test_edgar_derived.py`, then reload with `bulk fundamentals --list core|holdings --replace` (it backs up to CSV first).
+- [x] Tests in `tests/test_edgar_derived.py`, then reload with `bulk fundamentals --list core|holdings --replace` (it backs up to CSV first).
 
 # Dependencies
 ##### Requires
