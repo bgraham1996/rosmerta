@@ -206,6 +206,11 @@ D5 trusted the first cost tag and mixed tagged with derived figures. Traced over
 Compared with prod: 188 of 6,797 periods change, 33 of them to empty; revenue and net income change
 nowhere. Since 2021 only CAT and HON change by more than a rounding. No figure above revenue remains.
 
+**Prod reloaded 2026-12-23** with `--replace` for `core` and `holdings`, after a `pg_dump` and CSV
+backups in `db_exports/`. A before/after comparison matched the above: only `gross_profit` and
+`gross_margin` changed, no row was lost, and A gained its new fiscal year. HON Q4 2024 went from 37% to
+57%, because its full year is restated and its quarters aren't.
+
 Known and left: CVS's margin steps from about 20% to 45% in 2023, when its cost tag stopped covering
 health-care costs. Derived Q4s of restated years are wrong in every column, not only this one (board:
 *Restated years break derived Q4 figures*).
