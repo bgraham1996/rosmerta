@@ -1,6 +1,6 @@
 # Feature sets — design
 
-Status: **decided 2026-12-22; phase 1 (registry and specs) built 2026-12-23.** D7, D8, D10 decided by bg on 2026-12-21; D5 grew
+Status: **decided 2026-12-22; phases 1 and 2 (registry, data and builder) built 2026-12-23.** D7, D8, D10 decided by bg on 2026-12-21; D5 grew
 into a targets registry (D11–D15), whose calls bg answered on 2026-12-22. Board item:
 `RosmertaProject/vault/Dev-Items/Feature Generation Workflow.md` (Cycle 8 main item). First
 consumers: `Basic clustering analysis`, then `XGBoost Model`. Builds on `price-models.md` (the
@@ -411,7 +411,7 @@ Each phase is usable on its own and has tests on the FakeDB/fixture panels (no D
    transforms (`rank`, `zscore`), `FeatureSet` composition and fingerprints, and the `lookahead`
    flag on `@register` with the five forward indicators marked. Tests: keys, composition algebra,
    that bridging a forward indicator raises.
-2. **Data and builder** (`data.py`, `build.py`): `FeatureData` over fixture panels; the as-of join
+2. **Done 2026-12-23. Data and builder** (`data.py`, `build.py`): `FeatureData` over fixture panels; the as-of join
    across timeframes; NaN and coverage. Tests: the point-in-time truncation test, run over every
    registered feature; weekly-on-daily alignment uses only completed weeks.
 3. **v1 features** (`price.py`, `relative.py`, `fundamental.py`) and the `v1` set. Values checked
@@ -445,6 +445,32 @@ Then `Basic clustering analysis` takes the `v1` matrix at one date (adding `scik
 - `family` expands lists, ranges and arrays, with every combination if several vary;
   `indicator_family` does the same for bridged indicators.
 - `@label` / `Label` weren't built: D11 replaced them with targets (phase 5).
+
+**Phase 2 (2026-12-23)** (`features/data.py`, `features/build.py`):
+- **One source, several views (D3):** `load_source(conn, universe)` gives a `UniverseSource`, and
+  `FeatureData(source, timeframe)` is a view of it, so a set mixing timeframes loads data once.
+- **`build(conn, set, …)`** takes the connection first, like the rest of the project. Rows are the
+  (date, symbol) pairs with a bar on the row frequency.
+- **Completed periods go by label:** a weekly bar counts from its Friday, a monthly one from the
+  last business day. In a week with no Friday session it shows on the next trading day: a day
+  late, never early.
+- **Own bars:** a series feature sees one stock's bars with its missing days left out, so `ret(21)`
+  is 21 of that stock's bars and one gap doesn't blank a whole window.
+- **`as_of` cuts the data before computing**, not just the rows. Share counts are put on today's split
+  basis before the cut, because prices already are: cutting first would make a pre-split market
+  cap 10× too small.
+- Infinite results become NaN. Hourly features join as each stock's last value of the day.
+- **Not point in time:** membership and tags are today's. The universe is the stocks watched *now*,
+  so past returns carry survivorship bias. Models trained on it will look better than they are.
+- **Phase 3 will probably add shared inputs** (multiples, metrics), so that seven value features
+  don't each rebuild the TTM table.
+
+**Findings on prod (read-only, 2026-12-23):** 97 stocks, 162,452 daily rows, data to 2026-12-18.
+- Load 3.9 s, daily OHLCV 3.2 s more, and hourly bars 3.6 s more if needed.
+- A 41-column trial set (returns, indicators on daily and weekly, ranks) built in 1.8 s. The Parquet
+  cache (phase 6) looks unnecessary.
+- Daily closes match `load_daily_closes` on every row. Builds cut at 2023-06-14 and 2026-03-31 match
+  the full build on every value.
 
 ## Open questions
 

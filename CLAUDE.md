@@ -566,8 +566,9 @@ reads them back.
 
 ### `features/` — feature sets for ML (read-only, being built)
 
-Design and build plan: `project/design/feature-sets.md`. Phase 1 (`features/registry.py`,
-2026-12-23) is the registry and specs only; no data loading, builder, real features or CLI yet.
+Design and build plan: `project/design/feature-sets.md`. Phases 1 and 2 are built (2026-12-23):
+the registry and specs (`registry.py`), and the data layer and builder (`data.py`, `build.py`).
+No real features, named sets or CLI yet (phases 3 and 4).
 - `@feature(name, inputs=, scope=, version=)` registers a function; `Feature(name, timeframe,
   **params)` pins it. The `key` (`ret(days=21)@daily`) is its identity and column name, with
   defaults written in. `.rank()` / `.zscore()` add a cross-sectional transform.
@@ -576,7 +577,17 @@ Design and build plan: `project/design/feature-sets.md`. Phase 1 (`features/regi
 - `FeatureSet` combines with `+` / `-`; `family` / `indicator_family` expand lists and ranges.
   `register_set` names one and fixes `rows` / `universe` (default daily, `core+holdings`).
   `fingerprint` hashes keys and versions, not `rows` / `universe`.
-- Tested in `tests/test_feature_registry.py`.
+- `build(conn, set, as_of=, start=, min_coverage=, source=)` → `(matrix, coverage)`: one row per
+  (date, symbol) that traded, one column per key, NaN never filled. A weekly or monthly value
+  shows only once its period has completed.
+- `load_source(conn, "core+holdings")` loads once and is reusable through `source=`; OHLCV and
+  hourly bars load only when a feature asks. `UniverseSource.cut(t)` is the data as known at *t*.
+- Series features run on each stock's **own bars** (missing days left out) and must return one value
+  per bar; panel features get date × symbol frames.
+- **Every registered feature must be in a registered set**: `tests/test_feature_build.py` checks
+  each for look-ahead (full history vs history cut at *t*) and fails if one isn't covered.
+- Not point in time: watchlist membership and tags are today's, so there is survivorship bias.
+- Tested in `tests/test_feature_registry.py` and `tests/test_feature_build.py`.
 
 ### `dashboards/` — Dash app
 

@@ -4,12 +4,15 @@ Design: ``project/design/feature-sets.md``. Read-only analysis code; nothing
 here writes to the database.
 """
 
+from features.build import build, compute, coverage_table
+from features.data import FeatureData, UniverseSource, load_source
 from features.registry import (
     Feature, FeatureDef, FeatureSet, apply_transforms, feature, get_set,
     list_features, list_sets, register_set,
 )
 
 __all__ = [
-    "Feature", "FeatureDef", "FeatureSet", "apply_transforms", "feature",
-    "get_set", "list_features", "list_sets", "register_set",
+    "Feature", "FeatureData", "FeatureDef", "FeatureSet", "UniverseSource",
+    "apply_transforms", "build", "compute", "coverage_table", "feature", "get_set",
+    "list_features", "list_sets", "load_source", "register_set",
 ]

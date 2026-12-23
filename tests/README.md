@@ -26,6 +26,8 @@ without secrets.
 - `test_feature_registry.py` — feature specs and sets (`features/registry.py`): keys,
   composition, fingerprints, the indicator bridge, and a check that every
   indicator's declared `lookahead` / `inputs` / `outputs` match what it does.
+- `test_feature_build.py` — the feature data layer and builder: the point-in-time check over
+  every bridged indicator and registered feature, timeframe alignment, coverage.
 - `test_bars.py` — OHLCV resampling in `utils/bars.py`.
 - `test_data_models.py` — the analysis layer (`Asset` / `Market`) computations,
   driven by an in-memory fake connection.
