@@ -12,9 +12,11 @@ are indexed by the bar's UTC start.
 
 from functools import cached_property
 
+import numpy as np
 import pandas as pd
 
 from features.registry import INPUTS, TIMEFRAMES
+from price_models import fundamental_metrics as fm
 from price_models import market_comparison as mc
 from utils.bars import OHLCV_AGG, RESAMPLE_RULES, session_day, session_day_sql
 
@@ -100,6 +102,25 @@ class UniverseSource:
         """Fundamentals rows with ``known_from``, the day each counts as public."""
         f = self.comparison.fundamentals
         return f.assign(known_from=mc.known_from(f))
+
+    @cached_property
+    def metrics(self):
+        """``{metric: date × symbol}``: derived fundamentals from each stock's
+        newest filing known that day. Like ``metrics_snapshot``, a figure the
+        newest filing lacks is NaN, not taken from an older one."""
+        prices = self.comparison.prices
+        table = fm.metrics_table(self.comparison.fundamentals).reset_index(drop=True)
+        table["row"] = np.arange(len(table), dtype=float)
+        row, _ = mc.asof_panel(table, "row", prices.index, prices.columns,
+                               mc.MAX_FUNDAMENTAL_AGE_DAYS)
+        known = row.notna().to_numpy()
+        at = row.to_numpy()[known].astype(int)
+        out = {}
+        for metric in fm.METRICS:
+            values = np.full(row.shape, np.nan)
+            values[known] = table[metric].to_numpy(float)[at]
+            out[metric] = pd.DataFrame(values, index=row.index, columns=row.columns)
+        return out
 
     def cut(self, as_of):
         """The same data as it stood at the close of ``as_of``.
@@ -190,6 +211,25 @@ class FeatureData:
             raise ValueError("Benchmarks aren't available on the hourly timeframe")
         return self._on_timeframe(self.source.comparison.benchmark_prices, "close")
 
+    def _daily_panels(self, panels):
+        """Panels built on daily dates, read as of this timeframe's bars."""
+        if self.timeframe == "hourly":
+            raise ValueError("Fundamentals panels aren't available on the hourly timeframe")
+        if self.timeframe == "daily":
+            return panels
+        return {k: p.reindex(self.close.index, method="ffill") for k, p in panels.items()}
+
+    @cached_property
+    def multiples(self):
+        """``market_comparison.multiples_panels``: P/E, P/S, yields and so on,
+        shared by every value feature."""
+        return self._daily_panels(mc.multiples_panels(self.source.comparison))
+
+    @cached_property
+    def metrics(self):
+        """``UniverseSource.metrics`` on this timeframe."""
+        return self._daily_panels(self.source.metrics)
+
     @property
     def fundamentals(self):
         """Long fundamentals with ``known_from``; features must respect it."""
@@ -208,6 +248,8 @@ class FeatureData:
         value = getattr(self, name)
         if symbol is None or name == "benchmarks":
             return value
+        if name in ("multiples", "metrics"):
+            raise ValueError(f"{name} is only for scope='panel' features")
         if name == "close":
             return value[symbol].dropna()
         if name == "ohlcv":

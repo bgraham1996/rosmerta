@@ -1,6 +1,6 @@
 # Feature sets — design
 
-Status: **decided 2026-12-22; phases 1 and 2 (registry, data and builder) built 2026-12-23.** D7, D8, D10 decided by bg on 2026-12-21; D5 grew
+Status: **decided 2026-12-22; phases 1–3 (registry, builder, v1 features) built 2026-12-23.** D7, D8, D10 decided by bg on 2026-12-21; D5 grew
 into a targets registry (D11–D15), whose calls bg answered on 2026-12-22. Board item:
 `RosmertaProject/vault/Dev-Items/Feature Generation Workflow.md` (Cycle 8 main item). First
 consumers: `Basic clustering analysis`, then `XGBoost Model`. Builds on `price-models.md` (the
@@ -414,7 +414,7 @@ Each phase is usable on its own and has tests on the FakeDB/fixture panels (no D
 2. **Done 2026-12-23. Data and builder** (`data.py`, `build.py`): `FeatureData` over fixture panels; the as-of join
    across timeframes; NaN and coverage. Tests: the point-in-time truncation test, run over every
    registered feature; weekly-on-daily alignment uses only completed weeks.
-3. **v1 features** (`price.py`, `relative.py`, `fundamental.py`) and the `v1` set. Values checked
+3. **Done 2026-12-23. v1 features** (`price.py`, `relative.py`, `fundamental.py`) and the `v1` set. Values checked
    against the snapshot models (`stock_stats`, `relative_metrics`, `multiples_snapshot`) at one
    date, so the two paths can't drift.
 4. **CLI** (`features list|show|build|coverage`) and a prod run of `v1`, with timings and coverage
@@ -462,8 +462,6 @@ Then `Basic clustering analysis` takes the `v1` matrix at one date (adding `scik
 - Infinite results become NaN. Hourly features join as each stock's last value of the day.
 - **Not point in time:** membership and tags are today's. The universe is the stocks watched *now*,
   so past returns carry survivorship bias. Models trained on it will look better than they are.
-- **Phase 3 will probably add shared inputs** (multiples, metrics), so that seven value features
-  don't each rebuild the TTM table.
 
 **Findings on prod (read-only, 2026-12-23):** 97 stocks, 162,452 daily rows, data to 2026-12-18.
 - Load 3.9 s, daily OHLCV 3.2 s more, and hourly bars 3.6 s more if needed.
@@ -471,6 +469,33 @@ Then `Basic clustering analysis` takes the `v1` matrix at one date (adding `scik
   cache (phase 6) looks unnecessary.
 - Daily closes match `load_daily_closes` on every row. Builds cut at 2023-06-14 and 2026-03-31 match
   the full build on every value.
+
+**Phase 3 (2026-12-23)** (`features/price.py`, `relative.py`, `fundamental.py`, `sets.py`): `v1` has 41
+columns, not "about 35", because each value multiple comes raw, vs its own 5 years and vs peers.
+- **MACD is a share of the price** (`macd_hist_pct`), not the raw `ind.macd` in D8. The raw histogram
+  is in dollars, so across stocks it mostly measures the share price. `atr_pct` does the same.
+- **Window parameters are `bars`, not `days`** (`ret(bars=21)@daily`, `ret(bars=4)@weekly`), since
+  `days=4` on weekly bars would mean four weeks.
+- **`beta` and `corr` are weekly features** over 104 weeks, and join daily rows as of the last
+  completed week.
+- **`fcf_yield` comparisons are differences**, not ratios: a yield can be zero or negative.
+- **No real industry or sector group means no `_vs_peers` value**, as in the fair-value model.
+- **A figure the newest filing lacks is NaN**, as in `metrics_snapshot`; it isn't taken from an older one.
+- **`@feature(timeframes=…)`** (new) refuses timeframes the maths doesn't fit, e.g. weekly bars for a
+  volatility annualised by 252.
+- **Shared inputs** `multiples` and `metrics` mean the TTM tables are built once per run.
+
+**Findings on prod (read-only, 2026-12-23):** 162,452 rows × 41, load 5.5 s, build 7.9 s.
+- Nine features spot-checked at 2024-06-14 and 2026-12-18 equal their snapshot models, gaps included.
+  Builds cut at 2023-06-14 and 2026-03-31 equal the full build.
+- **Few rows are complete:** 15% overall, and 16 of 97 stocks on 2026-12-18. The 23 price features are
+  complete for 95 of 97. The gaps are fundamentals: 12 foreign filers have none, and
+  `net_debt_to_op_income` (48%), `pfcf_vs_peers` (54%) and `gross_margin` (59%) are thin. So
+  **clustering can't just drop incomplete rows**: use the price features, or an imputer.
+- **Value features have long tails** (P/E up to 5,578). Use `.rank()` for clustering.
+- **Suspect source data**, passed through unchanged: CTVA −82% on 2026-07-17 (looks like an unadjusted
+  spin-off) distorts its returns, volatility and stretch; gross margin is above 100% for CAT
+  (May 2024 – Mar 2025) and EXEL (Aug 2021 – Mar 2022), which can't be right.
 
 ## Open questions
 

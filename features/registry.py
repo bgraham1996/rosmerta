@@ -3,8 +3,8 @@
 Three pieces:
 
 - ``@feature("ret", inputs="close")`` registers a plain function.
-- ``Feature("ret", "daily", days=21)`` pins one to a timeframe and parameters.
-  Its ``key``, ``ret(days=21)@daily``, is its identity: the matrix column name
+- ``Feature("ret", "daily", bars=21)`` pins one to a timeframe and parameters.
+  Its ``key``, ``ret(bars=21)@daily``, is its identity: the matrix column name
   and what a model records as an input.
 - ``FeatureSet`` is an ordered, duplicate-free collection of specs that combines
   with ``+`` and ``-``. ``register_set`` gives one a name.
@@ -28,7 +28,7 @@ import indicators
 
 TIMEFRAMES = ("hourly", "daily", "weekly", "monthly")
 ROW_FREQUENCIES = ("daily", "weekly", "monthly")
-INPUTS = ("close", "ohlcv", "fundamentals", "tags", "benchmarks")
+INPUTS = ("close", "ohlcv", "fundamentals", "tags", "benchmarks", "multiples", "metrics")
 SCOPES = ("series", "panel")
 DEFAULT_ROWS = "daily"
 DEFAULT_UNIVERSE = "core+holdings"
@@ -46,20 +46,24 @@ class FeatureDef:
     inputs: tuple       # names from INPUTS, passed to fn positionally in this order
     scope: str          # "series": one symbol at a time; "panel": date × symbol
     version: int        # bump when the maths changes; part of a set's fingerprint
+    timeframes: tuple = TIMEFRAMES      # where the maths makes sense
 
 
-def feature(name, *, inputs="close", scope="series", version=1):
+def feature(name, *, inputs="close", scope="series", version=1, timeframes=TIMEFRAMES):
     """Decorator that registers a feature function under ``name``.
 
     ``inputs`` (a name or a tuple of names from ``INPUTS``) says what the
     function takes as its leading arguments; the rest are its parameters. Values
-    must use only data known at each bar's close.
+    must use only data known at each bar's close. ``timeframes`` limits where it
+    can be used, e.g. daily only for volatility annualised by 252.
     """
     inputs = (inputs,) if isinstance(inputs, str) else tuple(inputs)
     if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
         raise ValueError(f"Feature name {name!r} must be lower_snake_case")
     if not inputs or set(inputs) - set(INPUTS):
         raise ValueError(f"Feature {name!r}: inputs must come from {', '.join(INPUTS)}; got {inputs}")
+    if not timeframes or set(timeframes) - set(TIMEFRAMES):
+        raise ValueError(f"Feature {name!r}: timeframes must come from {', '.join(TIMEFRAMES)}")
     if scope not in SCOPES:
         raise ValueError(f"Feature {name!r}: scope must be one of {', '.join(SCOPES)}; got {scope!r}")
 
@@ -68,7 +72,7 @@ def feature(name, *, inputs="close", scope="series", version=1):
         # Re-running the same module (a reload) is fine; a second function isn't.
         if old and (old.fn.__module__, old.fn.__qualname__) != (fn.__module__, fn.__qualname__):
             raise ValueError(f"Feature {name!r} is already registered by {old.fn.__module__}")
-        _FEATURES[name] = FeatureDef(name, fn, inputs, scope, version)
+        _FEATURES[name] = FeatureDef(name, fn, inputs, scope, version, tuple(timeframes))
         return fn
     return decorator
 
@@ -130,6 +134,8 @@ class Feature:
         if name not in _FEATURES:
             raise ValueError(f"Unknown feature: {name}")
         d = _FEATURES[name]
+        if timeframe in TIMEFRAMES and timeframe not in d.timeframes:
+            raise ValueError(f"Feature {name!r} only works on: {', '.join(d.timeframes)}")
         self._pin(name, timeframe, params, d.fn, len(d.inputs), f"Feature {name!r}")
 
     @classmethod
@@ -195,7 +201,7 @@ class Feature:
 
     @property
     def key(self):
-        """Stable identity, e.g. ``rank(ret(days=21)@daily)``."""
+        """Stable identity, e.g. ``rank(ret(bars=21)@daily)``."""
         key = self.base_key
         for t in self.transforms:
             key = f"{t}({key})"
@@ -274,7 +280,7 @@ class FeatureSet:
     @classmethod
     def family(cls, name, timeframe, /, **params):
         """One feature per combination of the list / range / array parameters:
-        ``family("ret", "daily", days=[5, 21, 63])``."""
+        ``family("ret", "daily", bars=[5, 21, 63])``."""
         return cls(Feature(name, timeframe, **p) for p in _expand(params))
 
     @classmethod

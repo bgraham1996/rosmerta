@@ -11,6 +11,7 @@ import indicators
 from features import Feature, FeatureData, FeatureSet, UniverseSource, build, feature, list_features, list_sets
 from features import data as fdata
 from features import registry
+from feature_sources import long_source
 from price_models import market_comparison as mc
 
 HOLIDAY = pd.Timestamp("2023-04-07")        # Good Friday: a week with no Friday bar
@@ -97,11 +98,11 @@ def toys(monkeypatch):
         return mc.asof_panel(early, "revenue", close.index, close.columns)[0]
 
 
-def assert_point_in_time(features, source):
+def assert_point_in_time(features, source, cuts=CUTS):
     for rows in ("daily", "weekly"):
         fs = FeatureSet(features, rows=rows)
         full, _ = build(None, fs, source=source)
-        for t in CUTS:
+        for t in cuts:
             cut, _ = build(None, fs, source=source.cut(t))
             past = full[full.index.get_level_values("date") <= pd.Timestamp(t)]
             assert len(cut) > 0
@@ -126,13 +127,17 @@ def test_every_bridged_indicator_is_point_in_time(source, timeframe):
     assert_point_in_time(bridged(timeframe), source)
 
 
-def test_every_registered_feature_is_point_in_time(source):
+def test_every_registered_feature_is_point_in_time():
     """Covers new features by itself: each must be in some registered set."""
     specs = {f for s in list_sets() for f in s}
     missing = {d.name for d in list_features()} - {f.name for f in specs if not f.is_indicator}
     assert not missing, f"not in any registered set, so not checked: {sorted(missing)}"
-    if specs:
-        assert_point_in_time(specs, source)
+    source, last_cut = long_source(), "2023-05-17"
+    # A feature with no values yet would pass without being tested
+    early, _ = build(None, FeatureSet(specs), source=source.cut(last_cut))
+    assert not [k for k in early if early[k].isna().all()]
+    assert_point_in_time(sorted(specs, key=lambda f: f.key), source,
+                         cuts=["2022-10-05", "2023-02-28", last_cut])
 
 
 def test_honest_toy_features_pass(source, toys):

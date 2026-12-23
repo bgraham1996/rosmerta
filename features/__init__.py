@@ -10,6 +10,8 @@ from features.registry import (
     Feature, FeatureDef, FeatureSet, apply_transforms, feature, get_set,
     list_features, list_sets, register_set,
 )
+# Importing these registers the features and named sets.
+from features import fundamental, price, relative, sets  # noqa: F401  isort: skip
 
 __all__ = [
     "Feature", "FeatureData", "FeatureDef", "FeatureSet", "UniverseSource",

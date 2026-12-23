@@ -215,7 +215,7 @@ rosmerta/
   db_config.py         # Loads the DB connection dict from .env
   data_models/         # Analysis layer: Asset / Market in __init__.py (read-only over the DB)
   indicators.py        # Technical-indicator registry (see docs/indicators.md)
-  features/            # Feature registry, pinned specs and feature sets for ML (being built)
+  features/            # Feature registry, pinned specs and feature sets for ML (`v1`: 41 features)
   dividend_analysis.py # Dividend metrics behind the dividend dashboard
   price_models/        # Price models and market comparison (read-only)
     market_comparison.py # Benchmarks, peer averages, relative metrics, valuation multiples

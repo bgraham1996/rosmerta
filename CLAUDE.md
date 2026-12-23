@@ -566,11 +566,12 @@ reads them back.
 
 ### `features/` — feature sets for ML (read-only, being built)
 
-Design and build plan: `project/design/feature-sets.md`. Phases 1 and 2 are built (2026-12-23):
-the registry and specs (`registry.py`), and the data layer and builder (`data.py`, `build.py`).
-No real features, named sets or CLI yet (phases 3 and 4).
+Design and build plan: `project/design/feature-sets.md`. Phases 1–3 are built (2026-12-23):
+the registry and specs (`registry.py`), the data layer and builder (`data.py`, `build.py`), and the
+v1 features (`price.py`, `relative.py`, `fundamental.py`) with the 41-column `v1` set (`sets.py`).
+No CLI yet (phase 4).
 - `@feature(name, inputs=, scope=, version=)` registers a function; `Feature(name, timeframe,
-  **params)` pins it. The `key` (`ret(days=21)@daily`) is its identity and column name, with
+  **params)` pins it. The `key` (`ret(bars=21)@daily`) is its identity and column name, with
   defaults written in. `.rank()` / `.zscore()` add a cross-sectional transform.
 - `Feature.indicator(name, timeframe, column=, **params)` bridges any indicator and raises on
   `lookahead` ones.
@@ -586,8 +587,12 @@ No real features, named sets or CLI yet (phases 3 and 4).
   per bar; panel features get date × symbol frames.
 - **Every registered feature must be in a registered set**: `tests/test_feature_build.py` checks
   each for look-ahead (full history vs history cut at *t*) and fails if one isn't covered.
+- Features reuse the snapshot models' maths (`price_stats`, `price_ranges`, `market_comparison`,
+  `fundamental_metrics`); `tests/test_feature_v1.py` pins them to each other. Value and quality
+  features read the shared `multiples` / `metrics` inputs, so add one there, not by hand.
+- `timeframes=` on `@feature` limits where a feature's maths is valid. Window parameters are `bars`.
 - Not point in time: watchlist membership and tags are today's, so there is survivorship bias.
-- Tested in `tests/test_feature_registry.py` and `tests/test_feature_build.py`.
+- Tested in `tests/test_feature_registry.py`, `test_feature_build.py` and `test_feature_v1.py`.
 
 ### `dashboards/` — Dash app
 
