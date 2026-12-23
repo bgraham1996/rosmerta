@@ -154,6 +154,17 @@ uv run main.py score --weights value=2,momentum=1,growth=1 --backtest
 The same ranking is on the dashboard's **Market vs Asset → Score** tab. See
 **[docs/valuation-score.md](docs/valuation-score.md)**.
 
+### Feature Sets
+```bash
+uv run main.py features list                 # registered features and named sets
+uv run main.py features show v1              # every feature in a set, and its fingerprint
+uv run main.py features coverage v1          # how much of the matrix has values
+
+# Build the matrix (one row per date and stock) and save it
+uv run main.py features build v1 --start 2024-01-01 --out v1.csv
+```
+Every value uses only what was known at that day's close. Stocks missing a figure keep a blank.
+
 ### Dashboard
 ```bash
 # Launch the Dash app (default 127.0.0.1:8050)
@@ -215,6 +226,7 @@ rosmerta/
   db_config.py         # Loads the DB connection dict from .env
   data_models/         # Analysis layer: Asset / Market in __init__.py (read-only over the DB)
   indicators.py        # Technical-indicator registry (see docs/indicators.md)
+  features/            # Feature registry, pinned specs and feature sets for ML (`v1`: 41 features)
   dividend_analysis.py # Dividend metrics behind the dividend dashboard
   price_models/        # Price models and market comparison (read-only)
     market_comparison.py # Benchmarks, peer averages, relative metrics, valuation multiples

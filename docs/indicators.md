@@ -207,10 +207,14 @@ Conventions to match the existing set:
   `ewm(alpha=1/window, min_periods=window, adjust=False)` (see `rsi`, `atr`,
   `adx`). This keeps a consistent smoothing convention across the registry.
 - **Need multiple columns?** Take the OHLCV `DataFrame` and read columns by name
-  (like `obv`/`vwap`), then call it with a list `source`.
-- **Forward-looking?** Require a `timestamp` column, sort by it, compute
+  (like `obv`/`vwap`), then call it with a list `source`. Declare it with
+  `@register("my_thing", inputs="ohlcv")`.
+- **Return a DataFrame?** Declare its columns: `outputs=("upper", "lower")`.
+- **Forward-looking?** Register it with `lookahead=True`, so it can't be used as a
+  model feature (`Feature.indicator` refuses it). Require a `timestamp` column, sort by it, compute
   positionally, and realign to the caller's index; leave bars whose lookahead
   runs past the end as `NaN` (see `_forward_windows` and `days_offset_gain`).
+- **Changing the maths later?** Bump `version=` so feature-set fingerprints change.
 - **Add a unit test** in `tests/test_indicators.py` against small,
   hand-verifiable inputs, and add the name to `test_*_registered`. The suite is
   DB-free (`uv run pytest`).

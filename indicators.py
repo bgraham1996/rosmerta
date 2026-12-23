@@ -8,7 +8,9 @@ params) used by ``Asset`` to store/look up indicators.
 
 Add a new indicator by writing a ``@register``-decorated function that takes a
 price series (or OHLCV DataFrame, e.g. ``obv``/``vwap``) plus keyword params and
-returns a Series/DataFrame aligned to the input index. No other wiring needed.
+returns a Series/DataFrame aligned to the input index. No other wiring needed,
+but declare what differs from the defaults: ``inputs="ohlcv"``, ``outputs=(…)``
+for a DataFrame result, and ``lookahead=True`` if it reads future bars.
 
 Built-ins: ``sma``, ``ema``, ``ema_arb``, ``rsi``, ``rsi_ema_cross``, ``macd``,
 ``bollinger``, ``atr``, ``stochastic``, ``adx``, ``obv``, ``vwap``, plus a
@@ -20,6 +22,7 @@ Full catalog, the ``Asset`` ``source=`` contract, and usage recipes live in
 """
 
 import inspect
+from dataclasses import dataclass
 
 import pandas as pd
 import numpy as np
@@ -27,31 +30,58 @@ from datetime import datetime as dt
 
 _REGISTRY ={}
 
-def register(name):
-    """Decorator that registers ``fn`` under ``name`` in ``_REGISTRY``."""
+
+@dataclass(frozen=True)
+class IndicatorInfo:
+    """What ``@register`` declares about an indicator, for code that uses it
+    without knowing it (the feature bridge in ``features/registry.py``)."""
+    lookahead: bool = False   # reads bars after the current one
+    inputs: str = "close"     # "close" (a price Series) or "ohlcv" (a DataFrame)
+    outputs: tuple = ()       # column names when it returns a DataFrame
+    version: int = 1          # bump when the maths changes
+
+
+_INFO = {}
+
+
+def register(name, *, lookahead=False, inputs="close", outputs=(), version=1):
+    """Decorator that registers ``fn`` under ``name`` in ``_REGISTRY``.
+
+    Mark anything that reads future bars ``lookahead=True``: it is then refused
+    as a model feature, where it would leak the future into training. The other
+    keywords are described on ``IndicatorInfo``.
+    """
+    if inputs not in ("close", "ohlcv"):
+        raise ValueError(f"Indicator {name!r}: inputs must be 'close' or 'ohlcv', not {inputs!r}")
+
     def decorator(fn):
         _REGISTRY[name] = fn
+        _INFO[name] = IndicatorInfo(lookahead, inputs, tuple(outputs), version)
         return fn
     return decorator
 
-def indicator_params(name):
-    """``{param: default}`` an indicator accepts after its input argument
-    (``inspect.Parameter.empty`` for a required one)."""
-    fn = _REGISTRY[name]
-    params = list(inspect.signature(fn).parameters.values())[1:]
+
+def indicator_info(name):
+    """The ``IndicatorInfo`` declared for a registered indicator."""
+    return _INFO[name]
+
+
+def fn_params(fn, n_inputs=1):
+    """``{param: default}`` for the parameters of ``fn`` after its first
+    ``n_inputs`` (data) arguments (``inspect.Parameter.empty`` if required)."""
+    params = list(inspect.signature(fn).parameters.values())[n_inputs:]
     return {p.name: p.default for p in params
             if p.kind in (p.POSITIONAL_OR_KEYWORD, p.KEYWORD_ONLY)}
 
 
-def check_params(name, params):
-    """Raise ``TypeError`` now, not at ``compute`` time, when ``params`` names
-    an argument the indicator doesn't take or leaves out a required one.
-    Indicators that accept ``**kwargs`` skip the unknown-name check."""
-    fn = _REGISTRY[name]
-    sig = list(inspect.signature(fn).parameters.values())[1:]
+def check_fn_params(fn, params, label, n_inputs=1):
+    """Raise ``TypeError`` when ``params`` names an argument ``fn`` doesn't
+    take or leaves out a required one. ``label`` opens the message. Functions
+    that accept ``**kwargs`` skip the check."""
+    sig = list(inspect.signature(fn).parameters.values())[n_inputs:]
     if any(p.kind == p.VAR_KEYWORD for p in sig):
         return
-    accepted = indicator_params(name)
+    accepted = fn_params(fn, n_inputs)
     unknown = sorted(set(params) - set(accepted))
     missing = sorted(p for p, d in accepted.items()
                      if d is inspect.Parameter.empty and p not in params)
@@ -63,7 +93,19 @@ def check_params(name, params):
             parts.append(f"unknown parameter(s) {', '.join(unknown)}")
         if missing:
             parts.append(f"missing required {', '.join(missing)}")
-        raise TypeError(f"Indicator {name!r}: {'; '.join(parts)}. It takes: {shown}")
+        raise TypeError(f"{label}: {'; '.join(parts)}. It takes: {shown}")
+
+
+def indicator_params(name):
+    """``{param: default}`` an indicator accepts after its input argument
+    (``inspect.Parameter.empty`` for a required one)."""
+    return fn_params(_REGISTRY[name])
+
+
+def check_params(name, params):
+    """``check_fn_params`` for a registered indicator, so a bad parameter fails
+    now, not at ``compute`` time."""
+    check_fn_params(_REGISTRY[name], params, f"Indicator {name!r}")
 
 
 class Indicator:
@@ -167,7 +209,7 @@ def rsi_ema_cross(prices, s_window=9, l_window=20, rsi_window=14, oversold=30):
     return (cross_up & oversold_now).astype(int)
 
 
-@register("bollinger")
+@register("bollinger", outputs=("upper", "middle", "lower"))
 def bollinger(prices, window=20, num_std=2):
     """Bollinger Bands as a DataFrame of ``upper``/``middle``/``lower``.
 
@@ -184,7 +226,7 @@ def bollinger(prices, window=20, num_std=2):
         'lower': lower
     })
 
-@register("obv")
+@register("obv", inputs="ohlcv")
 def obv(data, window=None):
     """On-Balance Volume from an OHLCV DataFrame.
 
@@ -195,7 +237,7 @@ def obv(data, window=None):
     direction = np.sign(data['close'].diff())
     return (data['volume'] * direction).cumsum()
 
-@register("vwap")
+@register("vwap", inputs="ohlcv")
 def vwap(data, window=20):
     """Rolling Volume-Weighted Average Price over ``window`` bars.
 
@@ -205,7 +247,7 @@ def vwap(data, window=20):
     return (typical_price * data['volume']).rolling(window).sum() / data['volume'].rolling(window).sum()
 
 
-@register("macd")
+@register("macd", outputs=("macd", "signal", "histogram"))
 def macd(prices, fast=12, slow=26, signal=9):
     """MACD as a DataFrame of ``macd``/``signal``/``histogram``.
 
@@ -242,7 +284,7 @@ def _true_range(data):
     return ranges.max(axis=1)
 
 
-@register("atr")
+@register("atr", inputs="ohlcv")
 def atr(data, window=14):
     """Average True Range (Wilder) from an OHLC DataFrame.
 
@@ -253,7 +295,7 @@ def atr(data, window=14):
     return tr.ewm(alpha=1/window, min_periods=window, adjust=False).mean()
 
 
-@register("stochastic")
+@register("stochastic", inputs="ohlcv", outputs=("k", "d"))
 def stochastic(data, k=14, d=3):
     """Stochastic oscillator as a DataFrame of ``k`` (%K) and ``d`` (%D).
 
@@ -269,7 +311,7 @@ def stochastic(data, k=14, d=3):
     return pd.DataFrame({'k': percent_k, 'd': percent_d})
 
 
-@register("adx")
+@register("adx", inputs="ohlcv", outputs=("adx", "plus_di", "minus_di"))
 def adx(data, window=14):
     """Average Directional Index with +DI/-DI (Wilder) from an OHLC DataFrame.
 
@@ -301,7 +343,7 @@ def adx(data, window=14):
 
 # None typucal 'indicators, ie just things I want to calculate'
 
-@register("days_offset_gain")
+@register("days_offset_gain", lookahead=True, inputs="ohlcv")
 def days_offset_gain(data, days_ahead=20, bars_per_day=8, mode='pct', offset_column='close'):
     """Forward-looking gain: for each bar, the change in ``offset_column`` when
     looking ``days_ahead`` days ahead, measured in bars.
@@ -340,7 +382,7 @@ def days_offset_gain(data, days_ahead=20, bars_per_day=8, mode='pct', offset_col
     return values.reindex(data.index)
 
 
-@register("trading_days_offset_gain")
+@register("trading_days_offset_gain", lookahead=True, inputs="ohlcv", outputs=("abs", "pct"))
 def trading_days_offset_gain(data, days_ahead=20, offset_column='close'):
     """Forward gain ``days_ahead`` *trading days* ahead at the **same bar time**.
 
@@ -416,7 +458,7 @@ def _forward_windows(values, window):
     return sw[1:valid + 1], valid
 
 
-@register("max_forward_gain")
+@register("max_forward_gain", lookahead=True, inputs="ohlcv")
 def max_forward_gain(data, days_ahead=20, bars_per_day=8):
     """Maximum Favorable Excursion: best fractional gain achievable if bought at
     this bar's ``close`` and held for the next ``days_ahead`` days.
@@ -439,7 +481,7 @@ def max_forward_gain(data, days_ahead=20, bars_per_day=8):
     return pd.Series(out, index=d.index).reindex(data.index)
 
 
-@register("max_forward_drawdown")
+@register("max_forward_drawdown", lookahead=True, inputs="ohlcv")
 def max_forward_drawdown(data, days_ahead=20, bars_per_day=8):
     """Maximum Adverse Excursion: worst fractional drawdown suffered if bought at
     this bar's ``close`` and held for the next ``days_ahead`` days.
@@ -462,7 +504,7 @@ def max_forward_drawdown(data, days_ahead=20, bars_per_day=8):
     return pd.Series(out, index=d.index).reindex(data.index)
 
 
-@register("bars_to_target")
+@register("bars_to_target", lookahead=True, inputs="ohlcv")
 def bars_to_target(data, target=0.05, days_ahead=20, bars_per_day=8):
     """Number of bars ahead until the ``high`` first reaches ``target`` fractional
     gain above this bar's ``close``, within the next ``days_ahead`` days.

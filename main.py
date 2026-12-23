@@ -731,6 +731,193 @@ def _parse_weights(spec):
     return out
 
 
+# ─── Feature sets (read-only) ───────────────────────────────
+@cli.group()
+def features():
+    """Feature sets for ML: list, inspect and build them (read-only)."""
+
+
+_SET_DATES = [
+    click.option('--as-of', type=click.DateTime(['%Y-%m-%d']), default=None,
+                 help='Use only what was known at this day\'s close (default: all data)'),
+    click.option('--start', '-s', type=click.DateTime(['%Y-%m-%d']), default=None,
+                 help='First row date (features still warm up on earlier data)'),
+]
+
+
+def _set_dates(fn):
+    for option in reversed(_SET_DATES):
+        fn = option(fn)
+    return fn
+
+
+def _feature_set(name):
+    from features import get_set
+    try:
+        return get_set(name)
+    except ValueError as exc:
+        raise click.BadParameter(str(exc), param_hint='SET_NAME')
+
+
+def _build_features(feature_set, as_of, start, min_coverage=0.0):
+    """``(matrix, coverage)`` from the stored data, on a read-only connection."""
+    import psycopg2
+    from features import build
+    with console.status(f"Building {feature_set.name}…"):
+        conn = psycopg2.connect(**get_db_config())
+        try:
+            conn.set_session(readonly=True)
+            matrix, coverage = build(conn, feature_set, as_of=as_of, start=start,
+                                     min_coverage=min_coverage)
+        except ValueError as exc:
+            raise click.ClickException(str(exc))
+        finally:
+            conn.close()
+    if matrix.empty:
+        raise click.ClickException('No rows match those options.')
+    return matrix, coverage
+
+
+def _print_matrix_summary(feature_set, matrix):
+    dates = matrix.index.get_level_values('date')
+    complete = matrix.notna().all(axis=1)
+    last = complete.xs(dates.max(), level='date')
+    console.print(f"[bold]{feature_set.name}[/bold] ({feature_set.fingerprint}): "
+                  f"{len(matrix):,} {feature_set.rows} rows × {matrix.shape[1]} features, "
+                  f"{matrix.index.get_level_values('symbol').nunique()} stocks, "
+                  f"{dates.min():%Y-%m-%d} → {dates.max():%Y-%m-%d}")
+    console.print(f"Rows with every feature: {complete.mean():.0%}; "
+                  f"on {dates.max():%Y-%m-%d}: {int(last.sum())} of {len(last)} stocks")
+
+
+def _share(value):
+    style = 'green' if value >= 0.95 else 'yellow' if value >= 0.5 else 'red'
+    return f"[{style}]{value:.0%}[/{style}]"
+
+
+@features.command('list')
+def features_list():
+    """Registered features and named sets (no database needed).
+
+    Any indicator that doesn't look ahead can be a feature too.
+    """
+    from rich.markup import escape
+    import indicators
+    from features import list_features, list_sets
+    from features.registry import TIMEFRAMES
+
+    t = Table(title='Features')
+    for col in ('Name', 'Inputs', 'Timeframes', 'What it is'):
+        t.add_column(col)
+    for d in list_features():
+        t.add_row(f"[cyan]{d.name}[/cyan]", ', '.join(d.inputs),
+                  'any' if d.timeframes == TIMEFRAMES else ', '.join(d.timeframes),
+                  escape(d.summary))
+    console.print(t)
+    usable = [n for n in sorted(indicators._REGISTRY) if not indicators.indicator_info(n).lookahead]
+    console.print(f"[dim]Also usable, as ind.<name>: {', '.join(usable)}[/dim]")
+    t = Table(title='Sets')
+    for col in ('Name', 'Features', 'Rows', 'Universe', 'Fingerprint'):
+        t.add_column(col)
+    for s in list_sets():
+        t.add_row(f"[cyan]{s.name}[/cyan]", str(len(s)), s.rows, s.universe, s.fingerprint)
+    console.print(t)
+
+
+@features.command('show')
+@click.argument('set_name')
+def features_show(set_name):
+    """The features in SET_NAME, by key (no database needed)."""
+    from rich.markup import escape
+    s = _feature_set(set_name)
+    t = Table(title=f"{s.name}: {len(s)} features, {s.rows} rows over {s.universe}")
+    t.add_column('Key', style='cyan', overflow='fold')
+    t.add_column('Version', justify='right')
+    t.add_column('What it is')
+    for f in s:
+        t.add_row(escape(f.key), f.version, escape(f.definition.summary))
+    console.print(t)
+    console.print(f"Fingerprint: [bold]{s.fingerprint}[/bold] "
+                  "[dim](changes with the features or their versions)[/dim]")
+
+
+@features.command('build')
+@click.argument('set_name')
+@_set_dates
+@click.option('--min-coverage', type=click.FloatRange(0.0, 1.0), default=0.0, show_default=True,
+              help='Drop rows with a smaller share of features present')
+@click.option('--out', type=click.Path(dir_okay=False), default=None,
+              help='Write the matrix to this .csv, .csv.gz or .parquet file')
+@click.option('--force', is_flag=True, help='Overwrite --out if it exists')
+def features_build(set_name, as_of, start, min_coverage, out, force):
+    """Build SET_NAME's matrix: one row per date and stock.
+
+    Without --out it only prints a summary. Missing values stay missing.
+
+    \b
+    Example: rosmerta features build v1
+    Example: rosmerta features build v1 --start 2024-01-01 --out v1.csv
+    """
+    import importlib.util
+    from pathlib import Path
+    s = _feature_set(set_name)
+    # Check the file before the build, not after
+    if out:
+        path = Path(out)
+        if not path.name.endswith(('.csv', '.csv.gz', '.parquet')):
+            raise click.BadParameter('use a .csv, .csv.gz or .parquet file', param_hint='--out')
+        if path.suffix == '.parquet' and importlib.util.find_spec('pyarrow') is None:
+            raise click.BadParameter('Parquet needs pyarrow, which is not installed; '
+                                     'use .csv or .csv.gz', param_hint='--out')
+        if not path.parent.is_dir():
+            raise click.BadParameter(f'{path.parent} is not a directory', param_hint='--out')
+        if path.exists() and not force:
+            raise click.BadParameter(f'{path} exists; pass --force to overwrite it',
+                                     param_hint='--out')
+    matrix, _ = _build_features(s, as_of, start, min_coverage)
+    _print_matrix_summary(s, matrix)
+    if not out:
+        console.print('[dim]Nothing written; pass --out FILE to save the matrix.[/dim]')
+        return
+    with console.status(f"Writing {path}…"):
+        if path.suffix == '.parquet':
+            matrix.to_parquet(path)
+        else:
+            matrix.to_csv(path)
+    console.print(f"[green]✓[/green] Wrote {path} ({path.stat().st_size / 1e6:.1f} MB)",
+                  soft_wrap=True)
+
+
+@features.command('coverage')
+@click.argument('set_name')
+@_set_dates
+@click.option('--by-stock', is_flag=True, help='One row per stock instead of per feature')
+def features_coverage(set_name, as_of, start, by_stock):
+    """How much of SET_NAME's matrix has values, thinnest first.
+
+    Shows the share of all rows, and of the last day alone.
+    """
+    from rich.markup import escape
+    s = _feature_set(set_name)
+    matrix, coverage = _build_features(s, as_of, start)
+    end = matrix.index.get_level_values('date').max()
+    last = matrix.xs(end, level='date').notna()
+    if by_stock:
+        overall = coverage.drop(columns='all').mean()
+        latest = last.mean(axis=1).reindex(overall.index)     # NaN: no bar that day
+    else:
+        overall, latest = coverage['all'], last.mean()
+    t = Table(title=f"{s.name}: coverage by {'stock' if by_stock else 'feature'}")
+    t.add_column('Stock' if by_stock else 'Feature', style='cyan', overflow='fold')
+    t.add_column('All rows', justify='right')
+    t.add_column(f'{end:%Y-%m-%d}', justify='right')
+    for name in overall.sort_values(kind='stable').index:
+        now = latest[name]
+        t.add_row(escape(name), _share(overall[name]), '—' if now != now else _share(now))
+    console.print(t)
+    _print_matrix_summary(s, matrix)
+
+
 @cli.command('metrics')
 @click.option('--lists', 'lists', default='core,holdings', show_default=True,
               help='Comma-separated watchlists')

@@ -1,6 +1,6 @@
 # Feature sets — design
 
-Status: **decided 2026-12-22, ready to build.** D7, D8, D10 decided by bg on 2026-12-21; D5 grew
+Status: **decided 2026-12-22; phases 1–4 (registry, builder, v1 features, CLI) built 2026-12-23.** D7, D8, D10 decided by bg on 2026-12-21; D5 grew
 into a targets registry (D11–D15), whose calls bg answered on 2026-12-22. Board item:
 `RosmertaProject/vault/Dev-Items/Feature Generation Workflow.md` (Cycle 8 main item). First
 consumers: `Basic clustering analysis`, then `XGBoost Model`. Builds on `price-models.md` (the
@@ -407,17 +407,17 @@ costs nothing to add.
 
 Each phase is usable on its own and has tests on the FakeDB/fixture panels (no DB, no network).
 
-1. **Registry and specs** (`features/registry.py`): `@feature`, `Feature`, keys, parameter checks,
+1. **Done 2026-12-23. Registry and specs** (`features/registry.py`): `@feature`, `Feature`, keys, parameter checks,
    transforms (`rank`, `zscore`), `FeatureSet` composition and fingerprints, and the `lookahead`
    flag on `@register` with the five forward indicators marked. Tests: keys, composition algebra,
    that bridging a forward indicator raises.
-2. **Data and builder** (`data.py`, `build.py`): `FeatureData` over fixture panels; the as-of join
+2. **Done 2026-12-23. Data and builder** (`data.py`, `build.py`): `FeatureData` over fixture panels; the as-of join
    across timeframes; NaN and coverage. Tests: the point-in-time truncation test, run over every
    registered feature; weekly-on-daily alignment uses only completed weeks.
-3. **v1 features** (`price.py`, `relative.py`, `fundamental.py`) and the `v1` set. Values checked
+3. **Done 2026-12-23. v1 features** (`price.py`, `relative.py`, `fundamental.py`) and the `v1` set. Values checked
    against the snapshot models (`stock_stats`, `relative_metrics`, `multiples_snapshot`) at one
    date, so the two paths can't drift.
-4. **CLI** (`features list|show|build|coverage`) and a prod run of `v1`, with timings and coverage
+4. **Done 2026-12-23. CLI** (`features list|show|build|coverage`) and a prod run of `v1`, with timings and coverage
    in *Findings*.
 5. **Targets** (`targets.py`, D11–D13): `@target`, `Target`, `kind` / `direction` / horizon, the
    two v1 targets and the horizon trim, with a test that each target reads only bars *t*+1 …
@@ -427,6 +427,86 @@ Each phase is usable on its own and has tests on the FakeDB/fixture panels (no D
 6. **Cache** (D7 phase 2), only if phase 4 shows a build is slow.
 
 Then `Basic clustering analysis` takes the `v1` matrix at one date (adding `scikit-learn`).
+
+## As built
+
+**Phase 1 (2026-12-23)**, where it settles or differs from the decisions above:
+- **Keys include defaults:** `Feature.indicator("rsi", "daily")` and `…, window=14)` are one
+  feature, `ind.rsi(window=14)@daily`. Parameters are sorted, strings quoted, and `21.0` or a
+  numpy 21 counts as `21`.
+- **`@register` declares more than `lookahead`:** `inputs` (`close` or `ohlcv`), `outputs` (column
+  names) and `version`, so the bridge knows what to load and which columns exist. Tests check
+  all but `version` against what each indicator does.
+- **Multi-column indicators need `column=`**, using the indicator's own names, so MACD's is
+  `ind.macd(…)@daily:histogram`, not `:hist`.
+- **Fingerprints** also cover indicator and transform versions. They leave out `rows` and
+  `universe`, so a `ModelSpec` (D14) must record those two itself.
+- **Sets that disagree on `rows` or `universe` don't combine** (an error, not a silent pick).
+- `family` expands lists, ranges and arrays, with every combination if several vary;
+  `indicator_family` does the same for bridged indicators.
+- `@label` / `Label` weren't built: D11 replaced them with targets (phase 5).
+
+**Phase 2 (2026-12-23)** (`features/data.py`, `features/build.py`):
+- **One source, several views (D3):** `load_source(conn, universe)` gives a `UniverseSource`, and
+  `FeatureData(source, timeframe)` is a view of it, so a set mixing timeframes loads data once.
+- **`build(conn, set, …)`** takes the connection first, like the rest of the project. Rows are the
+  (date, symbol) pairs with a bar on the row frequency.
+- **Completed periods go by label:** a weekly bar counts from its Friday, a monthly one from the
+  last business day. In a week with no Friday session it shows on the next trading day: a day
+  late, never early.
+- **Own bars:** a series feature sees one stock's bars with its missing days left out, so `ret(21)`
+  is 21 of that stock's bars and one gap doesn't blank a whole window.
+- **`as_of` cuts the data before computing**, not just the rows. Share counts are put on today's split
+  basis before the cut, because prices already are: cutting first would make a pre-split market
+  cap 10× too small.
+- Infinite results become NaN. Hourly features join as each stock's last value of the day.
+- **Not point in time:** membership and tags are today's. The universe is the stocks watched *now*,
+  so past returns carry survivorship bias. Models trained on it will look better than they are.
+
+**Findings on prod (read-only, 2026-12-23):** 97 stocks, 162,452 daily rows, data to 2026-12-18.
+- Load 3.9 s, daily OHLCV 3.2 s more, and hourly bars 3.6 s more if needed.
+- A 41-column trial set (returns, indicators on daily and weekly, ranks) built in 1.8 s. The Parquet
+  cache (phase 6) looks unnecessary.
+- Daily closes match `load_daily_closes` on every row. Builds cut at 2023-06-14 and 2026-03-31 match
+  the full build on every value.
+
+**Phase 3 (2026-12-23)** (`features/price.py`, `relative.py`, `fundamental.py`, `sets.py`): `v1` has 41
+columns, not "about 35", because each value multiple comes raw, vs its own 5 years and vs peers.
+- **MACD is a share of the price** (`macd_hist_pct`), not the raw `ind.macd` in D8. The raw histogram
+  is in dollars, so across stocks it mostly measures the share price. `atr_pct` does the same.
+- **Window parameters are `bars`, not `days`** (`ret(bars=21)@daily`, `ret(bars=4)@weekly`), since
+  `days=4` on weekly bars would mean four weeks.
+- **`beta` and `corr` are weekly features** over 104 weeks, and join daily rows as of the last
+  completed week.
+- **`fcf_yield` comparisons are differences**, not ratios: a yield can be zero or negative.
+- **No real industry or sector group means no `_vs_peers` value**, as in the fair-value model.
+- **A figure the newest filing lacks is NaN**, as in `metrics_snapshot`; it isn't taken from an older one.
+- **`@feature(timeframes=…)`** (new) refuses timeframes the maths doesn't fit, e.g. weekly bars for a
+  volatility annualised by 252.
+- **Shared inputs** `multiples` and `metrics` mean the TTM tables are built once per run.
+
+**Findings on prod (read-only, 2026-12-23):** 162,452 rows × 41, load 5.5 s, build 7.9 s.
+- Nine features spot-checked at 2024-06-14 and 2026-12-18 equal their snapshot models, gaps included.
+  Builds cut at 2023-06-14 and 2026-03-31 equal the full build.
+- **Few rows are complete:** 15% overall, and 16 of 97 stocks on 2026-12-18. The 23 price features are
+  complete for 95 of 97. The gaps are fundamentals: 12 foreign filers have none, and
+  `net_debt_to_op_income` (48%), `pfcf_vs_peers` (54%) and `gross_margin` (59%) are thin. So
+  **clustering can't just drop incomplete rows**: use the price features, or an imputer.
+- **Value features have long tails** (P/E up to 5,578). Use `.rank()` for clustering.
+- **Suspect source data**, passed through unchanged: CTVA −82% on 2026-07-17 (looks like an unadjusted
+  spin-off) distorts its returns, volatility and stretch; gross margin is above 100% for CAT
+  (May 2024 – Mar 2025) and EXEL (Aug 2021 – Mar 2022), which can't be right.
+  Both are on the board: `CTVA price history not split-adjusted`, `Gross profit wrong for some filers`.
+
+**Phase 4 (2026-12-23)** (`main.py`, `tests/test_cli_features.py`):
+- `features build` prints a summary, and writes only with `--out`. It checks the path first, and won't
+  overwrite a file without `--force`.
+- **CSV by default, not Parquet.** `.parquet` works only if `pyarrow` is installed, and it isn't: pandas 3
+  switches its text columns to `pyarrow` storage across the whole app once it is, too wide a change
+  for a file format. Revisit if CSVs get slow (2026 so far: 23,490 rows, 17 MB).
+- `features coverage` lists the thinnest first, over all rows and on the last day; `--by-stock` turns
+  it round.
+- Phase 6 (the cache) isn't needed: the full `v1` build takes about 8 s.
 
 ## Open questions
 

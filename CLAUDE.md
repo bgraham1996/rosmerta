@@ -184,6 +184,11 @@ Conventions). Command groups:
 - `metrics [--lists core,holdings] [--symbol S] [--sort operating_margin] [--as-of]` — derived
   fundamental metrics per stock, point in time (`price_models/fundamental_metrics.py`).
   Read-only.
+- `features list` / `features show SET` — registered features, named sets, keys and fingerprint
+  (no DB). `features build SET [--as-of] [--start] [--min-coverage] [--out FILE [--force]]` — build
+  the matrix; writes only to the file you name (`.csv`, `.csv.gz`; `.parquet` only if `pyarrow` is
+  installed, which it isn't on purpose: pandas 3 would switch string storage app-wide).
+  `features coverage SET [--by-stock]` — how much of it has values. Read-only connection.
 - `dashboard` — launch Dash.
 
 `main.py` imports fetcher modules lazily *inside* each command so the CLI starts fast and a
@@ -559,7 +564,41 @@ parameters against the function's signature when constructed (`check_params`): a
 missing parameter raises `TypeError` listing the valid ones. `indicator_params(name)` lists them.
 Built-ins: `sma, ema, ema_arb, rsi, rsi_ema_cross, macd, bollinger, atr, stochastic, adx, obv, vwap`
 plus the forward-looking family; `docs/indicators.md` is the catalog. Add a new indicator by
-writing a `@register`-decorated function — no other wiring.
+writing a `@register`-decorated function — no other wiring. Declare what differs from the defaults:
+`inputs="ohlcv"`, `outputs=(…)` for a DataFrame result, **`lookahead=True` if it reads future bars**
+(the feature bridge refuses those), and bump `version` when its maths changes. `indicator_info(name)`
+reads them back.
+
+### `features/` — feature sets for ML (read-only, being built)
+
+Design and build plan: `project/design/feature-sets.md`. Phases 1–4 are built (2026-12-23):
+the registry and specs (`registry.py`), the data layer and builder (`data.py`, `build.py`), and the
+v1 features (`price.py`, `relative.py`, `fundamental.py`) with the 41-column `v1` set (`sets.py`).
+The CLI is `rosmerta features …`. Targets (phase 5) wait for the XGBoost work.
+- `@feature(name, inputs=, scope=, version=)` registers a function; `Feature(name, timeframe,
+  **params)` pins it. The `key` (`ret(bars=21)@daily`) is its identity and column name, with
+  defaults written in. `.rank()` / `.zscore()` add a cross-sectional transform.
+- `Feature.indicator(name, timeframe, column=, **params)` bridges any indicator and raises on
+  `lookahead` ones.
+- `FeatureSet` combines with `+` / `-`; `family` / `indicator_family` expand lists and ranges.
+  `register_set` names one and fixes `rows` / `universe` (default daily, `core+holdings`).
+  `fingerprint` hashes keys and versions, not `rows` / `universe`.
+- `build(conn, set, as_of=, start=, min_coverage=, source=)` → `(matrix, coverage)`: one row per
+  (date, symbol) that traded, one column per key, NaN never filled. A weekly or monthly value
+  shows only once its period has completed.
+- `load_source(conn, "core+holdings")` loads once and is reusable through `source=`; OHLCV and
+  hourly bars load only when a feature asks. `UniverseSource.cut(t)` is the data as known at *t*.
+- Series features run on each stock's **own bars** (missing days left out) and must return one value
+  per bar; panel features get date × symbol frames.
+- **Every registered feature must be in a registered set**: `tests/test_feature_build.py` checks
+  each for look-ahead (full history vs history cut at *t*) and fails if one isn't covered.
+- Features reuse the snapshot models' maths (`price_stats`, `price_ranges`, `market_comparison`,
+  `fundamental_metrics`); `tests/test_feature_v1.py` pins them to each other. Value and quality
+  features read the shared `multiples` / `metrics` inputs, so add one there, not by hand.
+- `timeframes=` on `@feature` limits where a feature's maths is valid. Window parameters are `bars`.
+- Not point in time: watchlist membership and tags are today's, so there is survivorship bias.
+- Tested in `tests/test_feature_registry.py`, `test_feature_build.py`,
+  `test_feature_v1.py` and `test_cli_features.py`.
 
 ### `dashboards/` — Dash app
 
