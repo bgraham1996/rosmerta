@@ -496,6 +496,7 @@ columns, not "about 35", because each value multiple comes raw, vs its own 5 yea
 - **Suspect source data**, passed through unchanged: CTVA −82% on 2026-07-17 (looks like an unadjusted
   spin-off) distorts its returns, volatility and stretch; gross margin is above 100% for CAT
   (May 2024 – Mar 2025) and EXEL (Aug 2021 – Mar 2022), which can't be right.
+  CTVA's was a stale price basis after its October 2026 spin-off, fixed in prod the same day.
   Both are on the board: `CTVA price history not split-adjusted`, `Gross profit wrong for some filers`.
 
 **Phase 4 (2026-12-23)** (`main.py`, `tests/test_cli_features.py`):
