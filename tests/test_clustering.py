@@ -132,7 +132,7 @@ def test_moves_command(run):
     out = run("moves", "--k", "2")
     assert out.exit_code == 0, out.output
     assert "P1●" in out.output and "P2●" not in out.output
-    assert "Too little history: NEW" in out.output and "same sector" in out.output
+    assert "too little history): NEW" in out.output and "same sector" in out.output
     only = run("moves", "--k", "2", "--symbol", "lone")
     assert only.exit_code == 0 and "LONE" in only.output
     assert run("moves", "--symbol", "NOPE", "--k", "2").exit_code == 1

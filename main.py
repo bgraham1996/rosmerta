@@ -124,6 +124,8 @@ def fetch_price(ticker, start, end, exchange, currency, bar_size, no_db):
     if df is None or df.empty:
         console.print(f"[red]No data retrieved for {ticker}[/red]")
         return
+    if fetcher.last_rebase:
+        console.print(f"[yellow]{fetcher.last_rebase}[/yellow]")
 
     # Summary table
     table = Table(title=f"{ticker} — {bar_size} Bars")
@@ -944,43 +946,41 @@ def _cluster_source(as_of):
     return source
 
 
-def _first_sectors(source):
-    """One sector per stock (alphabetically first, as ``sector_moves``)."""
-    tags = source.comparison.tags
-    return (tags[tags['category'] == 'sector'].sort_values('tag')
-            .drop_duplicates('symbol').set_index('symbol')['tag'])
-
-
-def _print_clusters(title, labels, notes, note_title, within, source, symbol):
-    held = set()
-    members = source.comparison.members
-    if 'lists' in members:
-        held = set(members.loc[members['lists'].str.contains('holdings', na=False), 'symbol'])
+def _cluster_report(as_of, mode, title, note_title, symbol, **options):
+    """Run one clustering and print it. Returns the report."""
+    from price_models import clustering as cl
+    try:
+        r = cl.report(_cluster_source(as_of), mode, **options)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    rows = r['clusters']
     if symbol:
         symbol = symbol.upper()
-        if symbol not in labels.index:
+        if symbol not in r['labels'].index:
             raise click.ClickException(f'{symbol} is not in any cluster (not in core or '
                                        'holdings, or too little history)')
-    t = Table(title=title)
+        rows = rows[rows['cluster'] == r['labels'][symbol]]
+    t = Table(title=title(r))
     t.add_column('#', justify='right')
     t.add_column('Stocks', justify='right')
     t.add_column(note_title)
     t.add_column('Move together', justify='right')
     t.add_column('Members')
-    for c in sorted(labels.unique()):
-        if symbol and labels[symbol] != c:
-            continue
-        names = [f"[bold]{s}●[/bold]" if s in held else s for s in labels.index[labels == c]]
-        value = within.get(c, float('nan'))
-        t.add_row(str(c), str(len(names)), notes[c],
-                  '—' if value != value else f'{value:+.2f}', ' '.join(names))
+    for c in rows.itertuples():
+        names = ' '.join(f'[bold]{s}[/bold]' if s.endswith('●') else s
+                         for s in c.members.split())
+        t.add_row(str(c.cluster), str(c.stocks), c.note,
+                  '—' if c.together != c.together else f'{c.together:+.2f}', names)
     console.print(t)
-
-
-def _print_comovement(co):
+    if r['silhouette'] is not None:
+        console.print(f"Silhouette {r['silhouette']:.2f} ({cl.strength(r['silhouette'])}); "
+                      f"agreement between methods {r['agreement']:.2f} (1 = identical groups)")
+    co = r['comovement']
     console.print(f"Average correlation of weekly returns beyond the market's: same cluster "
                   f"{co['same_cluster']:+.2f}, different clusters {co['different_cluster']:+.2f}, "
                   f"same sector {co['same_sector']:+.2f}")
+    if r['dropped']:
+        console.print(f"[dim]Left out (too little history): {', '.join(r['dropped'])}[/dim]")
 
 
 @cluster_cmd.command('moves')
@@ -1001,27 +1001,9 @@ def cluster_moves_cmd(as_of, k, weeks, symbol):
     Example: rosmerta cluster moves
     Example: rosmerta cluster moves --symbol NVDA
     """
-    from features import FeatureData
-    from price_models import clustering as cl
-    source = _cluster_source(as_of)
-    returns = FeatureData(source, 'weekly').close.pct_change(fill_method=None).tail(weeks)
-    try:
-        labels, dropped = cl.cluster_moves(returns, k)
-    except ValueError as exc:
-        raise click.ClickException(str(exc))
-    sectors = _first_sectors(source)
-    notes = {}
-    for c in sorted(labels.unique()):
-        names = labels.index[labels == c]
-        top = sectors.reindex(names).value_counts()
-        notes[c] = ', '.join(f'{s} {n}' for s, n in top.head(2).items()) or 'untagged'
-    co = cl.comovement(labels, cl.excess_returns(returns), sectors)
-    _print_clusters(f'Stocks that move together — {len(returns)} weeks to '
-                    f'{returns.index.max():%Y-%m-%d}', labels, notes, 'Main sectors',
-                    co['per_cluster'], source, symbol)
-    _print_comovement(co)
-    if dropped:
-        console.print(f"[dim]Too little history: {', '.join(dropped)}[/dim]")
+    _cluster_report(as_of, 'moves', lambda r: f"Stocks that move together — {r['weeks']} weeks to "
+                                              f"{r['as_of']:%Y-%m-%d}",
+                    'Main sectors', symbol, k=k, weeks=weeks)
 
 
 @cluster_cmd.command('behaviour')
@@ -1038,32 +1020,10 @@ def cluster_behaviour_cmd(as_of, k, method, symbol):
     A snapshot of the 23 price features, ranked across stocks. The groups change
     from week to week; for diversification use `cluster moves`.
     """
-    import pandas as pd
-    from features import FeatureData, build, get_set
-    from features.sets import PRICE_GROUPS
-    from price_models import clustering as cl
-    source = _cluster_source(as_of)
-    matrix, _ = build(None, get_set('price-ranked'), source=source,
-                      start=source.end - pd.Timedelta(days=10))
-    day = matrix.index.get_level_values('date').max()
-    groups = {g: [f.rank().key for f in fs] for g, fs in PRICE_GROUPS.items()}
-    try:
-        r = cl.cluster(matrix.xs(day, level='date'), k=k, method=method, groups=groups)
-    except ValueError as exc:
-        raise click.ClickException(str(exc))
-    returns = FeatureData(source, 'weekly').close.pct_change(fill_method=None).tail(52)
-    co = cl.comovement(r.labels, cl.excess_returns(returns), _first_sectors(source))
-    profile = cl.group_profile(r.profile, groups)
-    notes = {c: cl.describe(profile.loc[c]) for c in profile.index}
-    _print_clusters(f'Stocks behaving alike on {day:%Y-%m-%d} ({method}, k={r.k})', r.labels,
-                    notes, 'Against the other stocks', co['per_cluster'], source, symbol)
-    strength = ('weak: the groups run into each other' if r.silhouette < 0.25
-                else 'moderate' if r.silhouette < 0.5 else 'strong')
-    console.print(f'Silhouette {r.silhouette:.2f} ({strength}); '
-                  f'agreement between methods {r.agreement:.2f} (1 = identical groups)')
-    _print_comovement(co)
-    if r.dropped:
-        console.print(f"[dim]Missing a feature: {', '.join(r.dropped)}[/dim]")
+    _cluster_report(as_of, 'behaviour',
+                    lambda r: f"Stocks behaving alike on {r['as_of']:%Y-%m-%d} "
+                              f"({method}, k={r['k']})",
+                    'Against the other stocks', symbol, k=k, method=method)
 
 
 @cli.command('metrics')
@@ -1403,8 +1363,8 @@ def check_gaps(lists, bar_size, detail, no_stale, repair, apply_, max_windows):
 @click.option('--detail/--summary', default=False, show_default=True,
               help='List every finding, or one line per stock with counts per kind')
 @click.option('--kind', 'kinds', multiple=True,
-              type=click.Choice(['missing_quarter', 'missing_fields', 'label_clash', 'stale',
-                                 'no_data', 'behind_filings']),
+              type=click.Choice(['missing_quarter', 'missing_fields', 'label_clash', 'implausible',
+                                 'stale', 'no_data', 'behind_filings']),
               help='With --detail: only these kinds (repeatable)')
 @click.option('--symbol', 'symbols', multiple=True,
               help='Only these symbols (repeatable, case-insensitive)')
@@ -1419,7 +1379,7 @@ def check_fundamentals(lists, since, detail, kinds, symbols, as_of, filings):
     Q1-Q4 labels (which are wrong for 52/53-week fiscal years). Kinds:
     missing_quarter, missing_fields (revenue / net_income / cash_flow / shares /
     eps empty in a quarter), label_clash (two period ends under one fiscal-year
-    label), stale (latest period > 135 days old), no_data (no EDGAR rows) and,
+    label), implausible (gross profit above revenue), stale (latest period > 135 days old), no_data (no EDGAR rows) and,
     with --filings, behind_filings (a newer 10-Q/10-K is filed than stored).
 
     \b
@@ -1464,7 +1424,7 @@ def check_fundamentals(lists, since, detail, kinds, symbols, as_of, filings):
     title = f"Fundamentals — {', '.join(names)} — {scope}"
     kind_style = {fc.MISSING_QUARTER: 'red', fc.MISSING_FIELDS: 'yellow',
                   fc.LABEL_CLASH: 'magenta', fc.STALE: 'blue', fc.NO_DATA: 'red',
-                  fc.BEHIND_FILINGS: 'blue'}
+                  fc.BEHIND_FILINGS: 'blue', fc.IMPLAUSIBLE: 'red'}
 
     def d(ts):
         return '' if pd.isna(ts) else f"{ts:%Y-%m-%d}"

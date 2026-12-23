@@ -1,15 +1,16 @@
 ---
 FileType: 🚥 Dev Item
 Type: Bug
-Status: Backlog
+Status: In Progress
 Priority: 🟡
 Bucket: ingestion
 Cycle:
 DependsOn:
-StartDate:
+StartDate: 2026-12-23
 EndDate:
 tags:
 ---
+> [!info] 2026-12-23: **fetcher fixed, prod not reloaded yet.** Causes and rules: `project/design/financials-coverage.md` D10. The reload changes 188 stored periods over 21 stocks; since 2021 only CAT and HON matter.
 > [!info] 2026-12-23: filed from [[Feature Generation Workflow]] phase 3 (bg agreed). Fix before training any model.
 
 # Summary
@@ -22,11 +23,11 @@ Stored gross profit is higher than revenue, which is impossible, in at least one
 It feeds `gross_margin` in `rosmerta metrics` and the `v1` feature set. The valuation score doesn't use it.
 
 # Development Plan
-- [ ] CAT: when several cost tags exist for a period, take the total rather than the first match (e.g. the largest), and check that no other stock changes for the worse.
-- [ ] Trace EXEL, CRL, IBM, DD, LLY and VZ with `check edgar-tags SYMBOL --column gross_profit`.
-- [ ] Never store a gross profit above revenue when revenue is positive: leave it empty instead. Negative gross profit is legitimate (ALB, MU).
-- [ ] Add an `implausible` kind to `check fundamentals` for stored rows like these.
-- [ ] Tests in `tests/test_edgar_derived.py`, then reload with `bulk fundamentals --list core|holdings --replace` (it backs up to CSV first).
+- [x] CAT: when several cost tags exist for a period, take the total rather than the first match (e.g. the largest), and check that no other stock changes for the worse.
+- [x] Trace EXEL, CRL, IBM, DD, LLY and VZ with `check edgar-tags SYMBOL --column gross_profit`.
+- [x] Never store a gross profit above revenue when revenue is positive: leave it empty instead. Negative gross profit is legitimate (ALB, MU).
+- [x] Add an `implausible` kind to `check fundamentals` for stored rows like these.
+- [ ] *(tests done; reload waiting on bg)* Tests in `tests/test_edgar_derived.py`, then reload with `bulk fundamentals --list core|holdings --replace` (it backs up to CSV first).
 
 # Dependencies
 ##### Requires

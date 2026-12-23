@@ -118,3 +118,68 @@ def test_broker_net_revenue_wins(fetcher, monkeypatch):
 def test_tag_map_no_longer_stores_assets_as_liabilities():
     assert 'LiabilitiesAndStockholdersEquity' not in edgar_api.XBRL_TAG_MAP['total_liabilities']
     assert edgar_api.XBRL_TAG_MAP['revenue'][0] == 'RevenuesNetOfInterestExpense'
+
+
+# --- D10: gross profit stays consistent ----------------------------------------
+QUARTERS = [('01-01', '03-31'), ('04-01', '06-30'), ('07-01', '09-30')]
+
+
+def _year(q, fy):
+    """Three quarters and a full year of one tag, 2025 (None = not reported)."""
+    out = [_dur(f'2025-{a}', f'2025-{b}', v) for (a, b), v in zip(QUARTERS, q) if v is not None]
+    return out + ([_dur('2025-01-01', '2025-12-31', fy, '10-K')] if fy is not None else [])
+
+
+def _gp(got):
+    return [got[(p, 2025)]['gross_profit'] for p in ('Q1', 'Q2', 'Q3', 'Q4', 'FY')]
+
+
+def test_largest_cost_tag_wins(fetcher, monkeypatch):
+    """CAT-shaped: CostOfGoodsAndServicesSold is a small sub-item in the 10-K."""
+    got = _run(fetcher, monkeypatch, {
+        'Revenues': _year([100, 100, 100], 400),
+        'CostOfGoodsAndServicesSold': _year([None, None, None], 4),
+        'CostOfRevenue': _year([70, 70, 70], 290),
+    })
+    assert _gp(got) == [30, 30, 30, 20, 110]
+    assert got[('Q4', 2025)]['gross_margin'] == pytest.approx(0.2)
+    assert '_cost' not in got[('FY', 2025)] and '_gp_tagged' not in got[('Q4', 2025)]
+
+
+def test_q4_uses_costs_when_the_year_mixes_tagged_and_derived(fetcher, monkeypatch):
+    """AMGN-shaped: quarters tag GrossProfit a little below revenue - cost."""
+    got = _run(fetcher, monkeypatch, {
+        'Revenues': _year([100, 100, 100], 400),
+        'CostOfGoodsSold': _year([20, 20, 20], 82),
+        'GrossProfit': _year([75, 75, 75], None),
+    })
+    assert _gp(got) == [75, 75, 75, 78, 318]                  # Q4 not 318 - 225 = 93
+
+
+def test_partial_cost_line_is_not_used(fetcher, monkeypatch):
+    """CRL-shaped: the cost tag covers products only, as its tagged quarters show."""
+    got = _run(fetcher, monkeypatch, {
+        'Revenues': _year([100, 100, 100], 400),
+        'CostOfGoodsSold': _year([15, 15, 15], 60),
+        'GrossProfit': _year([38, 38, 38], None),
+    })
+    assert _gp(got) == [38, 38, 38, None, None]
+    assert got[('FY', 2025)]['gross_margin'] is None
+
+
+def test_one_stale_tagged_quarter_is_replaced(fetcher, monkeypatch):
+    """HON-shaped: Q3 revenue and cost restated, GrossProfit not."""
+    got = _run(fetcher, monkeypatch, {
+        'Revenues': _year([100, 100, 50], 300),
+        'CostOfGoodsSold': _year([60, 60, 32], 185),
+        'GrossProfit': _year([40, 40, 33], None),
+    })
+    assert _gp(got) == [40, 40, 18, 17, 115]
+
+
+def test_gross_profit_above_revenue_is_dropped_but_negative_kept(fetcher, monkeypatch):
+    got = _run(fetcher, monkeypatch, {
+        'Revenues': _year([100, 100, 100], 310),               # restated: Q4 revenue 10
+        'GrossProfit': _year([-5, 50, 50], 150),
+    })
+    assert _gp(got) == [-5, 50, 50, None, 150]

@@ -177,6 +177,7 @@ def test_ib_price_save_failure_raises_instead_of_looking_empty(monkeypatch):
     f = IBStockDataFetcher(db_config={"dummy": True})
     f.ib, f.db_conn = _IB(), _DB()
     monkeypatch.setattr(f, "_get_or_create_stock", lambda *a: 207)
+    monkeypatch.setattr("price_retrival.ib_api.read_bars", lambda *a, **k: [])  # nothing stored
     monkeypatch.setattr(f, "_save_bars_to_db", lambda *a, **k: False)
     with pytest.raises(RuntimeError, match="saving 1 1 hour bars for OKLO"):
         f.get_hourly_bars("OKLO", "2026-12-09", "2026-12-11")

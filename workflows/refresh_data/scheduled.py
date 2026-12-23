@@ -220,7 +220,7 @@ def step_gateway(host='127.0.0.1', port=4001) -> StepResult:
 def step_prices(lists=DEFAULT_LISTS) -> StepResult:
     from workflows.refresh_data import update_core
     counts = {'tickers': 0, 'success': 0, 'empty': 0, 'error': 0, 'bars': 0}
-    failed = []
+    failed, rebased = [], []
     for lst in lists:
         for r in (r for size in LIST_BAR_SIZES.get(lst, ('1 hour',))
                   for r in update_core.main(stock_list=lst, bar_size=size)):
@@ -229,8 +229,12 @@ def step_prices(lists=DEFAULT_LISTS) -> StepResult:
             counts['bars'] += r.records or 0
             if r.status == 'error':
                 failed.append(f'{r.symbol}: {r.error}')
+            if getattr(r, 'rebase', None):
+                rebased.append(f'{r.symbol}: {r.rebase}')
     status = ERROR if counts['error'] else OK
     detail = f"{counts['bars']} bars across {counts['tickers']} tickers ({', '.join(lists)})"
+    if rebased:
+        detail += '; rescaled: ' + '; '.join(rebased)
     if failed:
         detail += '; errors: ' + '; '.join(failed[:5]) + (' …' if len(failed) > 5 else '')
     return StepResult('prices', status, detail, counts)

@@ -20,6 +20,8 @@ after the label fix.
   stored quarter. One finding per (quarter, group).
 - ``label_clash``: two different period ends stored under one
   (fiscal year, label). Should be zero once labels are fixed.
+- ``implausible``: gross profit above (positive) revenue. The fetcher no longer
+  stores these, so any found predate the fix or come from elsewhere.
 - ``stale``: the latest stored period ends more than ``STALE_DAYS`` before
   ``as_of`` (one quarter plus the 45-day filing lag).
 - ``no_data``: a watchlist member with no EDGAR rows at all (foreign filers).
@@ -48,8 +50,8 @@ STALE_DAYS = 135
 
 MISSING_QUARTER, MISSING_FIELDS = 'missing_quarter', 'missing_fields'
 LABEL_CLASH, STALE, NO_DATA = 'label_clash', 'stale', 'no_data'
-BEHIND_FILINGS = 'behind_filings'
-KINDS = [MISSING_QUARTER, MISSING_FIELDS, LABEL_CLASH, STALE, NO_DATA, BEHIND_FILINGS]
+BEHIND_FILINGS, IMPLAUSIBLE = 'behind_filings', 'implausible'
+KINDS = [MISSING_QUARTER, MISSING_FIELDS, LABEL_CLASH, IMPLAUSIBLE, STALE, NO_DATA, BEHIND_FILINGS]
 #: A filed report period this many days past the newest stored period is "behind".
 BEHIND_DAYS = 20
 
@@ -79,7 +81,7 @@ ORDER BY 1
 """
 
 _ROWS_SQL = f"""
-SELECT s.symbol, f.period_end, f.period_type, f.fiscal_year, {', '.join('f.' + c for c in FIELD_COLUMNS)}
+SELECT s.symbol, f.period_end, f.period_type, f.fiscal_year, {', '.join('f.' + c for c in FIELD_COLUMNS + ['gross_profit'])}
 FROM fundamentals f
 JOIN stocks s ON s.stock_id = f.stock_id
 WHERE f.source = 'edgar' AND f.stock_id IN (
@@ -87,7 +89,7 @@ WHERE f.source = 'edgar' AND f.stock_id IN (
 ORDER BY 1, 2, 3
 """
 
-ROW_COLUMNS = ['symbol', 'period_end', 'period_type', 'fiscal_year'] + FIELD_COLUMNS
+ROW_COLUMNS = ['symbol', 'period_end', 'period_type', 'fiscal_year'] + FIELD_COLUMNS + ['gross_profit']
 
 
 def load_members(conn, lists: Iterable[str]) -> list[str]:
@@ -176,6 +178,16 @@ def find_issues(rows: pd.DataFrame, members: Iterable[str],
                 for group, cols in FIELD_GROUPS.items():
                     if not any(getattr(r, c) for c in cols):
                         out.append((sym, MISSING_FIELDS, r.period_end, group))
+
+        # Frames built without the column simply have none of these findings.
+        gp, rev = (pd.to_numeric(rows[c], errors='coerce') if c in rows
+                   else pd.Series(float('nan'), index=rows.index)
+                   for c in ('gross_profit', 'revenue'))
+        for r in rows[(rev > 0) & (gp > rev)].itertuples(index=False):
+            if keep(r.period_end):
+                out.append((r.symbol, IMPLAUSIBLE, r.period_end,
+                            f"{r.period_type}: gross profit "
+                            f"{float(r.gross_profit) / float(r.revenue):.2f}x revenue"))
 
         labelled = rows.drop_duplicates(['symbol', 'fiscal_year', 'period_type', 'period_end'])
         for (sym, fy, label), g in labelled.groupby(['symbol', 'fiscal_year', 'period_type']):

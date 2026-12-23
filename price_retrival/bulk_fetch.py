@@ -21,12 +21,15 @@ class FetchResult:
     records: int      # bars for price, periods for fundamentals
     error: str | None = None   # failure message, or the reason for empty/skipped
     source: str | None = None  # where a successful fetch's data came from (dividends)
+    rebase: str | None = None  # set when a rescaled price history was replaced
 
     @property
     def note(self) -> str:
         """Text for a results table's Notes column: the error/reason, else the source."""
         if self.error:
             return self.error
+        if self.rebase:
+            return self.rebase
         return f"source: {self.source}" if self.source else ""
 
 
@@ -307,7 +310,8 @@ def _fetch_single_ticker(symbol, currency, start, end, db_config,
             )
 
         if df is not None and not df.empty:
-            return FetchResult(symbol=symbol, status='success', records=len(df))
+            return FetchResult(symbol=symbol, status='success', records=len(df),
+                               rebase=fetcher.last_rebase)
         else:
             return FetchResult(symbol=symbol, status='empty', records=0,
                                error='No data returned')

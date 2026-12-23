@@ -13,13 +13,13 @@ Key changes from the original 1-minute bar fetcher:
 """
 
 import pandas as pd
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from ib_insync import *
 import logging
 import nest_asyncio
 import psycopg2
 
-from price_retrival.ohlcv_store import upsert_bars
+from price_retrival.ohlcv_store import read_bars, upsert_bars
 from price_retrival import futures as futures_registry
 
 # Allow nested event loops (needed if running from Jupyter/IPython)
@@ -263,6 +263,77 @@ class IBStockDataFetcher:
             self.logger.info(f"Created stock record: {symbol} ({exchange}) -> id {stock_id}")
             return stock_id
 
+    @staticmethod
+    def _candles(df):
+        """An ib-insync DataFrame as ``(ts, o, h, l, c, v)`` tuples."""
+        def ts(value):
+            # Daily bars arrive as plain dates (naive midnight once in a frame).
+            # A naive value would be read in the DB session's zone (Europe/London)
+            # and land an hour off in summer, so pin it to UTC midnight.
+            value = pd.Timestamp(value)
+            return value.tz_localize('UTC') if value.tzinfo is None else value
+
+        # FX MIDPOINT bars carry volume -1 (none); price_bars.volume is NOT NULL.
+        return [
+            (ts(row.date), row.open, row.high, row.low, row.close, max(int(row.volume), 0))
+            for row in df.itertuples()
+        ]
+
+    #: What the last ``get_hourly_bars`` did about a changed price scale, or None.
+    last_rebase = None
+
+    def _rebase_if_rescaled(self, stock_id, ticker, df, end_date, exchange,
+                            currency, bar_size):
+        """Replace the whole stored history when IB has rescaled it.
+
+        Compares ``df`` with the stored bars it overlaps (``price_basis``).
+        Returns False when the scales match, leaving ``df`` to be saved as
+        usual. Otherwise it refetches everything from the first stored bar,
+        backs the old bars up to a CSV in the log directory, writes the new
+        ones in one transaction and returns True.
+
+        Raises when the refetch is incomplete, and nothing is saved then, not
+        even ``df``: saving it would hide the mismatch from the next run.
+        """
+        from price_retrival import price_basis
+        from utils.logs import default_log_dir
+
+        fetched = self._candles(df)
+        overlap = [r[1:] for r in read_bars(self.db_conn, stock_id, bar_size,
+                                            start=fetched[0][0], end=fetched[-1][0])]
+        factor = price_basis.basis_factor(overlap, fetched)
+        if factor is None:
+            return False
+
+        stored = [r[1:] for r in read_bars(self.db_conn, stock_id, bar_size)]
+        self.logger.warning(
+            f"{ticker} {bar_size}: stored prices are {factor:.4f}x IB's, so IB has rescaled "
+            f"its history (a split or spin-off). Refetching all {len(stored)} bars")
+        # Close the read transaction: the refetch can take minutes.
+        self.db_conn.rollback()
+        start = pd.Timestamp(stored[0][0]).tz_convert('UTC').date().isoformat()
+        # Stored bars can run past a historical window that found the mismatch.
+        last = datetime.now(timezone.utc) + timedelta(days=1)
+        full = self.get_hourly_bars(ticker, start, max(end_date, last), exchange=exchange,
+                                    currency=currency, save_to_db=False, bar_size=bar_size)
+        if full is None or full.empty:
+            raise RuntimeError(f"{ticker}: IB has rescaled its history by {factor:.4f} but the "
+                               "refetch returned nothing; no bars saved")
+        try:
+            candles, rescaled = price_basis.rebuilt_candles(stored, self._candles(full))
+        except ValueError as e:
+            raise RuntimeError(f"{ticker}: IB has rescaled its history by {factor:.4f} but {e}; "
+                               "no bars saved") from e
+        backup = price_basis.write_backup(
+            default_log_dir() / 'price_basis',
+            f"{ticker}_{bar_size.replace(' ', '')}_{date.today():%Y-%m-%d}", stored)
+        upsert_bars(self.db_conn, stock_id, candles, bar_size=bar_size)
+        self.last_rebase = (f"IB rescaled its history by {factor:.4f} (split or spin-off): "
+                            f"replaced {len(candles)} {bar_size} bars; refetch dividends too")
+        self.logger.warning(f"{ticker}: {self.last_rebase}. {rescaled} bar(s) IB didn't return "
+                            f"were rescaled. Old bars: {backup}")
+        return True
+
     def _save_bars_to_db(self, stock_id, df, bar_size='1 hour'):
         """
         Upsert bars into ``price_bars`` at the given ``bar_size``.
@@ -277,18 +348,7 @@ class IBStockDataFetcher:
             if not self.connect_db():
                 return False
 
-        def ts(value):
-            # Daily bars arrive as plain dates (naive midnight once in a frame).
-            # A naive value would be read in the DB session's zone (Europe/London)
-            # and land an hour off in summer, so pin it to UTC midnight.
-            value = pd.Timestamp(value)
-            return value.tz_localize('UTC') if value.tzinfo is None else value
-
-        # FX MIDPOINT bars carry volume -1 (none); price_bars.volume is NOT NULL.
-        candles = [
-            (ts(row.date), row.open, row.high, row.low, row.close, max(int(row.volume), 0))
-            for row in df.itertuples()
-        ]
+        candles = self._candles(df)
 
         try:
             n = upsert_bars(self.db_conn, stock_id, candles, bar_size=bar_size)
@@ -469,6 +529,7 @@ class IBStockDataFetcher:
         # an error, not look like "no data". (On 2026-12-14 OKLO's 8,864 bars
         # were dropped and the bulk/refresh reported "empty".)
         if save_to_db and self.db_config:
+            self.last_rebase = None
             if not self.db_conn or self.db_conn.closed:
                 self.connect_db()
             try:
@@ -477,7 +538,10 @@ class IBStockDataFetcher:
                 )
                 if not stock_id:
                     raise RuntimeError(f"no stocks row for {ticker} (DB unavailable?)")
-                if not self._save_bars_to_db(stock_id, df, bar_size=bar_size):
+                # FX has no splits.
+                rebased = not fx and not df.empty and self._rebase_if_rescaled(
+                    stock_id, ticker, df, end_date, exchange, currency, bar_size)
+                if not rebased and not self._save_bars_to_db(stock_id, df, bar_size=bar_size):
                     raise RuntimeError(f"saving {len(df)} {bar_size} bars for {ticker} "
                                        "to price_bars failed (see the error above)")
                 self._log_fetch(
