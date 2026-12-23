@@ -10,6 +10,7 @@ StartDate: 2026-09-20
 EndDate: 
 tags: 
 ---
+> [!info] 2026-12-23: **phase 1 built** (`features/registry.py`, `tests/test_feature_registry.py`): registry, specs, transforms, sets and fingerprints, and the lookahead guard on indicators. Next: phase 2, `FeatureData` and the point-in-time builder. Details in `feature-sets.md`, *As built*.
 > [!info] 2026-12-22: **all design calls answered** (bg): D12 8% drop and excess return over the universe; D13 a fixed % to start; D15 the valuation score sits in the lens as the baseline. A second (drop) model isn't worth training yet: both targets get defined, the return model is trained first. `feature-sets.md` is ready to build.
 > [!todo] 2026-12-21: **[[Cycle 8]] main item, In Progress** (bg wants to start on the ML side). Design doc drafted: `project/design/feature-sets.md`.
 > - **Shape (bg's idea):** features registered with a decorator like the indicators; each `Feature(name, timeframe, **params)` is pinned to one timeframe and parameter set, with a stable key; feature sets are named lists of specs that combine with `+` / `-` and families.
@@ -40,6 +41,6 @@ A reusable **feature-generation** step that turns raw price/fundamental data int
 
 > [!info] In progress (2026-09-20)
 > The `workflows/basic_feature_generation/` scaffolding is now **real code** on `main` (commit `bedeb39`): `daily_ema_fan`, `ema_cross_rsi_booster`, `vwap_fan` (+ `macro_stats/running_20d_returns`), with workflow tests. **Remaining:** decide the v1 unified feature set and persist/cache a reusable per-ticker feature matrix (currently these are individual feature scripts, not one standard output).
-- [ ] Registry and specs: `@feature`, `Feature`, keys, transforms, `FeatureSet` composition and fingerprints; `lookahead` flag on `@register` (design phase 1).
+- [x] Registry and specs: `@feature`, `Feature`, keys, transforms, `FeatureSet` composition and fingerprints; `lookahead` flag on `@register` (design phase 1).
 - [ ] `FeatureData` per universe + timeframe and the point-in-time builder, with the truncation test over every feature (phase 2).
 - [ ] v1 features and set, checked against the snapshot models (phase 3); `rosmerta features list|show|build|coverage` and a prod run (phase 4).

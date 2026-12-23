@@ -23,6 +23,9 @@ without secrets.
   hand-verifiable inputs, plus the `Indicator` wrapper (registry lookup, key
   identity, compute caching). Reference docs live in
   [`docs/indicators.md`](../docs/indicators.md).
+- `test_feature_registry.py` — feature specs and sets (`features/registry.py`): keys,
+  composition, fingerprints, the indicator bridge, and a check that every
+  indicator's declared `lookahead` / `inputs` / `outputs` match what it does.
 - `test_bars.py` — OHLCV resampling in `utils/bars.py`.
 - `test_data_models.py` — the analysis layer (`Asset` / `Market`) computations,
   driven by an in-memory fake connection.

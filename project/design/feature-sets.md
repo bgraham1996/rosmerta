@@ -1,6 +1,6 @@
 # Feature sets — design
 
-Status: **decided 2026-12-22, ready to build.** D7, D8, D10 decided by bg on 2026-12-21; D5 grew
+Status: **decided 2026-12-22; phase 1 (registry and specs) built 2026-12-23.** D7, D8, D10 decided by bg on 2026-12-21; D5 grew
 into a targets registry (D11–D15), whose calls bg answered on 2026-12-22. Board item:
 `RosmertaProject/vault/Dev-Items/Feature Generation Workflow.md` (Cycle 8 main item). First
 consumers: `Basic clustering analysis`, then `XGBoost Model`. Builds on `price-models.md` (the
@@ -407,7 +407,7 @@ costs nothing to add.
 
 Each phase is usable on its own and has tests on the FakeDB/fixture panels (no DB, no network).
 
-1. **Registry and specs** (`features/registry.py`): `@feature`, `Feature`, keys, parameter checks,
+1. **Done 2026-12-23. Registry and specs** (`features/registry.py`): `@feature`, `Feature`, keys, parameter checks,
    transforms (`rank`, `zscore`), `FeatureSet` composition and fingerprints, and the `lookahead`
    flag on `@register` with the five forward indicators marked. Tests: keys, composition algebra,
    that bridging a forward indicator raises.
@@ -427,6 +427,24 @@ Each phase is usable on its own and has tests on the FakeDB/fixture panels (no D
 6. **Cache** (D7 phase 2), only if phase 4 shows a build is slow.
 
 Then `Basic clustering analysis` takes the `v1` matrix at one date (adding `scikit-learn`).
+
+## As built
+
+**Phase 1 (2026-12-23)**, where it settles or differs from the decisions above:
+- **Keys include defaults:** `Feature.indicator("rsi", "daily")` and `…, window=14)` are one
+  feature, `ind.rsi(window=14)@daily`. Parameters are sorted, strings quoted, and `21.0` or a
+  numpy 21 counts as `21`.
+- **`@register` declares more than `lookahead`:** `inputs` (`close` or `ohlcv`), `outputs` (column
+  names) and `version`, so the bridge knows what to load and which columns exist. Tests check
+  all but `version` against what each indicator does.
+- **Multi-column indicators need `column=`**, using the indicator's own names, so MACD's is
+  `ind.macd(…)@daily:histogram`, not `:hist`.
+- **Fingerprints** also cover indicator and transform versions. They leave out `rows` and
+  `universe`, so a `ModelSpec` (D14) must record those two itself.
+- **Sets that disagree on `rows` or `universe` don't combine** (an error, not a silent pick).
+- `family` expands lists, ranges and arrays, with every combination if several vary;
+  `indicator_family` does the same for bridged indicators.
+- `@label` / `Label` weren't built: D11 replaced them with targets (phase 5).
 
 ## Open questions
 

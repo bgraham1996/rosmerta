@@ -559,7 +559,24 @@ parameters against the function's signature when constructed (`check_params`): a
 missing parameter raises `TypeError` listing the valid ones. `indicator_params(name)` lists them.
 Built-ins: `sma, ema, ema_arb, rsi, rsi_ema_cross, macd, bollinger, atr, stochastic, adx, obv, vwap`
 plus the forward-looking family; `docs/indicators.md` is the catalog. Add a new indicator by
-writing a `@register`-decorated function — no other wiring.
+writing a `@register`-decorated function — no other wiring. Declare what differs from the defaults:
+`inputs="ohlcv"`, `outputs=(…)` for a DataFrame result, **`lookahead=True` if it reads future bars**
+(the feature bridge refuses those), and bump `version` when its maths changes. `indicator_info(name)`
+reads them back.
+
+### `features/` — feature sets for ML (read-only, being built)
+
+Design and build plan: `project/design/feature-sets.md`. Phase 1 (`features/registry.py`,
+2026-12-23) is the registry and specs only; no data loading, builder, real features or CLI yet.
+- `@feature(name, inputs=, scope=, version=)` registers a function; `Feature(name, timeframe,
+  **params)` pins it. The `key` (`ret(days=21)@daily`) is its identity and column name, with
+  defaults written in. `.rank()` / `.zscore()` add a cross-sectional transform.
+- `Feature.indicator(name, timeframe, column=, **params)` bridges any indicator and raises on
+  `lookahead` ones.
+- `FeatureSet` combines with `+` / `-`; `family` / `indicator_family` expand lists and ranges.
+  `register_set` names one and fixes `rows` / `universe` (default daily, `core+holdings`).
+  `fingerprint` hashes keys and versions, not `rows` / `universe`.
+- Tested in `tests/test_feature_registry.py`.
 
 ### `dashboards/` — Dash app
 
