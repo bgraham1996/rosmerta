@@ -25,3 +25,14 @@ WEEKLY = FeatureSet.of(Feature.indicator("rsi", "weekly", window=14),
 
 V1 = register_set("v1", TREND + VOLATILITY + STRETCH + MOMENTUM + MARKET + VALUE + QUALITY + WEEKLY,
                   rows="daily", universe="core+holdings")
+
+#: The price features by theme. No fundamentals, so nearly every stock has them all.
+PRICE_GROUPS = {"trend": TREND + [Feature("ret", "weekly", bars=4)],
+                "volatility": VOLATILITY,
+                "stretch": STRETCH,
+                "momentum": MOMENTUM + [Feature.indicator("rsi", "weekly", window=14)],
+                "market link": MARKET}
+
+#: Ranked across stocks each day, so one extreme value can't make its own cluster.
+PRICE_RANKED = register_set("price-ranked", (f.rank() for g in PRICE_GROUPS.values() for f in g),
+                            rows="daily", universe="core+holdings")

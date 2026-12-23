@@ -72,7 +72,7 @@ def test_every_feature_has_a_description():
 def test_unknown_set_is_a_usage_error(run, monkeypatch, command):
     monkeypatch.setattr("psycopg2.connect", no_db)
     out = run(command, "v9")
-    assert out.exit_code == 2 and "Registered: v1" in out.output
+    assert out.exit_code == 2 and "Registered: price-ranked, v1" in out.output
 
 
 def test_build_without_out_writes_nothing(run, tmp_path, monkeypatch):

@@ -184,6 +184,9 @@ Conventions). Command groups:
 - `metrics [--lists core,holdings] [--symbol S] [--sort operating_margin] [--as-of]` — derived
   fundamental metrics per stock, point in time (`price_models/fundamental_metrics.py`).
   Read-only.
+- `cluster moves [--as-of] [--k 8] [--weeks 104] [--symbol S]` — stocks that move together, from
+  excess weekly returns (● = held); `cluster behaviour [--as-of] [--k] [--method kmeans|ward]` —
+  stocks in a similar state today. Read-only (`price_models/clustering.py`).
 - `features list` / `features show SET` — registered features, named sets, keys and fingerprint
   (no DB). `features build SET [--as-of] [--start] [--min-coverage] [--out FILE [--force]]` — build
   the matrix; writes only to the file you name (`.csv`, `.csv.gz`; `.parquet` only if `pyarrow` is
@@ -511,6 +514,17 @@ Design: `project/design/financials-coverage.md` D8. Read time, never stored.
   `rosmerta metrics` CLI shows it.
 - Not part of the valuation score. Tested in `tests/test_fundamental_metrics.py`.
 
+#### `price_models/clustering.py` — clustering (exploratory, read-only)
+
+- `cluster_moves(returns, k=8)`: Ward on the excess-return correlation matrix of 104 weekly returns.
+  On prod its groups beat same-sector pairs out of sample (0.18 vs 0.13 average excess correlation
+  over the next 26 weeks, six dates). Use this one for concentration and diversification.
+- `cluster(features, k=None, method=, groups=)`: k-means or Ward on the `price-ranked` feature set
+  (the 23 price features, ranked). Weak and short-lived groups (silhouette ≈ 0.23; about a third
+  the same a month apart), so read it as a snapshot. Stocks missing a feature are dropped and
+  reported, never filled.
+- `comovement` scores any grouping against sectors. Tested in `tests/test_clustering.py`.
+
 ### `data_models/portfolio.py` — portfolio analytics (read-only)
 
 Design: `project/design/portfolio-analytics.md`, applied with its recommended defaults. `trade` is
@@ -573,7 +587,7 @@ reads them back.
 
 Design and build plan: `project/design/feature-sets.md`. Phases 1–4 are built (2026-12-23):
 the registry and specs (`registry.py`), the data layer and builder (`data.py`, `build.py`), and the
-v1 features (`price.py`, `relative.py`, `fundamental.py`) with the 41-column `v1` set (`sets.py`).
+v1 features (`price.py`, `relative.py`, `fundamental.py`) with the 41-column `v1` set (`sets.py`; `price-ranked` is its 23 price features, ranked).
 The CLI is `rosmerta features …`. Targets (phase 5) wait for the XGBoost work.
 - `@feature(name, inputs=, scope=, version=)` registers a function; `Feature(name, timeframe,
   **params)` pins it. The `key` (`ret(bars=21)@daily`) is its identity and column name, with

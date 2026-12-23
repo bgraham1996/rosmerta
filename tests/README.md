@@ -31,6 +31,7 @@ without secrets.
 - `test_feature_v1.py` — the v1 features against the snapshot models they come from, at
   several dates (synthetic universe in `feature_sources.py`).
 - `test_cli_features.py` — the `rosmerta features` commands, with the DB stubbed.
+- `test_clustering.py` — clustering on data with known groups, and the `rosmerta cluster` commands.
 - `test_bars.py` — OHLCV resampling in `utils/bars.py`.
 - `test_data_models.py` — the analysis layer (`Asset` / `Market`) computations,
   driven by an in-memory fake connection.

@@ -918,6 +918,154 @@ def features_coverage(set_name, as_of, start, by_stock):
     _print_matrix_summary(s, matrix)
 
 
+# ─── Clustering (read-only) ─────────────────────────────────
+@cli.group('cluster')
+def cluster_cmd():
+    """Group similar stocks in core + holdings (read-only, exploratory)."""
+
+
+def _cluster_source(as_of):
+    """``UniverseSource`` for core + holdings, cut at ``as_of``."""
+    import psycopg2
+    from features import load_source
+    from features.registry import DEFAULT_UNIVERSE
+    with console.status('Loading prices…'):
+        conn = psycopg2.connect(**get_db_config())
+        try:
+            conn.set_session(readonly=True)
+            source = load_source(conn, DEFAULT_UNIVERSE)
+            source.daily        # read now: the connection closes here
+        finally:
+            conn.close()
+    if as_of is not None:
+        source = source.cut(as_of)
+        if source.comparison.closes.empty:
+            raise click.ClickException(f'No stored prices on or before {as_of:%Y-%m-%d}')
+    return source
+
+
+def _first_sectors(source):
+    """One sector per stock (alphabetically first, as ``sector_moves``)."""
+    tags = source.comparison.tags
+    return (tags[tags['category'] == 'sector'].sort_values('tag')
+            .drop_duplicates('symbol').set_index('symbol')['tag'])
+
+
+def _print_clusters(title, labels, notes, note_title, within, source, symbol):
+    held = set()
+    members = source.comparison.members
+    if 'lists' in members:
+        held = set(members.loc[members['lists'].str.contains('holdings', na=False), 'symbol'])
+    if symbol:
+        symbol = symbol.upper()
+        if symbol not in labels.index:
+            raise click.ClickException(f'{symbol} is not in any cluster (not in core or '
+                                       'holdings, or too little history)')
+    t = Table(title=title)
+    t.add_column('#', justify='right')
+    t.add_column('Stocks', justify='right')
+    t.add_column(note_title)
+    t.add_column('Move together', justify='right')
+    t.add_column('Members')
+    for c in sorted(labels.unique()):
+        if symbol and labels[symbol] != c:
+            continue
+        names = [f"[bold]{s}●[/bold]" if s in held else s for s in labels.index[labels == c]]
+        value = within.get(c, float('nan'))
+        t.add_row(str(c), str(len(names)), notes[c],
+                  '—' if value != value else f'{value:+.2f}', ' '.join(names))
+    console.print(t)
+
+
+def _print_comovement(co):
+    console.print(f"Average correlation of weekly returns beyond the market's: same cluster "
+                  f"{co['same_cluster']:+.2f}, different clusters {co['different_cluster']:+.2f}, "
+                  f"same sector {co['same_sector']:+.2f}")
+
+
+@cluster_cmd.command('moves')
+@click.option('--as-of', type=click.DateTime(['%Y-%m-%d']), default=None,
+              help="Use only prices up to this day's close (default: all)")
+@click.option('--k', type=click.IntRange(min=2), default=8, show_default=True,
+              help='Number of clusters')
+@click.option('--weeks', type=click.IntRange(min=52), default=104, show_default=True,
+              help='Weeks of returns to use')
+@click.option('--symbol', default=None, help="Show only this stock's cluster")
+def cluster_moves_cmd(as_of, k, weeks, symbol):
+    """Stocks that move together, from two years of weekly returns.
+
+    The market's own move is taken out first. Use it to spot concentration:
+    several holdings (●) in one cluster are partly the same bet.
+
+    \b
+    Example: rosmerta cluster moves
+    Example: rosmerta cluster moves --symbol NVDA
+    """
+    from features import FeatureData
+    from price_models import clustering as cl
+    source = _cluster_source(as_of)
+    returns = FeatureData(source, 'weekly').close.pct_change(fill_method=None).tail(weeks)
+    try:
+        labels, dropped = cl.cluster_moves(returns, k)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    sectors = _first_sectors(source)
+    notes = {}
+    for c in sorted(labels.unique()):
+        names = labels.index[labels == c]
+        top = sectors.reindex(names).value_counts()
+        notes[c] = ', '.join(f'{s} {n}' for s, n in top.head(2).items()) or 'untagged'
+    co = cl.comovement(labels, cl.excess_returns(returns), sectors)
+    _print_clusters(f'Stocks that move together — {len(returns)} weeks to '
+                    f'{returns.index.max():%Y-%m-%d}', labels, notes, 'Main sectors',
+                    co['per_cluster'], source, symbol)
+    _print_comovement(co)
+    if dropped:
+        console.print(f"[dim]Too little history: {', '.join(dropped)}[/dim]")
+
+
+@cluster_cmd.command('behaviour')
+@click.option('--as-of', type=click.DateTime(['%Y-%m-%d']), default=None,
+              help="Use only prices up to this day's close (default: all)")
+@click.option('--k', type=click.IntRange(min=2), default=None,
+              help='Number of clusters (default: best silhouette, 3 to 10)')
+@click.option('--method', type=click.Choice(['kmeans', 'ward']), default='kmeans',
+              show_default=True)
+@click.option('--symbol', default=None, help="Show only this stock's cluster")
+def cluster_behaviour_cmd(as_of, k, method, symbol):
+    """Stocks in a similar state now: trend, volatility, stretch, momentum.
+
+    A snapshot of the 23 price features, ranked across stocks. The groups change
+    from week to week; for diversification use `cluster moves`.
+    """
+    import pandas as pd
+    from features import FeatureData, build, get_set
+    from features.sets import PRICE_GROUPS
+    from price_models import clustering as cl
+    source = _cluster_source(as_of)
+    matrix, _ = build(None, get_set('price-ranked'), source=source,
+                      start=source.end - pd.Timedelta(days=10))
+    day = matrix.index.get_level_values('date').max()
+    groups = {g: [f.rank().key for f in fs] for g, fs in PRICE_GROUPS.items()}
+    try:
+        r = cl.cluster(matrix.xs(day, level='date'), k=k, method=method, groups=groups)
+    except ValueError as exc:
+        raise click.ClickException(str(exc))
+    returns = FeatureData(source, 'weekly').close.pct_change(fill_method=None).tail(52)
+    co = cl.comovement(r.labels, cl.excess_returns(returns), _first_sectors(source))
+    profile = cl.group_profile(r.profile, groups)
+    notes = {c: cl.describe(profile.loc[c]) for c in profile.index}
+    _print_clusters(f'Stocks behaving alike on {day:%Y-%m-%d} ({method}, k={r.k})', r.labels,
+                    notes, 'Against the other stocks', co['per_cluster'], source, symbol)
+    strength = ('weak: the groups run into each other' if r.silhouette < 0.25
+                else 'moderate' if r.silhouette < 0.5 else 'strong')
+    console.print(f'Silhouette {r.silhouette:.2f} ({strength}); '
+                  f'agreement between methods {r.agreement:.2f} (1 = identical groups)')
+    _print_comovement(co)
+    if r.dropped:
+        console.print(f"[dim]Missing a feature: {', '.join(r.dropped)}[/dim]")
+
+
 @cli.command('metrics')
 @click.option('--lists', 'lists', default='core,holdings', show_default=True,
               help='Comma-separated watchlists')

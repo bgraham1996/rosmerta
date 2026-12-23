@@ -154,6 +154,13 @@ uv run main.py score --weights value=2,momentum=1,growth=1 --backtest
 The same ranking is on the dashboard's **Market vs Asset → Score** tab. See
 **[docs/valuation-score.md](docs/valuation-score.md)**.
 
+### Clusters
+```bash
+uv run main.py cluster moves                 # stocks that move together (your holdings marked ●)
+uv run main.py cluster moves --symbol NVDA   # just one stock's group
+uv run main.py cluster behaviour             # stocks in a similar state today
+```
+
 ### Feature Sets
 ```bash
 uv run main.py features list                 # registered features and named sets
