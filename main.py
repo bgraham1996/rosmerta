@@ -920,6 +920,87 @@ def features_coverage(set_name, as_of, start, by_stock):
     _print_matrix_summary(s, matrix)
 
 
+# ─── Trained models (read-only) ─────────────────────────────
+@cli.group('model')
+def model_cmd():
+    """Train and test models on stored data (read-only, exploratory)."""
+
+
+@model_cmd.command('evaluate')
+@click.option('--features', 'set_name', default='v1-ranked', show_default=True,
+              help='Feature set to train on (see `features list`)')
+@click.option('--bars', type=click.IntRange(min=1), default=21, show_default=True,
+              help='How many trading days ahead to predict')
+@click.option('--first-test', type=click.DateTime(['%Y-%m-%d']), default='2022-01-01',
+              show_default=True, help='Everything from here on is predicted, never trained on first')
+@click.option('--top', type=click.IntRange(min=0), default=10, show_default=True,
+              help='How many features to list by importance')
+def model_evaluate(set_name, bars, first_test, top):
+    """Does XGBoost pick stocks better than simpler methods?
+
+    Predicts each stock's return over the next --bars trading days, less the
+    average stock's. It retrains every six months on earlier data only, then
+    ranks the stocks each month-end beside a linear model, the valuation score
+    and its momentum pillar. Nothing is saved.
+
+    IC is the rank correlation between the prediction and what happened: 0 is
+    no skill, and 0.05 would be good. A t-statistic under about 2 could be luck.
+
+    \b
+    Example: rosmerta model evaluate
+    Example: rosmerta model evaluate --features price-ranked
+    """
+    import psycopg2
+    from rich.markup import escape
+    from db_config import get_db_config
+    from features import Target, load_source
+    from ml import ModelSpec, evaluate
+
+    feature_set = _feature_set(set_name)
+    target = Target('fwd_excess_ret', 'daily', bars=bars)
+    spec, linear = (ModelSpec(feature_set, target, model=m, first_test=f'{first_test:%Y-%m-%d}')
+                    for m in ('xgb', 'ridge'))
+    conn = psycopg2.connect(**get_db_config())
+    try:
+        conn.set_session(readonly=True)
+        with console.status('Loading stored data…'):
+            source = load_source(conn, feature_set.universe)
+            source.daily        # needs the connection, so load it now
+        with console.status('Training and testing…'):
+            result = evaluate(spec, source, rivals=[linear])
+    except ValueError as e:
+        raise click.ClickException(str(e))
+    finally:
+        conn.close()
+
+    def number(value, fmt):
+        return '—' if value is None or value != value else format(value, fmt)
+
+    s = result.summary
+    if not s['dates'].iloc[0]:
+        raise click.ClickException('No month-end has enough stocks with every signal')
+    t = Table(title=f"{escape(target.key)}: {s['dates'].iloc[0]} month-ends, "
+                    f"{s['first_date'].iloc[0]:%Y-%m} to {s['last_date'].iloc[0]:%Y-%m}")
+    t.add_column('Signal', style='cyan')
+    for name in ('IC', 't', 'Months > 0', 'Top − bottom fifth', 'XGBoost ahead by', 't '):
+        t.add_column(name, justify='right')
+    for name, r in s.iterrows():
+        lead = name == s.index[0]
+        t.add_row(escape(name), number(r['mean_ic'], '+.3f'), number(r['ic_t_stat'], '+.1f'),
+                  number(r['ic_positive_share'], '.0%'), number(r['mean_spread'], '+.2%'),
+                  '' if lead else number(r['ahead'], '+.3f'), '' if lead else number(r['ahead_t'], '+.1f'))
+    console.print(t)
+    if top:
+        t = Table(title='What XGBoost used most (share of its gain, average over retrains)')
+        t.add_column('Feature', style='cyan', overflow='fold')
+        t.add_column('Share', justify='right')
+        for key, share in result.importance.head(top).items():
+            t.add_row(escape(key), f'{share:.1%}')
+        console.print(t)
+    console.print(f"[dim]Model {spec.id}. Returns are before costs. The stocks are the ones watched "
+                  "today, so past results look better than they would have been.[/dim]")
+
+
 # ─── Clustering (read-only) ─────────────────────────────────
 @cli.group('cluster')
 def cluster_cmd():

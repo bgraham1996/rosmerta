@@ -36,3 +36,7 @@ PRICE_GROUPS = {"trend": TREND + [Feature("ret", "weekly", bars=4)],
 #: Ranked across stocks each day, so one extreme value can't make its own cluster.
 PRICE_RANKED = register_set("price-ranked", (f.rank() for g in PRICE_GROUPS.values() for f in g),
                             rows="daily", universe="core+holdings")
+
+#: ``v1`` with every feature as its percentile that day, for models that compare
+#: stocks with each other rather than with their own past.
+V1_RANKED = register_set("v1-ranked", (f.rank() for f in V1), rows="daily", universe="core+holdings")
