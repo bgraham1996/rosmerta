@@ -171,6 +171,7 @@ uv run main.py features coverage v1          # how much of the matrix has values
 # Build the matrix (one row per date and stock) and save it
 uv run main.py features build v1 --start 2024-01-01 --out v1.csv
 uv run main.py model evaluate                # walk-forward test of XGBoost against the valuation score
+uv run main.py model evaluate --target drop  # can it foresee an 8% drop better than volatility alone?
 ```
 Every value uses only what was known at that day's close. Stocks missing a figure keep a blank.
 

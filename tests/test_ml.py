@@ -8,7 +8,7 @@ from features import Feature, FeatureData, FeatureSet, Target, get_set, list_tar
 from features.targets import target
 from feature_sources import long_source
 from ml import ModelSpec, evaluate, walk_forward
-from ml.evaluate import compare, predict_walk_forward
+from ml.evaluate import base_rates, compare, compare_probabilities, predict_walk_forward
 
 DAYS = pd.bdate_range("2023-01-02", periods=60)
 RET, DROP = Target("fwd_excess_ret", "daily", bars=5), Target("drop_hit", "daily", bars=5, threshold=0.08)
@@ -169,8 +169,9 @@ def test_spec_id_and_refusals():
     assert spec().id == spec().id == spec(params={"max_depth": 3}).id
     assert len({spec().id, spec(model="ridge").id, spec(params={"max_depth": 4}).id,
                 spec(row_step=1).id, spec(rank_target=False).id}) == 5
-    with pytest.raises(ValueError, match="binary"):
-        ModelSpec(FEATURES, DROP)
+    with pytest.raises(ValueError, match="binary target choose from xgb, logistic"):
+        ModelSpec(FEATURES, DROP, model="ridge")
+    assert ModelSpec(FEATURES, DROP).rank_target is False
     with pytest.raises(ValueError, match="Unknown model"):
         spec(model="nope")
     assert ModelSpec("v1-ranked", RET).feature_set is get_set("v1-ranked")
@@ -192,7 +193,9 @@ def test_target_panel_checks_the_timeframe():
         target_panel(RET, FeatureData(long_source(120), "weekly"))
 
 
-def test_cli_evaluate_is_read_only(monkeypatch):
+@pytest.mark.parametrize("which, shown", [("return", ["xgb on v1-ranked", "momentum pillar"]),
+                                          ("drop", ["xgb on v1", "logistic on vol-only", "base rate"])])
+def test_cli_evaluate_is_read_only(monkeypatch, which, shown):
     import sys
     import main
     from click.testing import CliRunner
@@ -207,8 +210,60 @@ def test_cli_evaluate_is_read_only(monkeypatch):
     monkeypatch.setattr("psycopg2.connect", lambda **kw: conn)
     monkeypatch.setattr(sys.modules["features"], "load_source", load)
     monkeypatch.setattr(bt.rank_backtest, "__defaults__", (21, 5, None, None, 5, "signal"))
+    monkeypatch.setattr(compare_probabilities, "__defaults__", (5,))
     monkeypatch.setattr(main, "console", Console(width=200))
-    out = CliRunner().invoke(main.cli, ["--no-log-file", "model", "evaluate", "--top", "3"])
+    out = CliRunner().invoke(main.cli, ["--no-log-file", "model", "evaluate", "--top", "3",
+                                      "--target", which])
     assert out.exit_code == 0, out.output
-    assert "xgb on v1-ranked" in out.output and "momentum pillar" in out.output
+    assert all(text in out.output for text in shown)
     assert conn.closed
+
+
+def test_cli_threshold_needs_the_drop_target():
+    import main
+    from click.testing import CliRunner
+    out = CliRunner().invoke(main.cli, ["--no-log-file", "model", "evaluate", "--threshold", "0.1"])
+    assert out.exit_code == 2 and "--target drop" in out.output
+
+
+# ----------------------------------------------------------- yes/no targets
+@pytest.mark.parametrize("model", ["xgb", "logistic"])
+def test_probabilities_are_calibrated_and_out_of_sample(model):
+    matrix, noise = toy(0.0)
+    x = matrix["x"].unstack()
+    p = 1 / (1 + np.exp(1 - 1.5 * x))
+    y = (pd.DataFrame(np.random.default_rng(9).uniform(size=p.shape), p.index, p.columns) < p)
+    y = y.astype(float).where(noise.notna())
+    drop = ModelSpec(spec().feature_set, DROP, model=model, first_test="2022-01-03")
+    predictions, _, folds = predict_walk_forward(drop, matrix, y)
+    assert predictions.min().min() > 0 and predictions.max().max() < 1
+    summary, _, table = compare_probabilities(
+        {model: predictions, "truth": p, "base rate": base_rates(y, folds)}, y, "2022-01-01")
+    assert summary.loc[model, "auc"] == pytest.approx(summary.loc["truth", "auc"], abs=0.03)
+    assert summary.loc[model, "skill"] > 0.1 and summary.loc["base rate", "skill"] == 0
+    assert summary.loc["base rate", "auc"] == 0.5
+    assert (table["forecast"] - table["happened"]).abs().max() < 0.12
+
+
+def test_compare_probabilities_by_hand():
+    days = pd.DatetimeIndex(["2022-01-31", "2022-02-28", "2022-03-31"])
+    y = pd.DataFrame([[1, 0, 0, 1], [0, 0, 1, np.nan], [0, 0, 0, 0]], days, list("ABCD"), dtype=float)
+    good = pd.DataFrame([[.9, .1, .2, .8], [.1, .2, .7, .5], [.1] * 4], days, list("ABCD"))
+    flat = good * 0 + 0.5
+    summary, by_date, table = compare_probabilities({"good": good, "flat": flat}, y, "2022-01-01",
+                                                    min_stocks=3)
+    assert list(by_date.index) == list(days[:2])            # nothing dropped in March
+    assert summary["n"].tolist() == [7, 7]                  # D has no outcome in February
+    assert summary["auc"].tolist() == [1.0, 0.5]
+    assert summary.loc["good", "brier"] == pytest.approx((.01 + .01 + .04 + .04 + .01 + .04 + .09) / 7)
+    assert summary.loc["flat", "brier"] == 0.25 and table["n"].sum() == 7
+
+
+def test_base_rate_uses_only_training_days():
+    matrix, y = toy(0.0)
+    y = (y > 0).astype(float).where(y.notna())
+    _, _, folds = predict_walk_forward(spec(model="ridge"), matrix, y)
+    late = y.copy()
+    late[late.index > folds[0].train[-1]] = 1.0
+    first = folds[0].test
+    pd.testing.assert_frame_equal(base_rates(y, folds).loc[first], base_rates(late, folds).loc[first])

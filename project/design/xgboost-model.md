@@ -1,6 +1,7 @@
 # XGBoost model — design and first result
 
-Status: **evaluator built 2026-12-27; the first return model shows no skill, so nothing predicts live.**
+Status: **built 2026-12-27. The return model shows no skill. Drops can be predicted, but volatility alone does
+it as well as XGBoost. Nothing predicts live.**
 Targets, one model per target and the baseline were decided in `feature-sets.md` (D11–D15). Board:
 `RosmertaProject/vault/Dev-Items/XGBoost Model.md`.
 
@@ -12,8 +13,8 @@ better than the transparent valuation score does?
 ## Decisions
 
 - **X1: target** `fwd_excess_ret(bars=21)`: return from today's close, less the average stock's.
-  `bars`, not `days`, to match the features. `drop_hit(bars=21, threshold=0.08)` is defined but not
-  trained: bg's call was to wait until the return model shows something.
+  `bars`, not `days`, to match the features. Then `drop_hit(bars=21, threshold=0.08)`, which bg brought
+  forward on 2026-12-27 after the return result.
 - **X2: walk-forward.** Test from 2022-01 in six-month blocks, retraining on all earlier data each time.
   A training row counts only if its 21 bars, plus 5 spare, ended before the block starts.
 - **X3: train on every fifth day**, because daily rows overlap 20 days in 21, and on the target's **rank**
@@ -23,6 +24,10 @@ better than the transparent valuation score does?
   works would only fit the test.
 - **X5: baselines on the same month-ends and stocks:** a linear model (ridge), the valuation score and
   its momentum pillar.
+- **X7: how drops are judged.** AUC within each month-end, so knowing that the whole market is risky earns
+  nothing; Brier score against the base rate known at the time, which does reward it; and calibration.
+  The raw `v1` set, not the ranked one, because a probability needs levels. **The bar is a one-input
+  model on `vol(bars=63)`** (the `vol-only` set, D13).
 - **X6: nothing is saved or shown elsewhere.** Storage belongs to `ML model storage and registry`, the
   side-by-side view to the lens (D15). Both wait for a model worth keeping.
 
@@ -32,7 +37,7 @@ better than the transparent valuation score does?
   a `Target`. The forward-looking indicators aren't bridged yet, because nothing needs them.
 - `ml/`: `walk_forward.py` (splits), `spec.py` (`ModelSpec` and its id), `evaluate.py`.
 - `v1-ranked`: `v1` with every feature as its percentile that day.
-- CLI: `rosmerta model evaluate [--features] [--bars] [--first-test]`. Read-only.
+- CLI: `rosmerta model evaluate [--target return|drop] [--threshold] [--features] [--bars] [--first-test]`. Read-only.
 
 ## Findings (prod, data to 2026-12-18, 58 month-ends from 2022-01)
 
@@ -57,9 +62,28 @@ better than the transparent valuation score does?
   relative return is mostly noise. The board item itself assumed 500–1,000 stocks.
 - All of it is before costs, and the universe is today's watchlist (survivorship).
 
+## Findings: 8% drop within 21 days (same months, 5,457 cases)
+
+| Forecast | AUC | Brier score better than the base rate by |
+|---|---|---|
+| **Volatility only (logistic)** | 0.690 | 5.7% |
+| XGBoost, `v1` | 0.678 | 5.4% |
+| Logistic, `v1` | 0.666 | 3.4% |
+| Base rate | 0.500 | 0 |
+
+- **Drops are predictable, and volatility is all of it.** XGBoost's AUC is 0.013 *below* volatility alone
+  (paired t −2.2), and 41 inputs make the linear model worse too. XGBoost's top four inputs include
+  three volatility measures.
+- **Volatility alone is reasonably calibrated.** Its riskiest fifth was given 45% and dropped 53% of the
+  time; its safest was given 24% and dropped 22%. XGBoost spreads wider and is less honest at the
+  ends: 60% said, 52% happened; 16% said, 20% happened.
+- The base rate moves a lot (25% in 2021, 44% in 2022), and nothing here foresees that.
+- So a fixed 8% drop is mostly a volatility question. If a drop probability is wanted, use the one-input
+  model. D13's vol-scaled threshold asks the harder question: an unusually big drop *for this stock*.
+
 ## Next (bg to pick)
 
-1. **Train the drop-risk target.** Volatility persists, so this should be more predictable than return.
-   The bar is a model using `vol(bars=63)` alone (D13).
+1. **Show the simple drop probability** (volatility only) for current holdings, e.g. to size stops.
 2. **Widen the universe** to several hundred stocks: the real fix for the return model, but a large fetch.
-3. **Predict 63 days**, where momentum has done best. Cheap, but one more try on the same test months.
+3. **The vol-scaled drop target** (D13). Expect little, since volatility was what worked.
+4. **Predict 63 days**, where momentum has done best. Cheap, but one more try on the same test months.

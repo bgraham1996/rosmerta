@@ -867,7 +867,7 @@ requires-dist = [
     { name = "python-dotenv", specifier = ">=1.0.0" },
     { name = "requests", specifier = ">=2.32.5" },
     { name = "rich", specifier = ">=14.3.3" },
-    { name = "scikit-learn", specifier = ">=1.7" },
+    { name = "scikit-learn", specifier = ">=1.10" },
     { name = "scipy", specifier = ">=1.17.1" },
     { name = "xgboost", specifier = ">=3.5.0" },
 ]

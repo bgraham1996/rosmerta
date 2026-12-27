@@ -37,6 +37,10 @@ PRICE_GROUPS = {"trend": TREND + [Feature("ret", "weekly", bars=4)],
 PRICE_RANKED = register_set("price-ranked", (f.rank() for g in PRICE_GROUPS.values() for f in g),
                             rows="daily", universe="core+holdings")
 
+#: The bar a drop-risk model has to clear: volatile stocks fall further.
+VOL_ONLY = register_set("vol-only", [Feature("vol", D, bars=63)], rows="daily",
+                        universe="core+holdings")
+
 #: ``v1`` with every feature as its percentile that day, for models that compare
 #: stocks with each other rather than with their own past.
 V1_RANKED = register_set("v1-ranked", (f.rank() for f in V1), rows="daily", universe="core+holdings")
