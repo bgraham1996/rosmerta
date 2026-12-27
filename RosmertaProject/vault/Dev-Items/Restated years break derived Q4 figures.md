@@ -1,16 +1,16 @@
 ---
 FileType: 🚥 Dev Item
 Type: Bug
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: ingestion
 Cycle:
 DependsOn:
 StartDate: 2026-12-27
-EndDate:
+EndDate: 2026-12-27
 tags:
 ---
-> [!info] 2026-12-27: fetcher fixed and tested (`edgar_basis.py`, design D11). **Prod not reloaded yet.**
+> [!info] 2026-12-27: fetcher fixed and tested (`edgar_basis.py`, design D11). **Merged, and prod reloaded the same day** (bg approved): 18 impossible Q4s before, none after.
 > Found 2026-12-23 while fixing [[Gross profit wrong for some filers]].
 
 # Summary
@@ -24,7 +24,7 @@ Trailing-year sums that end on that Q4 still add up to the restated year. The ne
 - [x] Keep facts by filing, and derive Q4 only from a full year and quarters on the same basis (e.g. as first reported).
 - [x] When they can't be matched, leave Q4 empty rather than store it.
 - [x] Add these rows to the `implausible` kind of `check fundamentals`.
-- [ ] *(waiting on bg)* Merge, then reload prod for `core` and `holdings`.
+- [x] Merge, then reload prod for `core` and `holdings`.
 
 # Links
 ##### Relevant Docs

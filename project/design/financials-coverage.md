@@ -243,6 +243,10 @@ changed, 214 quarterly revenues changed. Derived Q4s that match a Q4 the company
 from 1,457 to 1,518 of 1,618. Odd Q4 revenues (under half or over twice the other quarters) went from
 47 to 20: seasonal (SMG), lumpy (MRNA, SMR, IBKR 2016) or start-up years.
 
+**Prod reloaded 2026-12-27** with `--replace` for `core` and `holdings`, after a `pg_dump` and CSV
+backups in `db_exports/`. It matched the offline run: no row lost or added, no full-year figure
+changed, 214 quarterly revenues changed, and impossible Q4s went from 18 to 0.
+
 Known and left: between year ends, a trailing sum can still span two bases until the company restates
 the quarters. It affects HON after its 2026 spin-off, and BAC, which restated 2024 as a whole only.
 HON has no quarterly operating income on its new basis for 2024 and 2025.
