@@ -172,7 +172,8 @@ Conventions). Command groups:
   the filing fallback below now fills them on fetch). Summary is the default; it also prints
   field-group fill rates.
   Tested in `tests/test_fundamentals_check.py` and `tests/test_financials_visibility.py`.
-  Also `implausible`: gross profit above revenue.
+  Also `implausible`: gross profit above revenue, or a Q4 whose revenue is negative or under 15% of
+  the other quarters' average.
 - `futures continuous ROOT [--bar-size] [--depth 1|2] [--recompute-rolls]` / `futures rolls ROOT
   [--depth] [--bar-size]` — build a continuous series and store its roll schedule, or show the
   stored schedule (see *Continuous series* under Database).
@@ -253,6 +254,13 @@ commands consistent with this lazy-import + Rich-output style.
       costs when it would mix them, and a figure above revenue is left empty.
   - **Revenue:** `RevenuesNetOfInterestExpense` is first for revenue, so brokers and banks get
     net revenues. IBKR stored commissions only before; MS had none.
+  - **One basis per fiscal year** (`price_retrival/edgar_basis.py`, since 2026-12-27, D11). Before
+    extraction, `one_basis` picks the newest coherent version of each restated year, judged by revenue,
+    so the derived Q4 is real. Costs never restated to match go empty.
+    - **FY rows keep the latest restated figures**, so a year's quarters may not add up to its FY row.
+      For growth at a fiscal year end use `market_comparison.growth_pair`, not the TTM sums.
+    - `last_basis_report` lists the years it touched; `settle_basis = False` turns it off.
+    - Tested in `tests/test_edgar_basis.py`.
   - **Coverage tools:** `CANDIDATE_TAGS` + `tag_coverage` back `check edgar-tags`, and
     `latest_periodic_filing` (submissions API) backs `check fundamentals --filings`.
   - **Filing fallback** (`price_retrival/edgar_filings.py`, since 2026-12-19). When companyfacts'

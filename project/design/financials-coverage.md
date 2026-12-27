@@ -212,8 +212,40 @@ backups in `db_exports/`. A before/after comparison matched the above: only `gro
 57%, because its full year is restated and its quarters aren't.
 
 Known and left: CVS's margin steps from about 20% to 45% in 2023, when its cost tag stopped covering
-health-care costs. Derived Q4s of restated years are wrong in every column, not only this one (board:
-*Restated years break derived Q4 figures*).
+health-care costs. Derived Q4s of restated years were wrong in every column, not only this one: see
+D11.
+
+### D11: one basis per fiscal year (2026-12-27, built)
+
+Q4 = full year − (Q1 + Q2 + Q3) took the latest filing for each, so a year restated for a spin-off was
+subtracted from quarters that weren't (MMM 2022 $0.01bn, DD 2023 −$2.6bn), a lone restated quarter
+threw it the other way (HON 2025), and MA's quarters came from a different tag to its year.
+`price_retrival/edgar_basis.py` settles each year before extraction:
+
+- **Revenue says which basis a filing is on.** The year is replayed as it stood after each filing and
+  the newest *coherent* version wins: a Q4 some 10-K reports fits; or all three quarters were restated
+  (or none, nor the year) and Q4's share of the year is within 6 points of the company's usual share.
+- **A tag that has quarters but never the year** is set aside when another tag has both.
+- **Costs never restated to match go empty.** Net income and cash flow keep their latest version,
+  because a spin-off doesn't change those totals. EPS always uses the latest filing (split-adjusted).
+- **No coherent version:** the year stays as first reported. If its Q4 is impossible, Q4 stores only
+  the balance sheet, net income and cash flow (VTRS 2019).
+- **A derived Q4 cost below zero is left empty** (CAT's cost of revenue).
+- **Full-year rows keep the latest restated figures**, so a year's quarters may not add up to its FY
+  row. Growth between two fiscal year ends compares those rows (`market_comparison.growth_pair`).
+
+Rejected: storing the settled full year too. It made the year after a restatement look like a fall
+(BDX 2026: −10.9% instead of +4.9%). Also rejected: preferring an older basis with more columns filled,
+which did the same to HON's 2025.
+
+Checked offline on 85 stocks (6,799 periods, facts of 2026-12-23): no row lost, no full-year figure
+changed, 214 quarterly revenues changed. Derived Q4s that match a Q4 the company itself reports went
+from 1,457 to 1,518 of 1,618. Odd Q4 revenues (under half or over twice the other quarters) went from
+47 to 20: seasonal (SMG), lumpy (MRNA, SMR, IBKR 2016) or start-up years.
+
+Known and left: between year ends, a trailing sum can still span two bases until the company restates
+the quarters. It affects HON after its 2026 spin-off, and BAC, which restated 2024 as a whole only.
+HON has no quarterly operating income on its new basis for 2024 and 2025.
 
 ## Out of scope / later
 

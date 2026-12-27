@@ -1037,13 +1037,32 @@ def _ttm_flow(quarters: pd.Series, annual: pd.Series, ends: Iterable) -> list:
 
 TTM_COLUMNS = (['symbol', 'period_end', 'known_from']
                + list(FLOW_FIELDS) + [f'{f}_basis' for f in FLOW_FIELDS]
+               + [f'{f}_fy' for f in FLOW_FIELDS]
                + list(STOCK_FIELDS))
 
 
 def ttm_columns(flow_fields=FLOW_FIELDS, stock_fields=STOCK_FIELDS) -> list:
     """``ttm_table``'s columns for the given field sets."""
     return (['symbol', 'period_end', 'known_from'] + list(flow_fields)
-            + [f'{f}_basis' for f in flow_fields] + list(stock_fields))
+            + [f'{f}_basis' for f in flow_fields] + [f'{f}_fy' for f in flow_fields]
+            + list(stock_fields))
+
+
+def growth_pair(table: pd.DataFrame, field_: str, i, j) -> tuple:
+    """``field_`` at rows ``i`` (now) and ``j`` (a year earlier) of one stock's
+    ``ttm_table``, on comparable terms.
+
+    Between two fiscal year ends it's the two full-year rows, which carry the
+    latest restatement. The quarters stay on the basis they were settled on, so
+    after a spin-off their sum isn't what the next year compares with (BDX
+    2025: 21.8 bn as sold, 18.5 bn restated). Otherwise it's the TTM sums.
+    """
+    if j is None:
+        return table.at[i, field_], np.nan
+    full = table.at[i, f'{field_}_fy'], table.at[j, f'{field_}_fy']
+    if pd.notna(full[0]) and pd.notna(full[1]):
+        return full
+    return table.at[i, field_], table.at[j, field_]
 
 
 def ttm_table(fundamentals: pd.DataFrame, flow_fields=FLOW_FIELDS,
@@ -1056,7 +1075,8 @@ def ttm_table(fundamentals: pd.DataFrame, flow_fields=FLOW_FIELDS,
 
     One row per distinct ``period_end`` (quarter or fiscal year), with
     ``known_from`` per design decision D7 and a ``<field>_basis`` saying how
-    each TTM flow was built (see ``_ttm_flow``). ``free_cash_flow`` falls back
+    each TTM flow was built (see ``_ttm_flow``), and ``<field>_fy``, the full-year
+    row's own figure at a fiscal year end (for ``growth_pair``). ``free_cash_flow`` falls back
     to operating cash flow − capex where only those are stored. Share counts
     go through ``clean_shares`` (today's split basis, bad counts dropped).
     """
@@ -1087,6 +1107,7 @@ def ttm_table(fundamentals: pd.DataFrame, flow_fields=FLOW_FIELDS,
                             a[field_] if field_ in a else pd.Series(dtype=float), ends)
             table[field_] = [v for v, _ in res]
             table[f'{field_}_basis'] = [b for _, b in res]
+            table[f'{field_}_fy'] = a[field_].reindex(ends).astype(float).values
         for field_ in stock_fields:
             table[field_] = allp[field_].reindex(ends).values
         rows.append(table)
