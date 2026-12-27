@@ -1,6 +1,6 @@
 # Feature sets — design
 
-Status: **decided 2026-12-22; phases 1–4 (registry, builder, v1 features, CLI) built 2026-12-23.** D7, D8, D10 decided by bg on 2026-12-21; D5 grew
+Status: **decided 2026-12-22; phases 1–4 (registry, builder, v1 features, CLI) built 2026-12-23, targets 2026-12-27.** D7, D8, D10 decided by bg on 2026-12-21; D5 grew
 into a targets registry (D11–D15), whose calls bg answered on 2026-12-22. Board item:
 `RosmertaProject/vault/Dev-Items/Feature Generation Workflow.md` (Cycle 8 main item). First
 consumers: `Basic clustering analysis`, then `XGBoost Model`. Builds on `price-models.md` (the
@@ -419,7 +419,7 @@ Each phase is usable on its own and has tests on the FakeDB/fixture panels (no D
    date, so the two paths can't drift.
 4. **Done 2026-12-23. CLI** (`features list|show|build|coverage`) and a prod run of `v1`, with timings and coverage
    in *Findings*.
-5. **Targets** (`targets.py`, D11–D13): `@target`, `Target`, `kind` / `direction` / horizon, the
+5. **Done 2026-12-27** (see `xgboost-model.md`; the indicator bridge waits for a use). **Targets** (`targets.py`, D11–D13): `@target`, `Target`, `kind` / `direction` / horizon, the
    two v1 targets and the horizon trim, with a test that each target reads only bars *t*+1 …
    *t*+horizon from an entry at *t*'s close. The model spec (D14) and the lens (D15) come with
    `XGBoost Model`. This can wait until XGBoost

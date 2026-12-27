@@ -170,6 +170,7 @@ uv run main.py features coverage v1          # how much of the matrix has values
 
 # Build the matrix (one row per date and stock) and save it
 uv run main.py features build v1 --start 2024-01-01 --out v1.csv
+uv run main.py model evaluate                # walk-forward test of XGBoost against the valuation score
 ```
 Every value uses only what was known at that day's close. Stocks missing a figure keep a blank.
 
@@ -235,6 +236,7 @@ rosmerta/
   data_models/         # Analysis layer: Asset / Market in __init__.py (read-only over the DB)
   indicators.py        # Technical-indicator registry (see docs/indicators.md)
   features/            # Feature registry, pinned specs and feature sets for ML (`v1`: 41 features)
+  ml/                  # Model specs, walk-forward splits and evaluation (XGBoost)
   dividend_analysis.py # Dividend metrics behind the dividend dashboard
   price_models/        # Price models and market comparison (read-only)
     market_comparison.py # Benchmarks, peer averages, relative metrics, valuation multiples
