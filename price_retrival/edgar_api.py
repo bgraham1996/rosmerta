@@ -24,6 +24,9 @@ from psycopg2.extras import execute_values
 from datetime import datetime, date, timedelta
 from pathlib import Path
 from dotenv import load_dotenv
+
+from price_retrival.edgar_basis import is_unmatched, one_basis, unmatched_years
+
 load_dotenv()
 email = os.getenv('email')
 
@@ -385,6 +388,13 @@ def tag_coverage(company_facts, column=None):
 
 # Tags that represent balance sheet (point-in-time / "instant") values
 # vs income statement / cash flow (duration) values.
+#: A derived Q4 below zero in these is a mismatch, not a figure.
+NEVER_NEGATIVE = ('cost_of_revenue', 'research_and_development', 'sga_expense', 'capex')
+
+#: Flows a spin-off leaves alone in total: keep the latest version when the
+#: chosen basis has none.
+BASIS_FREE = ('net_income', 'operating_cash_flow', 'capex', 'free_cash_flow')
+
 INSTANT_TAGS = {
     'total_assets', 'total_liabilities', 'total_equity',
     'cash_and_equivalents', 'total_debt', 'shares_outstanding',
@@ -1074,7 +1084,7 @@ class EdgarFundamentalsFetcher:
         ratio = abs(shares) / implied
         return (1 / tolerance) <= ratio <= tolerance
 
-    def _derive_q4_records(self, records):
+    def _derive_q4_records(self, records, unmatched=()):
         """
         Derive Q4 records from FY - (Q1 + Q2 + Q3) for each fiscal year.
 
@@ -1088,6 +1098,10 @@ class EdgarFundamentalsFetcher:
             Q4 = FY snapshot (same point in time)
         For EPS:
             Derived from Q4 net income / Q4 shares outstanding
+
+        Fiscal years ending on an ``unmatched`` date have a full year and
+        quarters on different bases: only their balance sheet, net income and
+        cash flow are filled (a spin-off leaves those totals alone).
         """
         # Group records by fiscal year
         by_year = {}
@@ -1133,6 +1147,13 @@ class EdgarFundamentalsFetcher:
                 'fiscal_year': fy,
             }
 
+            if is_unmatched(fy_rec['period_end'], unmatched):
+                self.logger.warning(
+                    f"FY {fy}: the full year was restated and its quarters "
+                    f"weren't; leaving Q4 empty except net income and cash flow")
+                fy_rec = {f: v for f, v in fy_rec.items() if f in self.INSTANT_FIELDS
+                          or f in BASIS_FREE or f in ('period_end', '_gp_tagged')}
+
             # Duration fields: Q4 = FY - (Q1 + Q2 + Q3)
             for field in self.DURATION_FIELDS:
                 fy_val = fy_rec.get(field)
@@ -1143,6 +1164,13 @@ class EdgarFundamentalsFetcher:
                 if all(v is not None for v in (fy_val, q1_val, q2_val, q3_val)):
                     q4[field] = fy_val - (q1_val + q2_val + q3_val)
                 else:
+                    q4[field] = None
+
+            # A cost can't be negative: the year and its quarters used different
+            # tags (CAT's cost of revenue).
+            for field in NEVER_NEGATIVE:
+                if (q4.get(field) or 0) < 0 and min(
+                        r.get(field) or 0 for r in (fy_rec, q1, q2, q3)) >= 0:
                     q4[field] = None
 
             # Gross profit tagged in some periods and derived in others doesn't
@@ -1231,65 +1259,12 @@ class EdgarFundamentalsFetcher:
     #: themselves (``price_retrival/edgar_filings.py``). The test suite turns it
     #: off (network); set it per instance or pass ``fill_from_filings``.
     fill_from_filings = True
+    #: Put each fiscal year on one basis before deriving Q4 (``edgar_basis``).
+    settle_basis = True
 
-    def get_fundamentals(self, ticker, start_date=None, end_date=None,
-                         save_to_db=True, replace=False, fill_from_filings=None):
-        """
-        Fetch fundamental data for a stock from SEC EDGAR.
-
-        Args:
-            ticker:      Stock ticker symbol (e.g. 'AAPL', 'PFE').
-            start_date:  Start date as 'YYYY-MM-DD' string or date.
-                         If None, fetches all available data.
-            end_date:    End date as 'YYYY-MM-DD' string or date.
-                         If None, fetches up to present.
-            save_to_db:  If True and db_config was provided, save
-                         directly to PostgreSQL.
-            replace:     Delete the stock's stored EDGAR rows before saving
-                         (one transaction). Full history only: refused with
-                         a start or end date, which would drop the rest.
-            fill_from_filings: When companyfacts lags the company's filings,
-                         merge the newer 10-Q/10-K XBRL instances in first
-                         (default: the ``fill_from_filings`` attribute, True).
-                         ``self.last_filings_used`` lists what was added.
-
-        Returns:
-            List of dicts (one per period), or None on error.
-        """
-        if replace and (start_date or end_date):
-            raise ValueError("replace=True needs a full-history fetch (no start/end date)")
-        self.last_save_ok = None
-
-        # Parse dates
-        if isinstance(start_date, str):
-            start_date = datetime.strptime(start_date, '%Y-%m-%d').date()
-        if isinstance(end_date, str):
-            end_date = datetime.strptime(end_date, '%Y-%m-%d').date()
-
-        # Resolve ticker → CIK
-        company_info = self.resolve_ticker(ticker)
-        if not company_info:
-            self.logger.error(
-                f"Ticker '{ticker}' not found in SEC company list. "
-                "Check the symbol or try the full company name."
-            )
-            return None
-
-        self.logger.info(
-            f"Resolved {ticker} → CIK {company_info['cik']} "
-            f"({company_info['name']})"
-        )
-
-        # Fetch company facts
-        facts_json = self._fetch_company_facts(company_info['cik_padded'])
-        if not facts_json:
-            return None
-        self.last_filings_used = []
-        if self.fill_from_filings if fill_from_filings is None else fill_from_filings:
-            from price_retrival.edgar_filings import fill_from_filings as _fill
-            self.last_filings_used = _fill(self, company_info['cik'],
-                                           company_info['cik_padded'], facts_json)
-
+    def _period_records(self, ticker, facts_json, start_date, end_date):
+        """One record per reported period in ``facts_json`` (no derived Q4),
+        or None when there is nothing in the date range."""
         # Extract each field
         extracted = {}
         for db_column in XBRL_TAG_MAP:
@@ -1400,6 +1375,81 @@ class EdgarFundamentalsFetcher:
         for record in records:
             drop_impossible_gross_profit(record)
             record.update(self._compute_ratios(record))
+        return records
+
+    def get_fundamentals(self, ticker, start_date=None, end_date=None,
+                         save_to_db=True, replace=False, fill_from_filings=None):
+        """
+        Fetch fundamental data for a stock from SEC EDGAR.
+
+        Args:
+            ticker:      Stock ticker symbol (e.g. 'AAPL', 'PFE').
+            start_date:  Start date as 'YYYY-MM-DD' string or date.
+                         If None, fetches all available data.
+            end_date:    End date as 'YYYY-MM-DD' string or date.
+                         If None, fetches up to present.
+            save_to_db:  If True and db_config was provided, save
+                         directly to PostgreSQL.
+            replace:     Delete the stock's stored EDGAR rows before saving
+                         (one transaction). Full history only: refused with
+                         a start or end date, which would drop the rest.
+            fill_from_filings: When companyfacts lags the company's filings,
+                         merge the newer 10-Q/10-K XBRL instances in first
+                         (default: the ``fill_from_filings`` attribute, True).
+                         ``self.last_filings_used`` lists what was added.
+
+        Returns:
+            List of dicts (one per period), or None on error.
+        """
+        if replace and (start_date or end_date):
+            raise ValueError("replace=True needs a full-history fetch (no start/end date)")
+        self.last_save_ok = None
+
+        # Parse dates
+        if isinstance(start_date, str):
+            start_date = datetime.strptime(start_date, '%Y-%m-%d').date()
+        if isinstance(end_date, str):
+            end_date = datetime.strptime(end_date, '%Y-%m-%d').date()
+
+        # Resolve ticker → CIK
+        company_info = self.resolve_ticker(ticker)
+        if not company_info:
+            self.logger.error(
+                f"Ticker '{ticker}' not found in SEC company list. "
+                "Check the symbol or try the full company name."
+            )
+            return None
+
+        self.logger.info(
+            f"Resolved {ticker} → CIK {company_info['cik']} "
+            f"({company_info['name']})"
+        )
+
+        # Fetch company facts
+        facts_json = self._fetch_company_facts(company_info['cik_padded'])
+        if not facts_json:
+            return None
+        self.last_filings_used = []
+        if self.fill_from_filings if fill_from_filings is None else fill_from_filings:
+            from price_retrival.edgar_filings import fill_from_filings as _fill
+            self.last_filings_used = _fill(self, company_info['cik'],
+                                           company_info['cik_padded'], facts_json)
+
+        # One basis per fiscal year, so FY - (Q1 + Q2 + Q3) means something
+        # (financials-coverage D11). EPS stays on the latest filing, which is
+        # the split-adjusted one.
+        self.last_basis_report = {}
+        settled = facts_json
+        if self.settle_basis:
+            settled, self.last_basis_report = one_basis(
+                facts_json,
+                {**{c: t for c, t in XBRL_TAG_MAP.items()
+                    if c not in INSTANT_TAGS and not c.startswith('eps_')},
+                 **{c: t for c, t in COMPONENT_TAGS.items() if c not in COMPONENT_INSTANT}},
+                keep_latest=BASIS_FREE)
+        records = self._period_records(ticker, settled, start_date, end_date)
+        if not records:
+            return None
 
         self.logger.info(
             f"Extracted {len(records)} periods for {ticker} "
@@ -1407,7 +1457,8 @@ class EdgarFundamentalsFetcher:
         )
 
         # Derive Q4 records where missing (FY - Q1 - Q2 - Q3)
-        derived_q4 = self._derive_q4_records(records)
+        derived_q4 = self._derive_q4_records(
+            records, unmatched_years(self.last_basis_report))
         if derived_q4:
             # Remove any empty Q4 records that the derivation is replacing
             derived_keys = {(r['fiscal_year'], r['period_type']) for r in derived_q4}
@@ -1421,6 +1472,15 @@ class EdgarFundamentalsFetcher:
             self.logger.info(
                 f"Derived {len(derived_q4)} Q4 record(s) for {ticker}"
             )
+
+        # Full years keep their latest, restated figures: that is what the next
+        # year is compared with. Only the quarters and Q4 need one basis.
+        if self.last_basis_report:
+            latest = {r['period_end']: r for r in self._period_records(
+                          ticker, facts_json, start_date, end_date) or []
+                      if r['period_type'] == 'FY'}
+            records = [latest.get(r['period_end'], r) if r['period_type'] == 'FY' else r
+                       for r in records]
 
         for record in records:
             record.pop('_cost', None)

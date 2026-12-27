@@ -158,11 +158,12 @@ def growth_table(fundamentals: pd.DataFrame,
             gap = (r['period_end'] - g['period_end']).dt.days - 365
             near = gap.abs()[gap.abs() <= match_days]
             j = near.idxmin() if not near.empty else None
-            rev, prev_rev = r['revenue'], (g.at[j, 'revenue'] if j is not None else np.nan)
+            rev = r['revenue']
+            now_rev, prev_rev = mc.growth_pair(g, 'revenue', i, j)
             rows.append({
                 'symbol': sym, 'period_end': r['period_end'], 'known_from': r['known_from'],
-                'revenue_growth': (rev / prev_rev - 1.0
-                                   if pd.notna(rev) and pd.notna(prev_rev) and prev_rev > 0
+                'revenue_growth': (now_rev / prev_rev - 1.0
+                                   if pd.notna(now_rev) and pd.notna(prev_rev) and prev_rev > 0
                                    else np.nan),
                 'eps_growth': scaled_change(eps.iat[i], eps.iat[j]) if j is not None else np.nan,
                 'fcf_margin': (r['free_cash_flow'] / rev

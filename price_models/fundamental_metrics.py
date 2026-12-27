@@ -95,7 +95,8 @@ def metrics_table(fundamentals: pd.DataFrame,
 
         rev = g['revenue'].astype(float)
         op = g['operating_income'].astype(float)
-        prev_rev, prev_op = year_ago('revenue'), year_ago('operating_income')
+        pairs = {c: [mc.growth_pair(g, c, i, j) for i, j in enumerate(prior)]
+                 for c in ('revenue', 'operating_income')}
         m = pd.DataFrame({'symbol': sym, 'period_end': g['period_end'],
                           'known_from': g['known_from']})
         m['gross_margin'] = _ratio(g['gross_profit'], rev)
@@ -108,8 +109,9 @@ def metrics_table(fundamentals: pd.DataFrame,
                          - g['cash_and_equivalents'].astype(float))
         m['net_debt_to_op_income'] = _ratio(m['net_debt'], op)
         m['ocf_to_net_income'] = _ratio(g['operating_cash_flow'], g['net_income'])
-        m['revenue_growth'] = (rev / prev_rev.where(prev_rev > 0) - 1.0).astype(float)
-        m['op_income_growth'] = [_scaled_change(c, p) for c, p in zip(op, prev_op)]
+        m['revenue_growth'] = [now / before - 1.0 if before > 0 else np.nan
+                               for now, before in pairs['revenue']]
+        m['op_income_growth'] = [_scaled_change(c, p) for c, p in pairs['operating_income']]
         out.append(m)
     return pd.concat(out, ignore_index=True)[METRIC_COLUMNS]
 

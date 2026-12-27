@@ -1,16 +1,17 @@
 ---
 FileType: 🚥 Dev Item
 Type: Bug
-Status: Backlog
+Status: In Progress
 Priority: 🟡
 Bucket: ingestion
 Cycle:
 DependsOn:
-StartDate:
+StartDate: 2026-12-27
 EndDate:
 tags:
 ---
-> [!info] 2026-12-23: found while fixing [[Gross profit wrong for some filers]].
+> [!info] 2026-12-27: fetcher fixed and tested (`edgar_basis.py`, design D11). **Prod not reloaded yet.**
+> Found 2026-12-23 while fixing [[Gross profit wrong for some filers]].
 
 # Summary
 Q4 is derived as full year − (Q1 + Q2 + Q3), taking the latest filing for each. When a company restates a year for a spin-off or disposal, the full year is on the new basis and the quarters may not be, so Q4 is nonsense in **every** column.
@@ -20,12 +21,13 @@ Examples of derived Q4 revenue: MMM 2022 $0.011bn, MA 2022 −$3.7bn, DD 2023 �
 Trailing-year sums that end on that Q4 still add up to the restated year. The next three quarters' don't, so those TTM multiples and growth figures are wrong.
 
 # Development Plan
-- [ ] Keep facts by filing, and derive Q4 only from a full year and quarters on the same basis (e.g. as first reported).
-- [ ] When they can't be matched, leave Q4 empty rather than store it.
-- [ ] Add these rows to the `implausible` kind of `check fundamentals`.
+- [x] Keep facts by filing, and derive Q4 only from a full year and quarters on the same basis (e.g. as first reported).
+- [x] When they can't be matched, leave Q4 empty rather than store it.
+- [x] Add these rows to the `implausible` kind of `check fundamentals`.
+- [ ] *(waiting on bg)* Merge, then reload prod for `core` and `holdings`.
 
 # Links
 ##### Relevant Docs
-- `price_retrival/edgar_api.py` (`_derive_q4_records`), `project/design/financials-coverage.md` D10.
+- `price_retrival/edgar_api.py` (`_derive_q4_records`), `price_retrival/edgar_basis.py`, `project/design/financials-coverage.md` D10 and D11.
 ##### Prerequisite for
 - [[XGBoost Model]].

@@ -20,8 +20,10 @@ after the label fix.
   stored quarter. One finding per (quarter, group).
 - ``label_clash``: two different period ends stored under one
   (fiscal year, label). Should be zero once labels are fixed.
-- ``implausible``: gross profit above (positive) revenue. The fetcher no longer
-  stores these, so any found predate the fix or come from elsewhere.
+- ``implausible``: gross profit above (positive) revenue, or a Q4 whose revenue is
+  negative or a sliver of the other quarters' (a restated year, ``edgar_basis``).
+  The fetcher no longer stores these, so any found predate the fix or come from
+  elsewhere.
 - ``stale``: the latest stored period ends more than ``STALE_DAYS`` before
   ``as_of`` (one quarter plus the 45-day filing lag).
 - ``no_data``: a watchlist member with no EDGAR rows at all (foreign filers).
@@ -54,6 +56,10 @@ BEHIND_FILINGS, IMPLAUSIBLE = 'behind_filings', 'implausible'
 KINDS = [MISSING_QUARTER, MISSING_FIELDS, LABEL_CLASH, IMPLAUSIBLE, STALE, NO_DATA, BEHIND_FILINGS]
 #: A filed report period this many days past the newest stored period is "behind".
 BEHIND_DAYS = 20
+
+#: Q4 revenue under this share of the other quarters' average is a restated
+#: year subtracted from old quarters (SMG's real, seasonal Q4s reach 0.3).
+MIN_Q4_REVENUE = 0.15
 
 #: Field groups checked in each stored quarter. A group is empty when every
 #: column in it is NULL.
@@ -188,6 +194,17 @@ def find_issues(rows: pd.DataFrame, members: Iterable[str],
                 out.append((r.symbol, IMPLAUSIBLE, r.period_end,
                             f"{r.period_type}: gross profit "
                             f"{float(r.gross_profit) / float(r.revenue):.2f}x revenue"))
+        quarters = rows.assign(revenue=rev)[lambda d: d['period_type'].isin(['Q1', 'Q2', 'Q3', 'Q4'])
+                                            & d['revenue'].notna()]
+        for (sym, _), g in quarters.groupby(['symbol', 'fiscal_year']):
+            q4, others = g[g['period_type'] == 'Q4'], g[g['period_type'] != 'Q4']['revenue']
+            if len(q4) != 1 or len(others) != 3 or others.mean() <= 0:
+                continue
+            share = q4['revenue'].iloc[0] / others.mean()
+            end = q4['period_end'].iloc[0]
+            if share < MIN_Q4_REVENUE and keep(end):
+                out.append((sym, IMPLAUSIBLE, end,
+                            f"Q4: revenue {share:.2f}x the other quarters' average"))
 
         labelled = rows.drop_duplicates(['symbol', 'fiscal_year', 'period_type', 'period_end'])
         for (sym, fy, label), g in labelled.groupby(['symbol', 'fiscal_year', 'period_type']):

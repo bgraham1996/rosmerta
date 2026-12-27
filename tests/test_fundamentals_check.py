@@ -209,6 +209,17 @@ def test_gross_profit_above_revenue_is_implausible():
     assert fc.find_issues(rows, ['AAA'], as_of=AS_OF, since='2023-01-01').empty
 
 
+def test_impossible_q4_revenue_is_implausible():
+    def year(fy, q4):
+        *quarters, fourth, fy_row = calendar_year('AAA', fy, revenue=10.0, gross_profit=None)
+        return [*quarters, {**fourth, 'revenue': q4}, fy_row]
+    rows = frame(*year(2020, -3.7), *year(2021, 0.01), *year(2022, 3.0))     # 0.3x is seasonal
+    issues = fc.find_issues(rows, ['AAA'], as_of=AS_OF)
+    assert issues[issues['kind'] == fc.IMPLAUSIBLE]['detail'].tolist() == [
+        "Q4: revenue -0.37x the other quarters' average",
+        "Q4: revenue 0.00x the other quarters' average"]
+
+
 def test_loaders_shape_and_params():
     r = row('AAA', '2022-03-31', 'Q1', 2022)
     conn = _Conn([[('AAA',), ('BBB',)], [tuple(r[c] for c in fc.ROW_COLUMNS)]])

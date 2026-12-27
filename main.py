@@ -1379,7 +1379,7 @@ def check_fundamentals(lists, since, detail, kinds, symbols, as_of, filings):
     Q1-Q4 labels (which are wrong for 52/53-week fiscal years). Kinds:
     missing_quarter, missing_fields (revenue / net_income / cash_flow / shares /
     eps empty in a quarter), label_clash (two period ends under one fiscal-year
-    label), implausible (gross profit above revenue), stale (latest period > 135 days old), no_data (no EDGAR rows) and,
+    label), implausible (gross profit above revenue, or an impossible Q4), stale (latest period > 135 days old), no_data (no EDGAR rows) and,
     with --filings, behind_filings (a newer 10-Q/10-K is filed than stored).
 
     \b

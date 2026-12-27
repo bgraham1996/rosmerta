@@ -9,6 +9,7 @@ import pytest
 
 from price_models import fundamental_metrics as fm
 from price_models import market_comparison as mc
+from price_models import valuation_score as vs
 
 pytestmark = pytest.mark.usefixtures('unit_scale_shares')
 COLS = mc.FUNDAMENTAL_COLUMNS
@@ -136,3 +137,20 @@ def test_cli_metrics(monkeypatch):
     assert res.exit_code == 0, res.output
     assert res.output.index('│ B') < res.output.index('│ A')         # sorted by op margin
     assert '40.0%' in res.output and '20.0%' in res.output
+
+
+def test_year_end_growth_compares_full_years_as_restated():
+    # 2024 was restated from 400 to 300 after a spin-off; its quarters weren't.
+    rows = _company('S', rev=100.0)
+    for r in rows:
+        if r['fiscal_year'] == 2025:
+            r['revenue'] = 90.0
+    for y, rev in ((2024, 300.0), (2025, 360.0)):
+        rows.append({**rows[3], 'period_end': pd.Timestamp(f'{y}-12-31'), 'period_type': 'FY',
+                     'fiscal_year': y, 'revenue': rev, 'operating_income': 80.0})
+    f = _fund(rows)
+    assert _last(fm.metrics_table(f), 'S')['revenue_growth'] == pytest.approx(0.20)
+    growth = vs.growth_table(f).set_index('period_end')['revenue_growth']
+    assert growth[pd.Timestamp('2025-12-31')] == pytest.approx(0.20)
+    # Between year ends there is only the sum of the quarters.
+    assert growth[pd.Timestamp('2025-09-30')] == pytest.approx(370 / 400 - 1)
