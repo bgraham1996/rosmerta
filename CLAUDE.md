@@ -196,6 +196,8 @@ Conventions). Command groups:
   `features coverage SET [--by-stock]` — how much of it has values. Read-only connection.
 - `model evaluate [--target return|drop] [--threshold 0.08] [--features] [--bars 21] [--first-test 2022-01-01]` — walk-forward test of
   XGBoost beside a linear model and the valuation score (`ml/`). Read-only; about 40 s.
+- `model drops [--symbol S] [--threshold 0.08] [--bars 21]` — each open position's chance of touching that
+  drop, from volatility alone. Positions come from the stored trades, not the `holdings` watchlist. Read-only.
 - `dashboard` — launch Dash.
 
 `main.py` imports fetcher modules lazily *inside* each command so the CLI starts fast and a
@@ -646,13 +648,15 @@ The CLI is `rosmerta features …`. - `@feature(name, inputs=, scope=, version=)
 
 Design and results: `project/design/xgboost-model.md`. **The first return model has no skill** (IC −0.03
 from 2022, against +0.05 for the valuation score). **8% drops are predictable, but volatility alone
-(`vol-only` set, AUC 0.69) matches XGBoost on 41 features (0.68).** Nothing predicts live or is stored.
+(`vol-only` set, AUC 0.69) matches XGBoost on 41 features (0.68).** Nothing is stored.
 - `ModelSpec(feature_set, target, model='xgb'|'ridge' (return) or 'xgb'|'logistic' (yes/no), …)`; its `id` hashes everything that defines it.
 - `walk_forward` gives expanding splits, with the target's horizon plus 5 bars left out before each test
   block. Never use a random split: neighbouring rows share most of their forward window.
 - `evaluate(spec, source, rivals=)` ranks out-of-sample predictions beside the valuation score on the same
   month-ends and stocks. Yes/no targets are judged by within-date AUC, Brier score and calibration, beside
   the base rate (`compare_probabilities`). `rosmerta model evaluate` shows it.
+- `predict_latest(spec, source)` trains on every finished window and predicts each stock's last bar. It backs
+  `rosmerta model drops`, which uses `vol-only` (`log_vol(bars=63)`), not XGBoost.
 - **Don't tune settings against the test months.** `XGB_PARAMS` were fixed before the first run.
 - Tested in `tests/test_ml.py`, including look-ahead, a planted signal and pure noise.
 

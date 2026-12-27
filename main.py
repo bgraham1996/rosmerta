@@ -1034,6 +1034,85 @@ def model_evaluate(target_name, set_name, bars, threshold, first_test, top):
                   "the ones watched today, so past results look better than they would have been.[/dim]")
 
 
+@model_cmd.command('drops')
+@click.option('--symbol', 'symbols', multiple=True,
+              help='Show these stocks instead of your holdings (repeatable)')
+@click.option('--threshold', type=click.FloatRange(0.0, 1.0, min_open=True, max_open=True),
+              default=0.08, show_default=True, help='How big a drop counts')
+@click.option('--bars', type=click.IntRange(min=1), default=21, show_default=True,
+              help='Within how many trading days')
+def model_drops(symbols, threshold, bars):
+    """The chance that each stock you hold drops 8% in the next 21 trading days.
+
+    A drop counts if the low touches it at any point, as a stop-loss order
+    would. The estimate uses only each stock's volatility over the last 63
+    trading days, which did as well as XGBoost (see `model evaluate --target
+    drop`). In tests the riskiest stocks dropped a little more often than it said. It says nothing about direction, and it can't see earnings dates, news
+    or a market-wide sell-off coming.
+
+    Holdings come from your stored trades. A stock has to be in core or holdings.
+
+    \b
+    Example: rosmerta model drops
+    Example: rosmerta model drops --threshold 0.12
+    Example: rosmerta model drops --symbol NVDA --symbol KO
+    """
+    import psycopg2
+    from rich.markup import escape
+    from data_models.portfolio import Portfolio
+    from db_config import get_db_config
+    from features import Target, get_set, load_source
+    from ml import ModelSpec, predict_latest
+
+    vol_only = get_set('vol-only')
+    spec = ModelSpec(vol_only, Target('drop_hit', 'daily', bars=bars, threshold=threshold),
+                     model='logistic')
+    conn = psycopg2.connect(**get_db_config())
+    try:
+        conn.set_session(readonly=True)
+        wanted = list(dict.fromkeys(s.upper() for s in symbols))
+        if not wanted:
+            wanted = sorted(set(Portfolio(conn).get_holdings()['symbol']))
+            if not wanted:
+                raise click.ClickException('No open holdings in the stored trades; use --symbol')
+        with console.status('Loading prices and working out the odds…'):
+            source = load_source(conn, vol_only.universe)
+            source.daily        # needs the connection, so load it now
+            table = predict_latest(spec, source)
+    except ValueError as e:
+        raise click.ClickException(str(e))
+    finally:
+        conn.close()
+
+    closes, newest = source.comparison.prices, table['date'].max()
+    shown = table.reindex(wanted).sort_values('prediction', ascending=False, na_position='last')
+    t = Table(title=f'Chance of a drop of {threshold * 100:.4g}% or more within {bars} trading days, '
+                    f'from the close on {newest:%Y-%m-%d}')
+    t.add_column('Symbol', style='cyan')
+    for name in ('Close', 'Drop level', 'Chance', 'Riskier than', 'Its own history'):
+        t.add_column(name, justify='right')
+    notes = []
+    for symbol, r in shown.iterrows():
+        if r['prediction'] != r['prediction']:
+            t.add_row(escape(symbol), *['—'] * 5)
+            notes.append(f'{symbol}: ' + ('not in core or holdings' if symbol not in table.index
+                                          else 'too little price history'))
+            continue
+        close = closes[symbol].dropna().iloc[-1]
+        own = r['own_rate']
+        t.add_row(escape(symbol), f'{close:,.2f}', f'{close * (1 - threshold):,.2f}',
+                  f"{r['prediction']:.0%}", f"{r['percentile']:.0%} of stocks",
+                  f'{own:.0%}' if own == own else '—')
+        if r['date'] < newest:
+            notes.append(f"{symbol}: last price is from {r['date']:%Y-%m-%d}")
+    console.print(t)
+    for note in notes:
+        console.print(f'[yellow]{escape(note)}[/yellow]')
+    console.print(f"[dim]The average stock is at {table['prediction'].mean():.0%}. \"Its own history\" is how "
+                  "often the stock did this over all its stored prices. From volatility only: no "
+                  "earnings dates, news or market view.[/dim]")
+
+
 # ─── Clustering (read-only) ─────────────────────────────────
 @cli.group('cluster')
 def cluster_cmd():

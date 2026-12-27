@@ -21,7 +21,8 @@ tags:
 - [x] Assemble the training matrix from [[Feature Generation Workflow]] outputs.
 - [x] Train/evaluate XGBoost; compare against the [[Basic Valuation Model]] baseline.
 - [x] Train the 8% drop model (bg, 2026-12-27) and compare it with volatility alone.
-- [ ] *(waiting on bg)* Pick what's next: show the simple drop probability, or widen the universe.
+- [x] `rosmerta model drops`: each open position's drop chance, from volatility alone.
+- [ ] *(waiting on bg)* Widen the universe before trying the return model again.
 - [ ] Surface predictions cautiously (as one signal, clearly separated from the transparent score).
 
 # Dependencies
