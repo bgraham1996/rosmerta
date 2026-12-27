@@ -53,6 +53,13 @@ def vol(close, bars):
     return std * np.sqrt(ps.TRADING_DAYS)
 
 
+@feature("log_vol", timeframes=DAILY)
+def log_vol(close, bars=63):
+    """Natural log of ``vol``, so doubling counts the same for calm and wild stocks."""
+    v = vol(close, bars)
+    return np.log(v.where(v > 0))
+
+
 @feature("vol_pct_5y", timeframes=DAILY)
 def vol_pct_5y(close):
     """3-month volatility as a percentile of the stock's own 5 years."""

@@ -1,7 +1,7 @@
 # XGBoost model — design and first result
 
 Status: **built 2026-12-27. The return model shows no skill. Drops can be predicted, but volatility alone does
-it as well as XGBoost. Nothing predicts live.**
+it as well as XGBoost. `rosmerta model drops` shows that simple estimate for the open book.**
 Targets, one model per target and the baseline were decided in `feature-sets.md` (D11–D15). Board:
 `RosmertaProject/vault/Dev-Items/XGBoost Model.md`.
 
@@ -27,7 +27,14 @@ better than the transparent valuation score does?
 - **X7: how drops are judged.** AUC within each month-end, so knowing that the whole market is risky earns
   nothing; Brier score against the base rate known at the time, which does reward it; and calibration.
   The raw `v1` set, not the ranked one, because a probability needs levels. **The bar is a one-input
-  model on `vol(bars=63)`** (the `vol-only` set, D13).
+  model on 63-day volatility** (the `vol-only` set, D13).
+- **X8: `rosmerta model drops`** (bg, 2026-12-27) trains the volatility-only model on every finished window and
+  shows today's chance for the open positions in the stored trades (not the `holdings` watchlist, which can
+  lag them) or for `--symbol`. Read-only; nothing is stored. A stock too new to have a volatility gets
+  no estimate.
+- **X9: volatility goes in logged** (`log_vol(bars=63)`). Raw, it overstated calm stocks and understated
+  risky ones. This was changed after seeing the test months, but the ranking is the same by construction
+  and the Brier score improved at all four drop sizes tried (5%, 8%, 12%, 20%).
 - **X6: nothing is saved or shown elsewhere.** Storage belongs to `ML model storage and registry`, the
   side-by-side view to the lens (D15). Both wait for a model worth keeping.
 
@@ -66,7 +73,7 @@ better than the transparent valuation score does?
 
 | Forecast | AUC | Brier score better than the base rate by |
 |---|---|---|
-| **Volatility only (logistic)** | 0.690 | 5.7% |
+| **Volatility only (logistic, logged)** | 0.690 | 6.7% (5.7% unlogged) |
 | XGBoost, `v1` | 0.678 | 5.4% |
 | Logistic, `v1` | 0.666 | 3.4% |
 | Base rate | 0.500 | 0 |
@@ -74,8 +81,9 @@ better than the transparent valuation score does?
 - **Drops are predictable, and volatility is all of it.** XGBoost's AUC is 0.013 *below* volatility alone
   (paired t −2.2), and 41 inputs make the linear model worse too. XGBoost's top four inputs include
   three volatility measures.
-- **Volatility alone is reasonably calibrated.** Its riskiest fifth was given 45% and dropped 53% of the
-  time; its safest was given 24% and dropped 22%. XGBoost spreads wider and is less honest at the
+- **Volatility alone is reasonably calibrated.** Its calmest tenth was given 19% and dropped 16% of the
+  time; the middle is within a few points; **its riskiest tenth was given 52% and dropped 58%**, so read
+  high numbers as slightly low. At 12% drops: 8% said, 5% happened; 35% said, 45% happened. XGBoost spreads wider and is less honest at the
   ends: 60% said, 52% happened; 16% said, 20% happened.
 - The base rate moves a lot (25% in 2021, 44% in 2022), and nothing here foresees that.
 - So a fixed 8% drop is mostly a volatility question. If a drop probability is wanted, use the one-input
@@ -83,7 +91,6 @@ better than the transparent valuation score does?
 
 ## Next (bg to pick)
 
-1. **Show the simple drop probability** (volatility only) for current holdings, e.g. to size stops.
-2. **Widen the universe** to several hundred stocks: the real fix for the return model, but a large fetch.
-3. **The vol-scaled drop target** (D13). Expect little, since volatility was what worked.
-4. **Predict 63 days**, where momentum has done best. Cheap, but one more try on the same test months.
+1. **Widen the universe** to several hundred stocks: the real fix for the return model, but a large fetch.
+2. **The vol-scaled drop target** (D13). Expect little, since volatility was what worked.
+3. **Predict 63 days**, where momentum has done best. Cheap, but one more try on the same test months.

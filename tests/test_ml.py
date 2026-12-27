@@ -7,7 +7,7 @@ import pytest
 from features import Feature, FeatureData, FeatureSet, Target, get_set, list_targets, target_panel
 from features.targets import target
 from feature_sources import long_source
-from ml import ModelSpec, evaluate, walk_forward
+from ml import ModelSpec, evaluate, predict_latest, walk_forward
 from ml.evaluate import base_rates, compare, compare_probabilities, predict_walk_forward
 
 DAYS = pd.bdate_range("2023-01-02", periods=60)
@@ -267,3 +267,79 @@ def test_base_rate_uses_only_training_days():
     late[late.index > folds[0].train[-1]] = 1.0
     first = folds[0].test
     pd.testing.assert_frame_equal(base_rates(y, folds).loc[first], base_rates(late, folds).loc[first])
+
+
+# ----------------------------------------------------------- today's drop odds
+VOL_DROP = ModelSpec("vol-only", Target("drop_hit", "daily", threshold=0.05), model="logistic")
+
+
+def uneven_source(monkeypatch):
+    """``long_source`` with volatility that differs by stock and lasts."""
+    source = long_source()
+    scale = dict(zip(source.comparison.prices.columns, (3.0, 0.5, 0.6, 1.0, 1.5, 2.0, 2.5)))
+    bars = source.daily
+    wild = {f: (p / p.bfill().iloc[0]) ** pd.Series(scale) * 50 for f, p in bars.items() if f != "volume"}
+    monkeypatch.setitem(source.__dict__, "daily", {**wild, "volume": bars["volume"]})
+    monkeypatch.setitem(source.comparison.__dict__, "prices", wild["close"])
+    return source
+
+
+def test_predict_latest_by_stock(monkeypatch):
+    source = uneven_source(monkeypatch)
+    out = predict_latest(VOL_DROP, source)
+    assert (out["date"] == source.end).all() and out["prediction"].between(0, 1).all()
+    vol = source.comparison.prices.pct_change().iloc[-63:].std()
+    assert out["prediction"].rank().corr(vol.rank()) > 0.95       # more volatile, more likely
+    happened = target_panel(VOL_DROP.target, FeatureData(source, "daily"))
+    assert out.loc["P1", "own_rate"] == pytest.approx(happened["P1"].mean())
+    assert out["percentile"].max() == 1.0
+
+
+def test_a_new_listing_gets_no_estimate():
+    out = predict_latest(VOL_DROP, long_source(460))              # NEW has about 25 bars
+    assert np.isnan(out.loc["NEW", "prediction"]) and out.loc["P1", "prediction"] > 0
+
+
+@pytest.fixture
+def drops(monkeypatch):
+    import sys
+    import main
+    from click.testing import CliRunner
+    from rich.console import Console
+    from test_cli_features import ReadOnlyConn
+    conn = ReadOnlyConn()
+
+    class Book:
+        held = ["P2", "P5"]
+
+        def __init__(self, c):
+            assert c.readonly
+
+        def get_holdings(self):
+            return pd.DataFrame({"symbol": self.held})
+    monkeypatch.setattr("psycopg2.connect", lambda **kw: conn)
+    monkeypatch.setattr("data_models.portfolio.Portfolio", Book)
+    monkeypatch.setattr(sys.modules["features"], "load_source", lambda c, u: long_source())
+
+    def run(*args):
+        monkeypatch.setattr(main, "console", Console(width=200))
+        out = CliRunner().invoke(main.cli, ["--no-log-file", "model", "drops", *args])
+        assert conn.closed
+        return out
+    run.book = Book
+    return run
+
+
+def test_cli_drops_shows_the_open_book(drops):
+    out = drops("--threshold", "0.055", "--bars", "10")
+    assert out.exit_code == 0, out.output
+    assert "Chance of a drop of 5.5% or more within 10 trading days" in out.output
+    assert "P2" in out.output and "P5" in out.output and "P1" not in out.output
+
+
+def test_cli_drops_other_stocks_and_empty_book(drops):
+    out = drops("--symbol", "p1", "--symbol", "ZZZ")
+    assert out.exit_code == 0 and "P1" in out.output and "ZZZ: not in core or holdings" in out.output
+    drops.book.held = []
+    out = drops()
+    assert out.exit_code == 1 and "No open holdings" in out.output
