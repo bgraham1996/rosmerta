@@ -927,28 +927,39 @@ def model_cmd():
 
 
 @model_cmd.command('evaluate')
-@click.option('--features', 'set_name', default='v1-ranked', show_default=True,
-              help='Feature set to train on (see `features list`)')
+@click.option('--target', 'target_name', type=click.Choice(['return', 'drop']), default='return',
+              show_default=True, help='Predict the return, or whether the price drops')
+@click.option('--features', 'set_name', default=None,
+              help='Feature set to train on (see `features list`)  '
+                   '[default: v1-ranked for return, v1 for drop]')
 @click.option('--bars', type=click.IntRange(min=1), default=21, show_default=True,
               help='How many trading days ahead to predict')
+@click.option('--threshold', type=click.FloatRange(0.0, 1.0, min_open=True, max_open=True),
+              default=None, help='With --target drop: how big a drop counts  [default: 0.08]')
 @click.option('--first-test', type=click.DateTime(['%Y-%m-%d']), default='2022-01-01',
               show_default=True, help='Everything from here on is predicted, never trained on first')
 @click.option('--top', type=click.IntRange(min=0), default=10, show_default=True,
               help='How many features to list by importance')
-def model_evaluate(set_name, bars, first_test, top):
-    """Does XGBoost pick stocks better than simpler methods?
+def model_evaluate(target_name, set_name, bars, threshold, first_test, top):
+    """Does XGBoost predict better than simpler methods?
 
-    Predicts each stock's return over the next --bars trading days, less the
-    average stock's. It retrains every six months on earlier data only, then
-    ranks the stocks each month-end beside a linear model, the valuation score
-    and its momentum pillar. Nothing is saved.
+    It retrains every six months on earlier data only, then is judged each
+    month-end beside the simpler methods on the same stocks. Nothing is saved.
 
-    IC is the rank correlation between the prediction and what happened: 0 is
-    no skill, and 0.05 would be good. A t-statistic under about 2 could be luck.
+    \b
+    --target return: each stock's return over the next --bars trading days,
+      less the average stock's, beside a linear model, the valuation score and
+      its momentum pillar. IC is the rank correlation with what happened: 0 is
+      no skill, 0.05 would be good.
+    --target drop: the chance that the low touches --threshold below today's
+      close within --bars trading days, beside a linear model and one that only
+      knows each stock's volatility. AUC 0.5 is no skill, 1 is perfect.
+
+    A t-statistic under about 2 could be luck.
 
     \b
     Example: rosmerta model evaluate
-    Example: rosmerta model evaluate --features price-ranked
+    Example: rosmerta model evaluate --target drop --threshold 0.10
     """
     import psycopg2
     from rich.markup import escape
@@ -956,10 +967,20 @@ def model_evaluate(set_name, bars, first_test, top):
     from features import Target, load_source
     from ml import ModelSpec, evaluate
 
-    feature_set = _feature_set(set_name)
-    target = Target('fwd_excess_ret', 'daily', bars=bars)
-    spec, linear = (ModelSpec(feature_set, target, model=m, first_test=f'{first_test:%Y-%m-%d}')
-                    for m in ('xgb', 'ridge'))
+    drop = target_name == 'drop'
+    if threshold is not None and not drop:
+        raise click.UsageError('--threshold only applies to --target drop')
+    feature_set = _feature_set(set_name or ('v1' if drop else 'v1-ranked'))
+    if drop:
+        target = Target('drop_hit', 'daily', bars=bars,
+                        threshold=0.08 if threshold is None else threshold)
+        models = [('xgb', feature_set), ('logistic', feature_set),
+                  ('logistic', _feature_set('vol-only'))]
+    else:
+        target = Target('fwd_excess_ret', 'daily', bars=bars)
+        models = [('xgb', feature_set), ('ridge', feature_set)]
+    spec, *rivals = (ModelSpec(f, target, model=m, first_test=f'{first_test:%Y-%m-%d}')
+                     for m, f in models)
     conn = psycopg2.connect(**get_db_config())
     try:
         conn.set_session(readonly=True)
@@ -967,29 +988,41 @@ def model_evaluate(set_name, bars, first_test, top):
             source = load_source(conn, feature_set.universe)
             source.daily        # needs the connection, so load it now
         with console.status('Training and testing…'):
-            result = evaluate(spec, source, rivals=[linear])
+            result = evaluate(spec, source, rivals=rivals)
     except ValueError as e:
         raise click.ClickException(str(e))
     finally:
         conn.close()
 
-    def number(value, fmt):
-        return '—' if value is None or value != value else format(value, fmt)
-
     s = result.summary
     if not s['dates'].iloc[0]:
         raise click.ClickException('No month-end has enough stocks with every signal')
+    if drop:
+        shown = {'AUC': ('auc', '.3f'), 'Better than base rate': ('skill', '+.1%')}
+    else:
+        shown = {'IC': ('mean_ic', '+.3f'), 't': ('ic_t_stat', '+.1f'),
+                 'Months > 0': ('ic_positive_share', '.0%'),
+                 'Top − bottom fifth': ('mean_spread', '+.2%')}
+    lead = {'XGBoost ahead by': ('ahead', '+.3f'), 't ': ('ahead_t', '+.1f')}
     t = Table(title=f"{escape(target.key)}: {s['dates'].iloc[0]} month-ends, "
                     f"{s['first_date'].iloc[0]:%Y-%m} to {s['last_date'].iloc[0]:%Y-%m}")
     t.add_column('Signal', style='cyan')
-    for name in ('IC', 't', 'Months > 0', 'Top − bottom fifth', 'XGBoost ahead by', 't '):
+    for name in (*shown, *lead):
         t.add_column(name, justify='right')
     for name, r in s.iterrows():
-        lead = name == s.index[0]
-        t.add_row(escape(name), number(r['mean_ic'], '+.3f'), number(r['ic_t_stat'], '+.1f'),
-                  number(r['ic_positive_share'], '.0%'), number(r['mean_spread'], '+.2%'),
-                  '' if lead else number(r['ahead'], '+.3f'), '' if lead else number(r['ahead_t'], '+.1f'))
+        cells = [format(r[c], fmt) if r[c] == r[c] else '—' for c, fmt in shown.values()]
+        cells += ['' if name == s.index[0] else format(r[c], fmt) if r[c] == r[c] else '—'
+                  for c, fmt in lead.values()]
+        t.add_row(escape(name), *cells)
     console.print(t)
+    if drop:
+        t = Table(title="XGBoost's forecasts against what happened, in five equal groups")
+        for name in ('Forecasts', 'Average forecast', 'Dropped', 'Cases'):
+            t.add_column(name, justify='right')
+        for r in result.by_bucket.itertuples():
+            t.add_row(f'{r.lowest:.0%}–{r.highest:.0%}', f'{r.forecast:.0%}', f'{r.happened:.0%}',
+                      f'{r.n:,}')
+        console.print(t)
     if top:
         t = Table(title='What XGBoost used most (share of its gain, average over retrains)')
         t.add_column('Feature', style='cyan', overflow='fold')
@@ -997,8 +1030,8 @@ def model_evaluate(set_name, bars, first_test, top):
         for key, share in result.importance.head(top).items():
             t.add_row(escape(key), f'{share:.1%}')
         console.print(t)
-    console.print(f"[dim]Model {spec.id}. Returns are before costs. The stocks are the ones watched "
-                  "today, so past results look better than they would have been.[/dim]")
+    console.print(f"[dim]Model {spec.id}. {'' if drop else 'Returns are before costs. '}The stocks are "
+                  "the ones watched today, so past results look better than they would have been.[/dim]")
 
 
 # ─── Clustering (read-only) ─────────────────────────────────

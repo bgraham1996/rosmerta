@@ -194,7 +194,7 @@ Conventions). Command groups:
   the matrix; writes only to the file you name (`.csv`, `.csv.gz`; `.parquet` only if `pyarrow` is
   installed, which it isn't on purpose: pandas 3 would switch string storage app-wide).
   `features coverage SET [--by-stock]` — how much of it has values. Read-only connection.
-- `model evaluate [--features v1-ranked] [--bars 21] [--first-test 2022-01-01]` — walk-forward test of
+- `model evaluate [--target return|drop] [--threshold 0.08] [--features] [--bars 21] [--first-test 2022-01-01]` — walk-forward test of
   XGBoost beside a linear model and the valuation score (`ml/`). Read-only; about 40 s.
 - `dashboard` — launch Dash.
 
@@ -638,19 +638,21 @@ The CLI is `rosmerta features …`. - `@feature(name, inputs=, scope=, version=)
 - Not point in time: watchlist membership and tags are today's, so there is survivorship bias.
 - **Targets** (`targets.py`, since 2026-12-27) read the future and are kept apart: a `FeatureSet` refuses a
   `Target`. `Target(name, timeframe, bars=)` counts bars *t*+1 … *t*+`bars` from *t*'s close, on each
-  stock's own bars. Two exist: `fwd_excess_ret` and `drop_hit` (defined, not trained).
+  stock's own bars. Two exist: `fwd_excess_ret` (regression) and `drop_hit` (yes/no).
 - Tested in `tests/test_feature_registry.py`, `test_feature_build.py`,
   `test_feature_v1.py` and `test_cli_features.py`.
 
 ### `ml/` — trained models (read-only)
 
 Design and results: `project/design/xgboost-model.md`. **The first return model has no skill** (IC −0.03
-from 2022, against +0.05 for the valuation score), so nothing predicts live and nothing is stored.
-- `ModelSpec(feature_set, target, model='xgb'|'ridge', …)`; its `id` hashes everything that defines it.
+from 2022, against +0.05 for the valuation score). **8% drops are predictable, but volatility alone
+(`vol-only` set, AUC 0.69) matches XGBoost on 41 features (0.68).** Nothing predicts live or is stored.
+- `ModelSpec(feature_set, target, model='xgb'|'ridge' (return) or 'xgb'|'logistic' (yes/no), …)`; its `id` hashes everything that defines it.
 - `walk_forward` gives expanding splits, with the target's horizon plus 5 bars left out before each test
   block. Never use a random split: neighbouring rows share most of their forward window.
 - `evaluate(spec, source, rivals=)` ranks out-of-sample predictions beside the valuation score on the same
-  month-ends and stocks. `rosmerta model evaluate` shows it.
+  month-ends and stocks. Yes/no targets are judged by within-date AUC, Brier score and calibration, beside
+  the base rate (`compare_probabilities`). `rosmerta model evaluate` shows it.
 - **Don't tune settings against the test months.** `XGB_PARAMS` were fixed before the first run.
 - Tested in `tests/test_ml.py`, including look-ahead, a planted signal and pure noise.
 

@@ -10,7 +10,7 @@ StartDate: 2026-12-27
 EndDate: 
 tags: 
 ---
-> [!info] 2026-12-27: evaluator built (`ml/`, `rosmerta model evaluate`). **The first return model has no skill** (IC −0.03 from 2022; the valuation score has +0.05). Results and options: `project/design/xgboost-model.md`.
+> [!info] 2026-12-27: evaluator built (`ml/`, `rosmerta model evaluate`). **The first return model has no skill** (IC −0.03 from 2022; the valuation score has +0.05). The drop model works (AUC 0.68), **but volatility alone does as well (0.69)**. Results and options: `project/design/xgboost-model.md`.
 
 > [!info] 2026-12-21: targets are now designed in `project/design/feature-sets.md` (D11–D15): `@target` specs, **one model per target** (v1: 21-day excess return and an 8% drop within 21 days), a `ModelSpec` naming feature set + target + model, purged walk-forward evaluation, and a lens that flags conflicting predictions.
 # Summary
@@ -20,7 +20,8 @@ tags:
 - [x] Define the prediction target (forward N-day return via `days_offset_gain` / `get_offset_growth`) and evaluation (walk-forward, no look-ahead).
 - [x] Assemble the training matrix from [[Feature Generation Workflow]] outputs.
 - [x] Train/evaluate XGBoost; compare against the [[Basic Valuation Model]] baseline.
-- [ ] *(waiting on bg)* Pick what's next: the drop-risk model, a wider universe or a longer horizon.
+- [x] Train the 8% drop model (bg, 2026-12-27) and compare it with volatility alone.
+- [ ] *(waiting on bg)* Pick what's next: show the simple drop probability, or widen the universe.
 - [ ] Surface predictions cautiously (as one signal, clearly separated from the transparent score).
 
 # Dependencies
