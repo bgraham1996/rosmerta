@@ -7,19 +7,18 @@ a neutral track from 52w low to 52w high and a marker at the latest close.
 from __future__ import annotations
 
 import psycopg2
-import dash_ag_grid as dag
 from dash import Dash, Input, Output, dcc, html
 
 from dashboards.base import View
-from dashboards.registry import register_view
-from dashboards.theme import (
-    ACCENT,
-    BORDER,
-    SURFACE_ALT,
-    TEXT,
-    TEXT_DIM,
-    TEXT_MUTED,
+from dashboards.grids import (
+    DEC2,
+    MONEY_SHORT,
+    TEXT_OR_DASH,
+    make_grid,
+    ribbon,
 )
+from dashboards.registry import register_view
+from dashboards.theme import TEXT_MUTED
 from db_config import get_db_config
 
 
@@ -121,99 +120,6 @@ def _fetch_overview(list_name: str) -> list[dict]:
     return out
 
 
-# ── JS formatters and cell renderer (strings; evaluated by AG Grid) ──────
-# Net income → "$2.4B" / "$345M" style.
-_NET_INCOME_FORMATTER = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    const v = params.value;
-    const abs = Math.abs(v);
-    const sign = v < 0 ? '-' : '';
-    if (abs >= 1e9) return sign + '$' + (abs / 1e9).toFixed(2) + 'B';
-    if (abs >= 1e6) return sign + '$' + (abs / 1e6).toFixed(1) + 'M';
-    if (abs >= 1e3) return sign + '$' + (abs / 1e3).toFixed(1) + 'K';
-    return sign + '$' + abs.toFixed(0);
-}
-"""
-
-_PRICE_FORMATTER = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    return params.value.toFixed(2);
-}
-"""
-
-_DATE_FORMATTER = """
-function(params) {
-    return params.value ? params.value : '—';
-}
-"""
-
-# Ribbon cell renderer. Reads low/high/current off params.data, draws an
-# inline SVG: neutral track + accent tick at current price, with low/high
-# values flanking. Returns the SVG as innerHTML on a wrapper div.
-_RIBBON_RENDERER = f"""
-class RibbonRenderer {{
-    init(params) {{
-        const low  = params.data.week52_low;
-        const high = params.data.week52_high;
-        const cur  = params.data.latest_close;
-
-        this.eGui = document.createElement('div');
-        this.eGui.style.width = '100%';
-        this.eGui.style.height = '100%';
-        this.eGui.style.display = 'flex';
-        this.eGui.style.alignItems = 'center';
-
-        if (low === null || high === null || cur === null || high <= low) {{
-            this.eGui.innerHTML = '<span style="color:{TEXT_DIM};font-size:11px;">—</span>';
-            return;
-        }}
-
-        const pct = Math.max(0, Math.min(1, (cur - low) / (high - low)));
-
-        const W = 240;          // SVG drawable width (px)
-        const H = 28;
-        const padX = 36;        // room for low/high labels
-        const trackY = H / 2;
-        const trackX0 = padX;
-        const trackX1 = W - padX;
-        const trackLen = trackX1 - trackX0;
-        const markerX = trackX0 + pct * trackLen;
-
-        const fmt = (v) => v.toFixed(2);
-
-        const svg = `
-            <svg width="100%" height="${{H}}" viewBox="0 0 ${{W}} ${{H}}"
-                 preserveAspectRatio="none"
-                 xmlns="http://www.w3.org/2000/svg">
-              <text x="${{trackX0 - 4}}" y="${{trackY + 4}}"
-                    text-anchor="end" font-size="10"
-                    fill="{TEXT_MUTED}" font-family="-apple-system, sans-serif">
-                ${{fmt(low)}}
-              </text>
-              <text x="${{trackX1 + 4}}" y="${{trackY + 4}}"
-                    text-anchor="start" font-size="10"
-                    fill="{TEXT_MUTED}" font-family="-apple-system, sans-serif">
-                ${{fmt(high)}}
-              </text>
-              <line x1="${{trackX0}}" y1="${{trackY}}"
-                    x2="${{trackX1}}" y2="${{trackY}}"
-                    stroke="{BORDER}" stroke-width="3" stroke-linecap="round" />
-              <circle cx="${{markerX}}" cy="${{trackY}}" r="5"
-                      fill="{ACCENT}" stroke="{SURFACE_ALT}" stroke-width="1.5">
-                <title>${{fmt(cur)}}</title>
-              </circle>
-            </svg>
-        `;
-        this.eGui.innerHTML = svg;
-    }}
-    getGui() {{ return this.eGui; }}
-    refresh() {{ return false; }}
-}}
-"""
-
-
 # ── Column definitions ───────────────────────────────────────────────────
 def _column_defs() -> list[dict]:
     return [
@@ -238,22 +144,19 @@ def _column_defs() -> list[dict]:
             "width": 170,
             "sortable": True,
             "type": "numericColumn",
-            "valueFormatter": {"function": _NET_INCOME_FORMATTER},
+            "valueFormatter": {"function": MONEY_SHORT},
         },
         {
             "field": "period_end",
             "headerName": "Period end",
             "width": 130,
             "sortable": True,
-            "valueFormatter": {"function": _DATE_FORMATTER},
+            "valueFormatter": {"function": TEXT_OR_DASH},
         },
         {
             "headerName": "52-week range",
             "width": 280,
-            "sortable": False,
-            "filter": False,
-            "cellRenderer": _RIBBON_RENDERER,
-            "autoHeight": False,
+            **ribbon("week52_low", "week52_high", "latest_close"),
         },
         {
             "field": "latest_close",
@@ -261,7 +164,7 @@ def _column_defs() -> list[dict]:
             "width": 100,
             "sortable": True,
             "type": "numericColumn",
-            "valueFormatter": {"function": _PRICE_FORMATTER},
+            "valueFormatter": {"function": DEC2},
         },
     ]
 
@@ -298,24 +201,7 @@ class WatchlistOverviewView(View):
 
             # ── Grid panel ───────────────────────────────────────────
             html.Div([
-                dag.AgGrid(
-                    id=self.cid("grid"),
-                    columnDefs=_column_defs(),
-                    rowData=[],
-                    defaultColDef={
-                        "resizable": True,
-                        "sortable": True,
-                    },
-                    dashGridOptions={
-                        "rowHeight": 34,
-                        "headerHeight": 36,
-                        "domLayout": "normal",
-                        "animateRows": False,
-                        "suppressCellFocus": True,
-                    },
-                    style={"height": "70vh", "width": "100%"},
-                    className="ag-theme-alpine-dark",
-                ),
+                make_grid(self.cid("grid"), _column_defs(), "70vh"),
             ], className="panel"),
         ])
 

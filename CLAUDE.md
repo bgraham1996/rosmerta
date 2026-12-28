@@ -683,10 +683,16 @@ cluster-count controls, a headline strip, the cluster grid (a click selects), a 
 cluster order, a two-dimensional map, and the members. Clusters never get their own colours (there can
 be twelve). Figures: `dashboards/figures/clusters.py`; tested in `tests/test_clusters_view.py`.
 
-**AG Grid (dash-ag-grid 35):** `valueFormatter` functions must be *expressions*
-(`d3.format('+.2f')(params.value)`), and the theme goes in `dashGridOptions['theme']`, as `clusters`
-does. The older views' `function(params) {…}` bodies and `ag-theme-…-dark` class do nothing
-(board: "Dashboard grids ignore theme and number formats").
+**AG Grid (dash-ag-grid 35):** build every table with `dashboards/grids.py` (since 2026-12-28):
+`make_grid`, `num_col`, `flag_col` (true/false as words), `ribbon`, `style_if` and the formatters
+(`PCT1`, `SIGNED_PCT1`, `DEC2`, …). These fail silently otherwise:
+- `valueFormatter` functions must be *expressions* (`d3.format('+.2f')(params.value)`), never a
+  `function(params) {…}` body;
+- the theme goes in `dashGridOptions['theme']`; an `ag-theme-…` class does nothing;
+- a `cellRenderer` is the name of a function in `dashboards/assets/dashAgGridComponentFunctions.js`;
+- an ascending sort puts blanks first, so leave `sort` off when rows arrive ranked.
+
+`tests/test_grids.py` checks every view.
 
 `sector_moves` (over `price_models/sector_moves.py`) is one page.
 - **Controls:** watchlist, an "Include holdings" toggle (default on, loaded through
@@ -776,7 +782,7 @@ the test suite still start when Postgres is down.
   re-creates `v_latest_fundamentals` with the 8 later `fundamentals` columns, renames the old
   `price_hourly_stock_id_fkey`, and refreshes a comment.
 - `db/db_scripts/seeds/` (watchlist seeds incl. `benchmarks_watchlist.sql` /
-  `holdings_watchlist.sql`, stock tags), `exports/` (exports and audits), `backups/` (old dumps);
+  `holdings_watchlist.sql` (a blank template: what's held is personal, so never commit the symbols), stock tags), `exports/` (exports and audits), `backups/` (old dumps);
   `db/scripts/` holds the `returns_*.sql` analysis queries.
 - `db_exports/` — generated CSVs (gitignored).
 - **Bar-size storage model:** `price_bars` is keyed by `(stock_id, bar_size, timestamp)` (bar_size

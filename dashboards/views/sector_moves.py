@@ -21,22 +21,28 @@ from __future__ import annotations
 import math
 from typing import Optional
 
-import dash_ag_grid as dag
 from dash import Dash, Input, Output, dcc, html
 
 from dashboards.base import View
+from dashboards.grids import (
+    PCT0,
+    PCT1,
+    PCT2,
+    PP2,
+    SIGNED_PCT1,
+    TEXT_OR_DASH,
+    make_grid,
+    num_col,
+    style_if,
+)
 from dashboards.registry import register_view
 from dashboards.theme import ACCENT, NEGATIVE, TEXT_DIM, TEXT_MUTED, WARN
 from dashboards.views.dividend_returns import (
     _CHECK_LABEL,
     _HEADLINE_ROW,
-    _PCT1,
-    _TEXT,
     _clean,
     _connect,
-    _num_col,
     _stat,
-    _style_if,
     _watchlist_names,
 )
 
@@ -48,22 +54,6 @@ METHOD_LABELS = {'equal': 'Equal weight', 'cap': 'Cap weight', 'median': 'Median
 LINE_WINDOWS = {'1y': 1, '3y': 3, '5y': 5}
 DEFAULT_LINE_WINDOW = '1y'
 LINE_KINDS = {'ours': 'Our sectors', 'etfs': 'SPDR sector ETFs'}
-
-_PP2 = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    const v = params.value * 100;
-    return (v >= 0 ? '+' : '') + v.toFixed(2) + ' pp';
-}
-"""
-_SIGNED1 = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    const v = params.value * 100;
-    return (v >= 0 ? '+' : '') + v.toFixed(1) + '%';
-}
-"""
-
 
 # ── Pure helpers (unit-tested) ──────────────────────────────────────────
 def sector_lists(list_name: str, include_holdings: bool) -> list[str]:
@@ -154,48 +144,48 @@ def line_levels(data, kind: str = 'ours', method: str = DEFAULT_METHOD, years: i
 
 
 def column_defs() -> list[dict]:
-    negative = _style_if('params.value !== null && params.value < 0', NEGATIVE)
+    negative = style_if('params.value !== null && params.value < 0', NEGATIVE)
     return [
         {'field': 'sector', 'headerName': 'Sector', 'pinned': 'left', 'width': 190,
          'filter': True},
         {'field': 'members', 'headerName': 'Members', 'width': 100, 'type': 'numericColumn',
-         'cellStyle': _style_if('params.data.small', WARN),
+         'cellStyle': style_if('params.data.small', WARN),
          'headerTooltip': 'Amber: fewer than 3 members, so read its figures with care'},
         {'field': 'n_weighted', 'headerName': 'Weighted', 'width': 100,
          'type': 'numericColumn',
          'headerTooltip': 'Members carrying a weight (cap weight: those with a known '
                           'market cap; foreign filers have none)'},
-        _num_col('return', 'Return', _SIGNED1, width=105, cellStyle=negative),
-        _num_col('weight', 'Weight', _PCT1, width=100),
-        _num_col('contribution', 'Contribution', _PP2, width=125, cellStyle=negative,
+        num_col('return', 'Return', SIGNED_PCT1, width=105, cellStyle=negative),
+        num_col('weight', 'Weight', PCT1, width=100),
+        num_col('contribution', 'Contribution', PP2, width=125, cellStyle=negative,
                  sort='desc',
                  headerTooltip='Weight × return: percentage points of the universe move'),
-        _num_col('breadth', 'Up', _PCT1.replace('toFixed(1)', 'toFixed(0)'), width=85,
+        num_col('breadth', 'Up', PCT0, width=85,
                  headerTooltip='Share of members that went up'),
         {'field': 'best', 'headerName': 'Best', 'width': 90,
-         'valueFormatter': {'function': _TEXT}},
-        _num_col('best_return', 'Best ret', _SIGNED1, width=100, cellStyle=negative),
+         'valueFormatter': {'function': TEXT_OR_DASH}},
+        num_col('best_return', 'Best ret', SIGNED_PCT1, width=100, cellStyle=negative),
         {'field': 'worst', 'headerName': 'Worst', 'width': 90,
-         'valueFormatter': {'function': _TEXT}},
-        _num_col('worst_return', 'Worst ret', _SIGNED1, width=105, cellStyle=negative),
-        {'field': 'etf', 'headerName': 'ETF', 'width': 80, 'valueFormatter': {'function': _TEXT}},
-        _num_col('etf_return', 'ETF ret', _SIGNED1, width=100, cellStyle=negative),
-        _num_col('vs_etf', 'Ours − ETF', _SIGNED1, width=115, cellStyle=negative,
+         'valueFormatter': {'function': TEXT_OR_DASH}},
+        num_col('worst_return', 'Worst ret', SIGNED_PCT1, width=105, cellStyle=negative),
+        {'field': 'etf', 'headerName': 'ETF', 'width': 80, 'valueFormatter': {'function': TEXT_OR_DASH}},
+        num_col('etf_return', 'ETF ret', SIGNED_PCT1, width=100, cellStyle=negative),
+        num_col('vs_etf', 'Ours − ETF', SIGNED_PCT1, width=115, cellStyle=negative,
                  headerTooltip='Our sector return minus its SPDR ETF over the same window'),
     ]
 
 
 def member_column_defs() -> list[dict]:
-    negative = _style_if('params.value !== null && params.value < 0', NEGATIVE)
+    negative = style_if('params.value !== null && params.value < 0', NEGATIVE)
     return [
         {'field': 'symbol', 'headerName': 'Ticker', 'pinned': 'left', 'width': 95,
          'filter': True},
         {'field': 'name', 'headerName': 'Name', 'width': 200, 'filter': True,
-         'tooltipField': 'name', 'valueFormatter': {'function': _TEXT}},
+         'tooltipField': 'name', 'valueFormatter': {'function': TEXT_OR_DASH}},
         {'field': 'sector', 'headerName': 'Sector', 'width': 170, 'filter': True},
-        _num_col('return', 'Return', _SIGNED1, width=105, cellStyle=negative, sort='desc'),
-        _num_col('weight', 'Weight', _PCT1.replace('toFixed(1)', 'toFixed(2)'), width=100),
-        _num_col('contribution', 'Contribution', _PP2, width=125, cellStyle=negative),
+        num_col('return', 'Return', SIGNED_PCT1, width=105, cellStyle=negative, sort='desc'),
+        num_col('weight', 'Weight', PCT2, width=100),
+        num_col('contribution', 'Contribution', PP2, width=125, cellStyle=negative),
     ]
 
 
@@ -240,14 +230,9 @@ class SectorMovesView(View):
                             className='panel', style={'marginBottom': '1rem'})
 
         def grid(name, cols, height):
-            return dag.AgGrid(
-                id=self.cid(name), columnDefs=cols, rowData=[],
-                getRowId='params.data.sector' if name == 'grid' else 'params.data.symbol',
-                defaultColDef={'resizable': True, 'sortable': True},
-                dashGridOptions={'rowHeight': 34, 'headerHeight': 36, 'animateRows': False,
-                                 'rowSelection': 'single', 'tooltipShowDelay': 300,
-                                 'suppressCellFocus': True},
-                style={'height': height, 'width': '100%'}, className='ag-theme-alpine-dark')
+            return make_grid(self.cid(name), cols, height,
+                             row_id=f"params.data.{'sector' if name == 'grid' else 'symbol'}",
+                             rowSelection='single')
 
         from dashboards.figures.sector_moves import PERIOD_LABELS
         return html.Div([

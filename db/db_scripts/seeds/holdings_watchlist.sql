@@ -1,29 +1,27 @@
 -- ============================================================
--- `holdings` watchlist: every stock currently held
+-- `holdings` watchlist: every stock currently held (TEMPLATE)
 -- ============================================================
--- Created 2026-12-14 at bg's request (portfolio design decision 5), so held
--- symbols get prices even when they aren't in `core`. OKLO had no bars at all,
--- so the portfolio's unrealised P&L showed "no price" for it.
+-- The symbols are left blank on purpose: this repo is public, and what you hold
+-- is personal. Fill them in a copy outside the repo and run that. Don't commit it.
 --
--- Members = live IB positions on 2026-12-14 (which cover the trade-derived
--- holdings too): ABT, ADSK, BNTX, OKLO, SMR. Overlap with `core` is
--- deliberate: the list means "what I hold", and the refresh (DEFAULT_LISTS
--- in workflows/refresh_data/scheduled.py) fetches it incrementally, so the
--- overlap costs a few seconds.
+-- The list means "what I hold", so overlap with `core` is fine: the refresh
+-- (DEFAULT_LISTS in workflows/refresh_data/scheduled.py) fetches it
+-- incrementally, and held names outside `core` get prices too.
 --
 -- Keep it in step with the book: after buying a new name or selling out of one,
--- add or remove it here (`rosmerta portfolio --db --reconcile` lists live
--- positions).
+-- add or remove it (`rosmerta portfolio --db --reconcile` lists live positions).
 --
--- Idempotent. Undo: DELETE FROM watchlist_members WHERE list_name = 'holdings';
+-- Idempotent. As it stands it adds nothing.
 -- ============================================================
 
 BEGIN;
 
 INSERT INTO watchlist_members (stock_id, list_name, source, notes)
-SELECT s.stock_id, 'holdings', 'manual', 'Held position (IB positions 2026-12-14)'
+SELECT s.stock_id, 'holdings', 'manual', 'Held position'
 FROM stocks s
-WHERE s.symbol IN ('ABT', 'ADSK', 'BNTX', 'OKLO', 'SMR')
+WHERE s.symbol IN (
+    NULL  -- replace with your symbols, e.g. 'AAA', 'BBB'
+)
 ON CONFLICT (stock_id, list_name) DO NOTHING;
 
 COMMIT;

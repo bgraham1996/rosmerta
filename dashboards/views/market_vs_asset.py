@@ -29,26 +29,35 @@ from __future__ import annotations
 
 from typing import Optional
 
-import dash_ag_grid as dag
 from dash import Dash, Input, Output, State, dcc, html
 
 from dashboards.base import View
+from dashboards.grids import (
+    DEC1,
+    DEC2,
+    MONEY_BN,
+    PCT0,
+    PCT1,
+    RANK,
+    RATIO,
+    SIGMA,
+    SIGNED_PCT1,
+    TEXT_OR_DASH,
+    flag_col,
+    make_grid,
+    num_col,
+    style_if,
+)
 from dashboards.registry import register_view
 from dashboards.theme import ACCENT, NEGATIVE, POSITIVE, TEXT_DIM, TEXT_MUTED, WARN
 from dashboards.views.dividend_returns import (
     _CHECK_LABEL,
     _HEADLINE_ROW,
-    _PCT1,
-    _PRICE,
-    _RATIO,
     _TAB_SELECTED,
     _TAB_STYLE,
-    _TEXT,
     _clean,
     _connect,
-    _num_col,
     _stat,
-    _style_if,
     _watchlist_names,
 )
 
@@ -314,198 +323,147 @@ def freshness_text(data) -> str:
 
 
 # ── Grid columns ────────────────────────────────────────────────────────
-_SIGNED_PCT1 = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    const v = params.value * 100;
-    return (v > 0 ? '+' : '') + v.toFixed(1) + '%';
-}
-"""
-_PCT0 = _PCT1.replace('toFixed(1)', 'toFixed(0)')
-_SIGMA = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    return (params.value > 0 ? '+' : '') + params.value.toFixed(1) + 'σ';
-}
-"""
-_MULT_FMT = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    return params.value.toFixed(1);
-}
-"""
-_CAP = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    return '$' + (params.value / 1e9).toFixed(1) + 'B';
-}
-"""
-
-
 def column_defs() -> list[dict]:
-    signed = _style_if('params.value !== null && params.value < 0', NEGATIVE)
+    signed = style_if('params.value !== null && params.value < 0', NEGATIVE)
     cheap = {'styleConditions': [
         {'condition': "params.value === 'below'", 'style': {'color': POSITIVE}},
         {'condition': "params.value === 'above'", 'style': {'color': WARN}}]}
     return [
         {'field': 'symbol', 'headerName': 'Ticker', 'pinned': 'left', 'width': 90, 'filter': True},
         {'field': 'name', 'headerName': 'Name', 'width': 170, 'filter': True,
-         'tooltipField': 'name', 'valueFormatter': {'function': _TEXT}},
-        _num_col('price', 'Last', _PRICE, width=85),
-        _num_col('excess_3m', 'Excess 3m', _SIGNED_PCT1, width=100, cellStyle=signed,
+         'tooltipField': 'name', 'valueFormatter': {'function': TEXT_OR_DASH}},
+        num_col('price', 'Last', DEC2, width=85),
+        num_col('excess_3m', 'Excess 3m', SIGNED_PCT1, width=100, cellStyle=signed,
                  headerTooltip='3-month return minus the benchmark\'s'),
-        _num_col('excess_1y', 'Excess 1y', _SIGNED_PCT1, width=100, cellStyle=signed,
+        num_col('excess_1y', 'Excess 1y', SIGNED_PCT1, width=100, cellStyle=signed,
                  sort='desc'),
-        _num_col('rs_percentile_1y', 'RS pctl', _PCT0, width=90,
+        num_col('rs_percentile_1y', 'RS pctl', PCT0, width=90,
                  headerTooltip='Where the relative-strength line sits in its own last year '
                                '(100% = at its 1-year high)'),
-        _num_col('beta', 'Beta', _RATIO.replace("'×'", "''"), width=80),
-        _num_col('alpha', 'Alpha', _SIGNED_PCT1, width=90, cellStyle=signed,
+        num_col('beta', 'Beta', RATIO.replace("'×'", "''"), width=80),
+        num_col('alpha', 'Alpha', SIGNED_PCT1, width=90, cellStyle=signed,
                  headerTooltip='Annualised, from 2 years of weekly returns'),
-        _num_col('up_capture', 'Up cap', _RATIO.replace("'×'", "''"), width=85),
-        _num_col('down_capture', 'Down cap', _RATIO.replace("'×'", "''"), width=95,
+        num_col('up_capture', 'Up cap', RATIO.replace("'×'", "''"), width=85),
+        num_col('down_capture', 'Down cap', RATIO.replace("'×'", "''"), width=95,
                  headerTooltip='Below 1 = falls less than the benchmark in its down weeks'),
-        _num_col('pe', 'P/E', _MULT_FMT, width=80),
-        _num_col('pe_vs_peers', 'P/E vs peers', _SIGNED_PCT1, width=115,
-                 cellStyle=_style_if('params.value !== null && params.value < 0', POSITIVE),
+        num_col('pe', 'P/E', DEC1, width=80),
+        num_col('pe_vs_peers', 'P/E vs peers', SIGNED_PCT1, width=115,
+                 cellStyle=style_if('params.value !== null && params.value < 0', POSITIVE),
                  headerTooltip='P/E ÷ peer median − 1 (negative = cheaper than peers)'),
-        _num_col('ps', 'P/S', _MULT_FMT, width=75),
-        _num_col('pfcf', 'P/FCF', _MULT_FMT, width=85),
-        _num_col('fv_mid', 'Fair value', _PRICE, width=100,
+        num_col('ps', 'P/S', DEC1, width=75),
+        num_col('pfcf', 'P/FCF', DEC1, width=85),
+        num_col('fv_mid', 'Fair value', DEC2, width=100,
                  headerTooltip='Median of peer and own-history P/E, P/S, P/FCF implied prices'),
-        _num_col('upside', 'Upside', _SIGNED_PCT1, width=95, cellStyle=signed),
+        num_col('upside', 'Upside', SIGNED_PCT1, width=95, cellStyle=signed),
         {'field': 'band_position', 'headerName': 'vs band', 'width': 95, 'filter': True,
-         'cellStyle': cheap, 'valueFormatter': {'function': _TEXT}},
-        _num_col('3m_width', '3m range', _PCT0, width=95,
+         'cellStyle': cheap, 'valueFormatter': {'function': TEXT_OR_DASH}},
+        num_col('3m_width', '3m range', PCT0, width=95,
                  headerTooltip='10–90 expected 3-month range as a share of price'),
-        _num_col('stretch_50', 'vs 50d', _SIGMA, width=85, cellStyle=signed),
-        _num_col('stretch_50_percentile', '50d pctl', _PCT0, width=90,
+        num_col('stretch_50', 'vs 50d', SIGMA, width=85, cellStyle=signed),
+        num_col('stretch_50_percentile', '50d pctl', PCT0, width=90,
                  headerTooltip='Stretch from the 50-day average vs its own 5 years '
                                '(low = unusually far below trend)'),
-        _num_col('market_share_3m', 'Mkt share', _PCT0, width=95,
+        num_col('market_share_3m', 'Mkt share', PCT0, width=95,
                  headerTooltip='Share of the 3-month range explained by the benchmark'),
-        _num_col('market_cap', 'Mkt cap', _CAP, width=95),
+        num_col('market_cap', 'Mkt cap', MONEY_BN, width=95),
         {'field': 'peer_group', 'headerName': 'Peer group', 'width': 150, 'filter': True,
-         'valueFormatter': {'function': _TEXT}},
+         'valueFormatter': {'function': TEXT_OR_DASH}},
     ]
 
 
 def stats_column_defs() -> list[dict]:
-    signed = _style_if('params.value !== null && params.value < 0', NEGATIVE)
+    signed = style_if('params.value !== null && params.value < 0', NEGATIVE)
     trend = {'styleConditions': [
         {'condition': 'params.value === true', 'style': {'color': POSITIVE}},
         {'condition': 'params.value === false', 'style': {'color': NEGATIVE}}]}
-    yes_no = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    return params.value ? 'above' : 'below';
-}
-"""
     return [
         {'field': 'symbol', 'headerName': 'Ticker', 'pinned': 'left', 'width': 90, 'filter': True},
         {'field': 'name', 'headerName': 'Name', 'width': 170, 'filter': True,
-         'tooltipField': 'name', 'valueFormatter': {'function': _TEXT}},
-        _num_col('last', 'Last', _PRICE, width=85),
-        _num_col('ytd_return', 'YTD', _SIGNED_PCT1, width=90, cellStyle=signed, sort='desc'),
-        _num_col('low_52w', '52w low', _PRICE, width=90),
-        _num_col('high_52w', '52w high', _PRICE, width=95),
-        _num_col('avg_52w', '52w avg', _PRICE, width=90),
-        _num_col('pct_from_52w_high', 'From high', _SIGNED_PCT1, width=100, cellStyle=signed),
-        _num_col('range_position_52w', '52w position', _PCT0, width=115,
+         'tooltipField': 'name', 'valueFormatter': {'function': TEXT_OR_DASH}},
+        num_col('last', 'Last', DEC2, width=85),
+        num_col('ytd_return', 'YTD', SIGNED_PCT1, width=90, cellStyle=signed, sort='desc'),
+        num_col('low_52w', '52w low', DEC2, width=90),
+        num_col('high_52w', '52w high', DEC2, width=95),
+        num_col('avg_52w', '52w avg', DEC2, width=90),
+        num_col('pct_from_52w_high', 'From high', SIGNED_PCT1, width=100, cellStyle=signed),
+        num_col('range_position_52w', '52w position', PCT0, width=115,
                  headerTooltip='Where today sits between the 52-week low (0%) and high (100%)'),
-        _num_col('avg_weekly_move', 'Avg week', _PCT1, width=95,
+        num_col('avg_weekly_move', 'Avg week', PCT1, width=95,
                  headerTooltip='Average absolute weekly return over the last year'),
-        _num_col('avg_monthly_move', 'Avg month', _PCT1, width=100),
-        _num_col('up_weeks_share', 'Up weeks', _PCT0, width=95),
-        _num_col('vol_3m', 'Vol 3m', _PCT0, width=85,
+        num_col('avg_monthly_move', 'Avg month', PCT1, width=100),
+        num_col('up_weeks_share', 'Up weeks', PCT0, width=95),
+        num_col('vol_3m', 'Vol 3m', PCT0, width=85,
                  headerTooltip='Annualised realised volatility of daily returns'),
-        _num_col('vol_1y', 'Vol 1y', _PCT0, width=85),
-        _num_col('vol_3m_percentile', 'Vol pctl', _PCT0, width=90,
+        num_col('vol_1y', 'Vol 1y', PCT0, width=85),
+        num_col('vol_3m_percentile', 'Vol pctl', PCT0, width=90,
                  headerTooltip="Today's 3-month volatility vs its own 5 years"),
-        _num_col('drawdown_from_high', 'Off peak', _SIGNED_PCT1, width=95, cellStyle=signed,
+        num_col('drawdown_from_high', 'Off peak', SIGNED_PCT1, width=95, cellStyle=signed,
                  headerTooltip='Below the highest close in the data (since 2020)'),
-        _num_col('max_drawdown_1y', 'Max DD 1y', _SIGNED_PCT1, width=100, cellStyle=signed),
-        _num_col('move_20d_median', '20d median', _SIGNED_PCT1, width=100, cellStyle=signed,
+        num_col('max_drawdown_1y', 'Max DD 1y', SIGNED_PCT1, width=100, cellStyle=signed),
+        num_col('move_20d_median', '20d median', SIGNED_PCT1, width=100, cellStyle=signed,
                  headerTooltip='Median 20-trading-day return over the last 5 years'),
-        _num_col('move_20d_p10', '20d p10', _SIGNED_PCT1, width=90, cellStyle=signed),
-        _num_col('move_20d_p90', '20d p90', _SIGNED_PCT1, width=90),
-        _num_col('move_20d_positive', '20d up', _PCT0, width=85),
-        {'field': 'above_200d', 'headerName': '200d', 'width': 85, 'filter': True,
-         'cellStyle': trend, 'valueFormatter': {'function': yes_no}},
-        _num_col('ttm_yield', 'TTM yield', _PCT1, width=95),
-        _num_col('cagr_5y', 'Div growth 5y', _SIGNED_PCT1, width=115, cellStyle=signed),
+        num_col('move_20d_p10', '20d p10', SIGNED_PCT1, width=90, cellStyle=signed),
+        num_col('move_20d_p90', '20d p90', SIGNED_PCT1, width=90),
+        num_col('move_20d_positive', '20d up', PCT0, width=85),
+        flag_col('above_200d', '200d', 'above', 'below', width=85, cellStyle=trend),
+        num_col('ttm_yield', 'TTM yield', PCT1, width=95),
+        num_col('cagr_5y', 'Div growth 5y', SIGNED_PCT1, width=115, cellStyle=signed),
         {'field': 'frequency', 'headerName': 'Div freq', 'width': 100, 'filter': True,
-         'valueFormatter': {'function': _TEXT}},
+         'valueFormatter': {'function': TEXT_OR_DASH}},
     ]
 
 
-_POINTS = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    return params.value.toFixed(1);
-}
-"""
-_RANK = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    return '#' + params.value.toFixed(0);
-}
-"""
-_TICKER_HELD = """
-function(params) {
-    return params.data && params.data.held ? params.value + ' ●' : params.value;
-}
-"""
+_TICKER_HELD = "params.data.held ? params.value + ' ●' : params.value"
 
 
 def score_column_defs() -> list[dict]:
-    signed = _style_if('params.value !== null && params.value < 0', NEGATIVE)
+    signed = style_if('params.value !== null && params.value < 0', NEGATIVE)
     entry = {'styleConditions': [
         {'condition': "params.value === 'pulled back'", 'style': {'color': POSITIVE}},
         {'condition': "params.value === 'stretched'", 'style': {'color': WARN}}]}
     cheap = {'styleConditions': [
         {'condition': "params.value === 'below'", 'style': {'color': POSITIVE}},
         {'condition': "params.value === 'above'", 'style': {'color': WARN}}]}
-    unscored = _style_if("params.value && params.value.startsWith('unscored')", TEXT_DIM)
+    unscored = style_if("params.value && params.value.startsWith('unscored')", TEXT_DIM)
     rank_tip = 'Percentile rank across the ranked stocks (100% = most attractive)'
     return [
-        _num_col('score_rank', 'Rank', _RANK, width=80, pinned='left', sort='asc'),
+        num_col('score_rank', 'Rank', RANK, width=80, pinned='left'),   # rows arrive ranked, unscored last
         {'field': 'symbol', 'headerName': 'Ticker', 'pinned': 'left', 'width': 100,
          'filter': True, 'valueFormatter': {'function': _TICKER_HELD},
          'headerTooltip': '● = in holdings'},
         {'field': 'name', 'headerName': 'Name', 'width': 160, 'filter': True,
-         'tooltipField': 'name', 'valueFormatter': {'function': _TEXT}},
-        _num_col('score', 'Score', _POINTS, width=85,
+         'tooltipField': 'name', 'valueFormatter': {'function': TEXT_OR_DASH}},
+        num_col('score', 'Score', DEC1, width=85,
                  cellStyle={'styleConditions': [{'condition': 'true',
                                                  'style': {'fontWeight': '600'}}]}),
-        _num_col('value_points', 'Value', _POINTS, width=85,
+        num_col('value_points', 'Value', DEC1, width=85,
                  headerTooltip='Points from the value pillar (renormalised weight × pillar '
                                'score × 100)'),
-        _num_col('momentum_points', 'Momentum', _POINTS, width=105),
-        _num_col('growth_points', 'Growth', _POINTS, width=90),
-        _num_col('upside', 'FV upside', _SIGNED_PCT1, width=100, cellStyle=signed),
-        _num_col('cheap_vs_peers_rank', 'Cheap vs peers', _PCT0, width=125,
+        num_col('momentum_points', 'Momentum', DEC1, width=105),
+        num_col('growth_points', 'Growth', DEC1, width=90),
+        num_col('upside', 'FV upside', SIGNED_PCT1, width=100, cellStyle=signed),
+        num_col('cheap_vs_peers_rank', 'Cheap vs peers', PCT0, width=125,
                  headerTooltip=rank_tip),
-        _num_col('cheap_vs_history_rank', 'Cheap vs own 5y', _PCT0, width=130,
+        num_col('cheap_vs_history_rank', 'Cheap vs own 5y', PCT0, width=130,
                  headerTooltip=rank_tip),
-        _num_col('excess_6m', 'Excess 6m', _SIGNED_PCT1, width=100, cellStyle=signed,
+        num_col('excess_6m', 'Excess 6m', SIGNED_PCT1, width=100, cellStyle=signed,
                  headerTooltip='6-month return minus the universe average (stock left out)'),
-        _num_col('excess_1y', 'Excess 1y', _SIGNED_PCT1, width=100, cellStyle=signed),
-        _num_col('revenue_growth', 'Rev growth', _SIGNED_PCT1, width=105, cellStyle=signed,
+        num_col('excess_1y', 'Excess 1y', SIGNED_PCT1, width=100, cellStyle=signed),
+        num_col('revenue_growth', 'Rev growth', SIGNED_PCT1, width=105, cellStyle=signed,
                  headerTooltip='TTM revenue vs a year earlier'),
-        _num_col('eps_growth', 'EPS change', _SIGNED_PCT1, width=105, cellStyle=signed,
+        num_col('eps_growth', 'EPS change', SIGNED_PCT1, width=105, cellStyle=signed,
                  headerTooltip='TTM EPS change ÷ |prior| (loss → profit shows positive)'),
-        _num_col('fcf_margin', 'FCF margin', _PCT1, width=100),
+        num_col('fcf_margin', 'FCF margin', PCT1, width=100),
         {'field': 'entry', 'headerName': 'Entry', 'width': 110, 'filter': True,
-         'cellStyle': entry, 'valueFormatter': {'function': _TEXT},
+         'cellStyle': entry, 'valueFormatter': {'function': TEXT_OR_DASH},
          'headerTooltip': 'Stretch from the 200-day average vs its own 5 years. '
                           'Context only: not part of the score'},
         {'field': 'band_position', 'headerName': 'vs band', 'width': 95, 'filter': True,
-         'cellStyle': cheap, 'valueFormatter': {'function': _TEXT}},
+         'cellStyle': cheap, 'valueFormatter': {'function': TEXT_OR_DASH}},
         {'field': 'coverage', 'headerName': 'Coverage', 'width': 160, 'filter': True,
          'cellStyle': unscored, 'tooltipField': 'coverage'},
         {'field': 'lists', 'headerName': 'Lists', 'width': 130, 'filter': True,
-         'valueFormatter': {'function': _TEXT}},
+         'valueFormatter': {'function': TEXT_OR_DASH}},
     ]
 
 
@@ -608,14 +566,8 @@ class MarketVsAssetView(View):
         ])
 
     def _stats_layout(self) -> html.Div:
-        grid = dag.AgGrid(
-            id=self.cid('stats-grid'), columnDefs=stats_column_defs(), rowData=[],
-            getRowId='params.data.symbol',
-            defaultColDef={'resizable': True, 'sortable': True},
-            dashGridOptions={'rowHeight': 34, 'headerHeight': 36, 'animateRows': False,
-                             'rowSelection': 'single', 'tooltipShowDelay': 300,
-                             'suppressCellFocus': True},
-            style={'height': '62vh', 'width': '100%'}, className='ag-theme-alpine-dark')
+        grid = make_grid(self.cid('stats-grid'), stats_column_defs(), '62vh',
+                         row_id='params.data.symbol', rowSelection='single')
         return html.Div([
             html.Div(id=self.cid('stats-status'),
                      style={'margin': '1rem 0 0.75rem', 'color': TEXT_MUTED}),
@@ -625,14 +577,8 @@ class MarketVsAssetView(View):
 
     def _score_layout(self) -> html.Div:
         from price_models import valuation_score as vs
-        grid = dag.AgGrid(
-            id=self.cid('score-grid'), columnDefs=score_column_defs(), rowData=[],
-            getRowId='params.data.symbol',
-            defaultColDef={'resizable': True, 'sortable': True},
-            dashGridOptions={'rowHeight': 34, 'headerHeight': 36, 'animateRows': False,
-                             'rowSelection': 'single', 'tooltipShowDelay': 300,
-                             'suppressCellFocus': True},
-            style={'height': '55vh', 'width': '100%'}, className='ag-theme-alpine-dark')
+        grid = make_grid(self.cid('score-grid'), score_column_defs(), '55vh',
+                         row_id='params.data.symbol', rowSelection='single')
 
         def weight(pillar):
             return html.Div([
@@ -677,15 +623,9 @@ class MarketVsAssetView(View):
             ], className='panel', style={'padding': '0.9rem'}),
         ])
 
-    def _grid(self, name: str, height: str) -> dag.AgGrid:
-        return dag.AgGrid(
-            id=self.cid(name), columnDefs=column_defs(), rowData=[],
-            getRowId='params.data.symbol',
-            defaultColDef={'resizable': True, 'sortable': True},
-            dashGridOptions={'rowHeight': 34, 'headerHeight': 36, 'animateRows': False,
-                             'rowSelection': 'single', 'tooltipShowDelay': 300,
-                             'suppressCellFocus': True},
-            style={'height': height, 'width': '100%'}, className='ag-theme-alpine-dark')
+    def _grid(self, name: str, height: str):
+        return make_grid(self.cid(name), column_defs(), height,
+                         row_id='params.data.symbol', rowSelection='single')
 
     def _screener_layout(self) -> html.Div:
         return html.Div([

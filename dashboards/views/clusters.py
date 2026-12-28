@@ -15,29 +15,23 @@ from __future__ import annotations
 
 import time
 
-import dash_ag_grid as dag
 from dash import Dash, Input, Output, dcc, html
 
 from dashboards.base import View
-from dashboards.registry import register_view
-from dashboards.theme import (
-    ACCENT,
-    BORDER,
-    SURFACE,
-    SURFACE_ALT,
-    TEXT,
-    TEXT_DIM,
-    TEXT_MUTED,
-    WARN,
+from dashboards.grids import (
+    make_grid,
+    num_col,
+    number,
+    style_if,
 )
+from dashboards.registry import register_view
+from dashboards.theme import ACCENT, TEXT_DIM, TEXT_MUTED, WARN
 from dashboards.views.dividend_returns import (
     _CHECK_LABEL,
     _HEADLINE_ROW,
     _clean,
     _connect,
-    _num_col,
     _stat,
-    _style_if,
 )
 from price_models.clustering import MODES
 
@@ -45,13 +39,7 @@ from price_models.clustering import MODES
 K_OPTIONS = ['auto', 4, 6, 8, 10, 12]
 CACHE_SECONDS = 15 * 60
 
-# dash-ag-grid takes an expression here; a `function(params) {…}` body is ignored.
-_CORR = "params.value == null ? '—' : d3.format('+.2f')(params.value)"
-#: AG Grid 33+ themes are objects: the old `ag-theme-…-dark` class does nothing.
-_GRID_THEME = {'function': f"themeAlpine.withParams({{backgroundColor: '{SURFACE}', "
-                           f"foregroundColor: '{TEXT}', headerBackgroundColor: '{SURFACE_ALT}', "
-                           f"borderColor: '{BORDER}', selectedRowBackgroundColor: '{BORDER}', "
-                           f"browserColorScheme: 'dark'}})"}
+_CORR = number('+.2f')
 
 
 # ── Pure helpers (unit-tested) ──────────────────────────────────────────
@@ -111,9 +99,9 @@ def cluster_column_defs() -> list[dict]:
         {'field': 'cluster', 'headerName': '#', 'width': 65, 'pinned': 'left'},
         {'field': 'stocks', 'headerName': 'Stocks', 'width': 90, 'type': 'numericColumn'},
         {'field': 'held', 'headerName': 'Held', 'width': 80, 'type': 'numericColumn',
-         'cellStyle': _style_if('params.value > 1', WARN),
+         'cellStyle': style_if('params.value > 1', WARN),
          'headerTooltip': 'Your holdings in the cluster. Amber: more than one'},
-        _num_col('together', 'Move together', _CORR, width=160,
+        num_col('together', 'Move together', _CORR, width=160,
                  headerTooltip="Average correlation between members, beyond the market's"),
         {'field': 'note', 'headerName': 'What they share', 'width': 330, 'tooltipField': 'note'},
         {'field': 'members', 'headerName': 'Members', 'flex': 1, 'minWidth': 300,
@@ -126,7 +114,7 @@ def member_column_defs() -> list[dict]:
         {'field': 'ticker', 'headerName': 'Ticker', 'width': 105, 'pinned': 'left', 'filter': True},
         {'field': 'cluster', 'headerName': 'Cluster', 'width': 100, 'type': 'numericColumn'},
         {'field': 'sector', 'headerName': 'Sector', 'width': 210, 'filter': True},
-        _num_col('fit', 'Fit', _CORR, width=100, sort='desc',
+        num_col('fit', 'Fit', _CORR, width=100, sort='desc',
                  headerTooltip='Average correlation with the rest of its cluster. '
                                'Near zero: it could as well sit elsewhere'),
     ]
@@ -177,13 +165,7 @@ class ClustersView(View):
                             className='panel', style={'marginBottom': '1rem'})
 
         def grid(name, cols, height, row_id):
-            return dag.AgGrid(
-                id=self.cid(name), columnDefs=cols, rowData=[], getRowId=row_id,
-                defaultColDef={'resizable': True, 'sortable': True},
-                dashGridOptions={'theme': _GRID_THEME, 'rowHeight': 34, 'headerHeight': 36, 'animateRows': False,
-                                 'rowSelection': 'single', 'tooltipShowDelay': 300,
-                                 'suppressCellFocus': True},
-                style={'height': height, 'width': '100%'})
+            return make_grid(self.cid(name), cols, height, row_id=row_id, rowSelection='single')
 
         return html.Div([
             html.Div([
