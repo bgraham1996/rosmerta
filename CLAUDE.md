@@ -316,6 +316,12 @@ commands consistent with this lazy-import + Rich-output style.
   the failure or skip reason, `source` where a successful dividend fetch came from, and `note`
   the Notes-column text). **Bulk price
   fetching opens a fresh IB connection per ticker** (`_fetch_single_ticker`) for isolation.
+  - **`empty` means IB answered with no bars; every failure is `error`** (since 2026-12-28).
+    `get_hourly_bars` still returns None for both, and sets `last_error` / `connection_lost`.
+    A connection lost part way through saves nothing, so no hole is left behind.
+  - `update_core.main` (the refresh) waits up to 2 minutes for a lost Gateway, then refetches the
+    dropped tickers once (its nightly restart at 23:45 takes ~30 s). `bulk price` only reports them.
+  - Tested in `tests/test_lost_connection.py`.
 
 ### `data_models/` — analysis layer (separate from fetchers)
 

@@ -121,8 +121,11 @@ def fetch_price(ticker, start, end, exchange, currency, bar_size, no_db):
             bar_size=bar_size,
         )
 
+    if df is None and fetcher.last_error:
+        console.print(f"[red]✗ Could not fetch {ticker}: {fetcher.last_error}[/red]")
+        raise SystemExit(1)
     if df is None or df.empty:
-        console.print(f"[red]No data retrieved for {ticker}[/red]")
+        console.print(f"[yellow]IB has no bars for {ticker} in that window[/yellow]")
         return
     if fetcher.last_rebase:
         console.print(f"[yellow]{fetcher.last_rebase}[/yellow]")

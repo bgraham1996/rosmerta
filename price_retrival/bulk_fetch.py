@@ -22,6 +22,7 @@ class FetchResult:
     error: str | None = None   # failure message, or the reason for empty/skipped
     source: str | None = None  # where a successful fetch's data came from (dividends)
     rebase: str | None = None  # set when a rescaled price history was replaced
+    connection_lost: bool = False   # an error from the Gateway going away: worth a retry
 
     @property
     def note(self) -> str:
@@ -293,6 +294,7 @@ def _fetch_single_ticker(symbol, currency, start, end, db_config,
     """Fetch a single ticker with its own IB connection. Returns FetchResult."""
     from price_retrival.ib_api import IBStockDataFetcher
 
+    fetcher = None
     try:
         with IBStockDataFetcher(
             host=ib_host,
@@ -312,13 +314,17 @@ def _fetch_single_ticker(symbol, currency, start, end, db_config,
         if df is not None and not df.empty:
             return FetchResult(symbol=symbol, status='success', records=len(df),
                                rebase=fetcher.last_rebase)
-        else:
-            return FetchResult(symbol=symbol, status='empty', records=0,
-                               error='No data returned')
+        # 'empty' means IB answered and had nothing. A failure isn't that.
+        if df is None and fetcher.last_error:
+            return FetchResult(symbol=symbol, status='error', records=0,
+                               error=fetcher.last_error, connection_lost=fetcher.connection_lost)
+        return FetchResult(symbol=symbol, status='empty', records=0,
+                           error='No data returned')
 
     except Exception as e:
         logger.error(f"Failed to fetch {symbol}: {e}")
-        return FetchResult(symbol=symbol, status='error', records=0, error=str(e))
+        return FetchResult(symbol=symbol, status='error', records=0, error=str(e),
+                           connection_lost=getattr(fetcher, 'connection_lost', False))
 
 
 # =============================================================
