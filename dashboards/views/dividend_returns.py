@@ -709,7 +709,7 @@ class DividendReturnsView(View):
                     html.Label("Amount each ($)"),
                     dcc.Input(id=self.cid("income-default"), type="number", min=0, step=100,
                               value=da.DEFAULT_INVESTMENT, debounce=True,
-                              style={"width": "110px"}),
+                              style={"width": "150px"}),
                 ], className="control-group"),
                 html.Div([
                     html.Label("Years"),

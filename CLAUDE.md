@@ -694,6 +694,9 @@ be twelve). Figures: `dashboards/figures/clusters.py`; tested in `tests/test_clu
 
 `tests/test_grids.py` checks every view.
 
+**Dash 4 colours:** dropdowns, date pickers and number boxes read `--Dash-*` CSS variables, set at the
+top of `dashboards/assets/style.css`. Don't restyle by class name; the names changed in Dash 4.
+
 `sector_moves` (over `price_models/sector_moves.py`) is one page.
 - **Controls:** watchlist, an "Include holdings" toggle (default on, loaded through
   `valuation_score.load_universe`), period (1d → 1y) and weighting (equal / cap / median).

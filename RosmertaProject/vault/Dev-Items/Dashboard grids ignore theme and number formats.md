@@ -1,13 +1,13 @@
 ---
 FileType: 🚥 Dev Item
 Type: Bug
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: dashboard
 Cycle:
 DependsOn:
 StartDate: 2026-12-28
-EndDate:
+EndDate: 2026-12-28
 tags:
 ---
 > [!info] 2026-12-23: found while building the Clusters view.
@@ -22,4 +22,4 @@ Seen in Sector Moves: the tables show on white with raw numbers (`0.0746518…` 
 - [x] Convert the shared formatters (`_PCT1`, `_SIGNED1`, `_PP2`, …) and each grid.
 - [x] Look at every view in a browser afterwards.
 - [x] Found on the way: both range ribbons were blank (a renderer passed as code is ignored), true/false columns drew checkboxes, unscored stocks sorted above #1 on the Score tab, and long headers were cut off.
-- [ ] Merge to `main`.
+- [x] Merge to `main` (`3f296e4`).
