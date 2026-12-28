@@ -52,6 +52,7 @@ from price_retrival.bulk_fetch import (
     start_from_last_bar as _start_for,
     default_start_for as _default_start_for,
 )
+from price_retrival.gateway import gateway_status, summary_line
 import psycopg2 as db
 
 logger = logging.getLogger(__name__)
@@ -69,6 +70,23 @@ BAR_SIZE = '1 hour'         # default timeframe to refresh
 # Seconds between tickers for sub-hourly (more chunks/ticker → more requests, so
 # give IB's historical-data pacing more room than the hourly DELAY).
 SUBHOURLY_DELAY = 5
+# How long to wait for the Gateway when it goes away mid-run. Its nightly restart
+# (23:45) takes about 30 seconds.
+GATEWAY_WAIT = 120
+GATEWAY_POLL = 15
+
+
+def _wait_for_gateway():
+    """True once the Gateway is ready; False if it isn't within ``GATEWAY_WAIT``."""
+    deadline = time.monotonic() + GATEWAY_WAIT
+    while True:
+        status = gateway_status()
+        if status['ok']:
+            return True
+        if time.monotonic() >= deadline:
+            print(f"Gateway still not ready: {summary_line(status)}")
+            return False
+        time.sleep(GATEWAY_POLL)
 
 
 def get_last_price_dates(conn, list_name='core', bar_size='1 hour'):
@@ -120,9 +138,7 @@ def main(stock_list='core', bar_size=BAR_SIZE):
     finally:
         connection.close()
 
-    results = []
-    total = len(tickers)
-    for i, info in enumerate(tickers, start=1):
+    def fetch(i, info):
         symbol = info['symbol']
         start = _start_for(last_dates.get(symbol), default=fallback_start)
 
@@ -138,13 +154,27 @@ def main(stock_list='core', bar_size=BAR_SIZE):
             exchange=routing_for(info, EXCHANGE),
             bar_size=bar_size,
         )
-        results.append(result)
         note = f" — {result.note}" if result.note else ""
         print(f"    {result.status} ({result.records} bars){note}")
+        return result
 
+    results = []
+    total = len(tickers)
+    for i, info in enumerate(tickers, start=1):
+        results.append(fetch(i, info))
         # Pace requests to stay under IB rate limits (skip after the last one).
         if i < total:
             time.sleep(delay)
+
+    # The Gateway restarts nightly: give the tickers it dropped one more go.
+    lost = [k for k, r in enumerate(results) if r.connection_lost]
+    if lost:
+        print(f"\nLost the Gateway for {len(lost)} ticker(s); waiting for it to come back")
+        if _wait_for_gateway():
+            for n, k in enumerate(lost):
+                if n:
+                    time.sleep(delay)
+                results[k] = fetch(k + 1, tickers[k])
 
     ok = sum(1 for r in results if r.status == 'success')
     empty = sum(1 for r in results if r.status == 'empty')

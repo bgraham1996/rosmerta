@@ -1,12 +1,12 @@
 ---
 FileType: 🚥 Dev Item
 Type: Bug
-Status: Backlog
+Status: In Progress
 Priority: 🟡
 Bucket: ingestion
 Cycle:
 DependsOn:
-StartDate:
+StartDate: 2026-12-28
 EndDate:
 tags:
 ---
@@ -16,9 +16,10 @@ tags:
 When the Gateway drops or refuses a connection mid-run, each ticker comes back `empty` ("No data returned") instead of `error`. The refresh then marks its `prices` step as successful. On 2026-12-27 the Gateway restarted at 23:45 and six stocks (T, TECK, TMO, TSM, TTE, TWST) were skipped that way. The staleness check caught it only because they were already several days old.
 
 # Development Plan
-- [ ] Return `error` with the reason when the connection fails or drops, and keep `empty` for a real empty answer.
-- [ ] Retry the failed tickers once at the end of the list; the restart takes about 30 seconds.
-- [ ] Test both with a fake fetcher.
+- [x] Return `error` with the reason when the connection fails or drops, and keep `empty` for a real empty answer.
+- [x] Retry the failed tickers once at the end of the list; the restart takes about 30 seconds.
+- [x] Test both (`tests/test_lost_connection.py`).
+- [ ] Merge to `main`.
 
 # Links
 ##### Relevant Docs

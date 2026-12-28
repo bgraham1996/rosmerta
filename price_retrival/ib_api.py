@@ -152,6 +152,8 @@ class IBStockDataFetcher:
         self.db_config = db_config
         self.ib = None
         self.db_conn = None
+        self.last_error = None          # why the last fetch returned None
+        self.connection_lost = False
 
         self.logger = logging.getLogger(__name__)
 
@@ -414,19 +416,25 @@ class IBStockDataFetcher:
 
         Returns:
             pd.DataFrame with columns: date, open, high, low, close, volume.
-            None on error (including an unsupported ``bar_size``).
+            None when there is nothing: ``last_error`` then says why, or is
+            None if IB answered and simply had no bars. ``connection_lost``
+            is True when the Gateway was the problem, so trying again may work.
         """
+        self.last_error, self.connection_lost = None, False
         try:
             # Validate bar size up front (loud failure beats an IB rejection).
             try:
                 chunk_days = _chunk_days(bar_size)
             except ValueError as e:
                 self.logger.error(str(e))
+                self.last_error = str(e)
                 return None
 
             # Ensure IB connection
             if not self.ib.isConnected():
                 if not self.connect():
+                    self.last_error = f"Could not connect to IB at {self.host}:{self.port}"
+                    self.connection_lost = True
                     return None
 
             # Parse dates to tz-aware UTC bounds. IB is dropping "implied time
@@ -447,6 +455,9 @@ class IBStockDataFetcher:
                 contract = Stock(ticker, exchange, currency)
             qualified = self.ib.qualifyContracts(contract)
             if not qualified:
+                self.last_error = f"IB doesn't recognise {ticker} on {exchange}"
+                if not self.ib.isConnected():
+                    raise ConnectionError("Gateway connection lost")
                 self.logger.error(f"Could not qualify contract for {ticker}")
                 return None
             contract = qualified[0]
@@ -486,6 +497,9 @@ class IBStockDataFetcher:
                     # zone; stripping tzinfo here is what forced the implied-zone
                     # requests.
                     current_end = self._to_utc(bars[0].date) - step
+                elif not self.ib.isConnected():
+                    # Not an empty period: stop, or the hole would be saved over
+                    raise ConnectionError("Gateway connection lost")
                 else:
                     # Don't truncate the backfill on an empty chunk (a holiday, or
                     # an IB "no data" response for a window ending mid-session):
@@ -523,6 +537,8 @@ class IBStockDataFetcher:
 
         except Exception as e:
             self.logger.error(f"Error fetching data for {ticker}: {e}")
+            self.last_error = str(e) or type(e).__name__
+            self.connection_lost = isinstance(e, ConnectionError) or not self.ib.isConnected()
             return None
 
         # Persist outside the fetch's catch-all: a failed save must surface as
