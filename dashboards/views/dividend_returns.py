@@ -34,10 +34,24 @@ import math
 from datetime import date, datetime
 from typing import Optional
 
-import dash_ag_grid as dag
 from dash import Dash, Input, Output, State, dcc, html
 
 from dashboards.base import View
+from dashboards.grids import (
+    DEC1,
+    DEC2,
+    DEC3,
+    MONEY,
+    PCT0,
+    PCT1,
+    PCT2,
+    RATIO,
+    TEXT_OR_DASH,
+    make_grid,
+    num_col,
+    ribbon,
+    style_if,
+)
 from dashboards.registry import register_view
 from dashboards.theme import (
     ACCENT,
@@ -280,32 +294,31 @@ def ex_date_view_data(data, adjust: bool, ticker: Optional[str] = None,
 
 
 def event_column_defs() -> list[dict]:
-    hit = _style_if("params.value !== null && params.value >= 0.6", "#9ece6a")
-    neg = _style_if("params.value !== null && params.value < 0", NEGATIVE)
+    hit = style_if("params.value !== null && params.value >= 0.6", "#9ece6a")
+    neg = style_if("params.value !== null && params.value < 0", NEGATIVE)
     cols = [
         {"field": "symbol", "headerName": "Ticker", "pinned": "left", "width": 95,
          "filter": True},
         {"field": "events", "headerName": "Events", "width": 90, "type": "numericColumn"},
-        _num_col("median_yield", "Div / price", _PCT, width=105,
+        num_col("median_yield", "Div / price", PCT2, width=105,
                  headerTooltip="Median dividend as a share of the close the day before"),
-        _num_col("median_drop_ratio", "Day-0 drop", _RATIO, width=110,
+        num_col("median_drop_ratio", "Day-0 drop", RATIO, width=110,
                  headerTooltip="Median day-0 fall as a multiple of the dividend "
                                "(1.00× = fell by exactly the dividend)"),
-        _num_col("median_recovery_days", "Days to recover", _PRICE.replace("toFixed(2)",
-                 "toFixed(1)"), width=130,
+        num_col("median_recovery_days", "Days to recover", DEC1, width=130,
                  headerTooltip="Median trading days back to the day −1 close, over the "
                                "events that recovered within 10 days"),
-        _num_col("recovered_share", "Recovered ≤10d", _PCT1.replace("toFixed(1)", "toFixed(0)"),
+        num_col("recovered_share", "Recovered ≤10d", PCT0,
                  width=130),
     ]
     import dividend_analysis as da
     for k in da.BUY_BEFORE_DAYS:
-        cols.append(_num_col(f"buy_{k}d_hit_rate", f"Buy −{k}d hit",
-                             _PCT1.replace("toFixed(1)", "toFixed(0)"), width=110, cellStyle=hit,
+        cols.append(num_col(f"buy_{k}d_hit_rate", f"Buy −{k}d hit",
+                             PCT0, width=110, cellStyle=hit,
                              headerTooltip=f"Share of events where buying at the close {k} "
                                            "trading days before the ex-date and selling on "
-                                           "day 10 made money, dividend included"))
-        cols.append(_num_col(f"buy_{k}d_median", f"Buy −{k}d median", _PCT, width=125,
+                                           "day 10 made MONEY, dividend included"))
+        cols.append(num_col(f"buy_{k}d_median", f"Buy −{k}d median", PCT2, width=125,
                              cellStyle=neg))
     return cols
 
@@ -419,18 +432,18 @@ def pd_fmt(ts) -> str:
 
 
 def total_return_column_defs() -> list[dict]:
-    neg = _style_if("params.value !== null && params.value < 0", NEGATIVE)
-    pct0 = _PCT1.replace("toFixed(1)", "toFixed(0)")
+    neg = style_if("params.value !== null && params.value < 0", NEGATIVE)
+    pct0 = PCT0
     return [
         {"field": "symbol", "headerName": "Ticker", "pinned": "left", "width": 95,
          "filter": True},
-        _num_col("price_return", "Price", _PCT1, width=100, cellStyle=neg),
-        _num_col("dividend_return", "Dividends", _PCT1, width=110),
-        _num_col("total_return", "Total (simple)", _PCT1, width=125, cellStyle=neg),
-        _num_col("total_return_reinvested", "Total (reinvested)", _PCT1, width=145,
+        num_col("price_return", "Price", PCT1, width=100, cellStyle=neg),
+        num_col("dividend_return", "Dividends", PCT1, width=110),
+        num_col("total_return", "Total (simple)", PCT1, width=125, cellStyle=neg),
+        num_col("total_return_reinvested", "Total (reinvested)", PCT1, width=145,
                  cellStyle=neg, sort="desc"),
-        _num_col("annualised_total", "Per year", _PCT1, width=100, cellStyle=neg),
-        _num_col("dividend_share", "Div share", pct0, width=105,
+        num_col("annualised_total", "Per year", PCT1, width=100, cellStyle=neg),
+        num_col("dividend_share", "Div share", pct0, width=105,
                  headerTooltip="Dividend return ÷ (|price return| + dividend return)"),
         {"field": "dividends", "headerName": "Payments", "width": 105, "type": "numericColumn"},
         {"field": "start_date", "headerName": "From", "width": 115},
@@ -495,30 +508,23 @@ INCOME_ASSUMPTIONS = (
 
 
 def income_column_defs() -> list[dict]:
-    money = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    return '$' + params.value.toLocaleString(undefined, {minimumFractionDigits: 2,
-                                                         maximumFractionDigits: 2});
-}
-"""
     return [
         {"field": "symbol", "headerName": "Ticker", "pinned": "left", "width": 95},
         {"field": "amount", "headerName": "Amount ✎", "width": 120, "editable": True,
-         "type": "numericColumn", "valueFormatter": {"function": money},
+         "type": "numericColumn", "valueFormatter": {"function": MONEY},
          "cellEditor": "agNumberCellEditor", "cellEditorParams": {"min": 0},
          "headerTooltip": "Click to edit the amount invested in this ticker"},
-        _num_col("price", "Price", _PRICE, width=95),
-        _num_col("shares", "Shares", _PRICE.replace("toFixed(2)", "toFixed(3)"), width=100),
-        _num_col("annual_dps", "Div / share / yr", money, width=130),
-        _num_col("annual_income", "Annual income", money, width=130),
-        _num_col("monthly_income", "Per month", money, width=115),
-        _num_col("yield_on_cost", "Yield on cost", _PCT, width=120),
+        num_col("price", "Price", DEC2, width=95),
+        num_col("shares", "Shares", DEC3, width=100),
+        num_col("annual_dps", "Div / share / yr", MONEY, width=130),
+        num_col("annual_income", "Annual income", MONEY, width=130),
+        num_col("monthly_income", "Per month", MONEY, width=115),
+        num_col("yield_on_cost", "Yield on cost", PCT2, width=120),
         {"field": "growth_label", "headerName": "Growth used", "width": 150,
          "headerTooltip": "Dividend growth assumed in the projection (5y rate, else the "
                           "longest available; capped at ±15%)"},
         {"field": "note", "headerName": "Notes", "width": 170,
-         "valueFormatter": {"function": _TEXT}},
+         "valueFormatter": {"function": TEXT_OR_DASH}},
     ]
 
 
@@ -538,120 +544,27 @@ def _stat(label: str, value: str) -> html.Div:
     ], className="panel", style={"padding": "0.6rem 0.9rem", "minWidth": "110px"})
 
 
-# ── AG Grid formatters (JS strings) ─────────────────────────────────────
-_PCT = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    return (params.value * 100).toFixed(2) + '%';
-}
-"""
-
-_PCT1 = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    return (params.value * 100).toFixed(1) + '%';
-}
-"""
-
-_CAGR_MAX = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    const yrs = params.data.cagr_max_years;
-    return (params.value * 100).toFixed(1) + '%' + (yrs ? ' (' + yrs + 'y)' : '');
-}
-"""
-
-_RATIO = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    return params.value.toFixed(2) + '×';
-}
-"""
-
-_PRICE = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    return params.value.toFixed(2);
-}
-"""
-
-_TEXT = """
-function(params) {
-    return (params.value === null || params.value === undefined || params.value === '')
-        ? '—' : params.value;
-}
-"""
-
-# Yield-range ribbon: track from the 5y min to max yield, marker at the
-# current TTM yield, median as a tick. Hover shows the percentile.
-_YIELD_RIBBON = f"""
-class YieldRibbon {{
-    init(params) {{
-        const lo = params.data.yield_min, hi = params.data.yield_max;
-        const med = params.data.yield_median, cur = params.data.ttm_yield;
-        const pctl = params.data.yield_percentile;
-        const yrs = params.data.yield_range_years;
-        this.eGui = document.createElement('div');
-        this.eGui.style.cssText = 'width:100%;height:100%;display:flex;align-items:center;';
-        if (lo === null || hi === null || cur === null || hi <= lo || pctl === null) {{
-            this.eGui.innerHTML = '<span style="color:{TEXT_DIM};font-size:11px;">—</span>';
-            return;
-        }}
-        const W = 220, H = 28, pad = 40, y = H / 2;
-        const x0 = pad, x1 = W - pad, len = x1 - x0;
-        const at = v => x0 + Math.max(0, Math.min(1, (v - lo) / (hi - lo))) * len;
-        const f = v => (v * 100).toFixed(1) + '%';
-        const tip = 'TTM yield ' + f(cur) + ' — ' + Math.round(pctl * 100)
-                  + 'th percentile of the last ' + yrs + ' yrs (median ' + f(med) + ')';
-        this.eGui.title = tip;
-        this.eGui.innerHTML = `
-          <svg width="100%" height="${{H}}" viewBox="0 0 ${{W}} ${{H}}" preserveAspectRatio="none"
-               xmlns="http://www.w3.org/2000/svg">
-            <text x="${{x0 - 4}}" y="${{y + 4}}" text-anchor="end" font-size="10"
-                  fill="{TEXT_MUTED}" font-family="-apple-system, sans-serif">${{f(lo)}}</text>
-            <text x="${{x1 + 4}}" y="${{y + 4}}" text-anchor="start" font-size="10"
-                  fill="{TEXT_MUTED}" font-family="-apple-system, sans-serif">${{f(hi)}}</text>
-            <line x1="${{x0}}" y1="${{y}}" x2="${{x1}}" y2="${{y}}"
-                  stroke="{BORDER}" stroke-width="3" stroke-linecap="round" />
-            <line x1="${{at(med)}}" y1="${{y - 5}}" x2="${{at(med)}}" y2="${{y + 5}}"
-                  stroke="{TEXT_DIM}" stroke-width="1.5" />
-            <circle cx="${{at(cur)}}" cy="${{y}}" r="5" fill="{ACCENT}"
-                    stroke="{SURFACE_ALT}" stroke-width="1.5" />
-          </svg>`;
-    }}
-    getGui() {{ return this.eGui; }}
-    refresh() {{ return false; }}
-}}
-"""
-
-
-def _num_col(field, header, formatter, width=110, **extra):
-    col = {"field": field, "headerName": header, "width": width,
-           "type": "numericColumn", "filter": "agNumberColumnFilter",
-           "valueFormatter": {"function": formatter}}
-    col.update(extra)
-    return col
-
-
-def _style_if(condition: str, colour: str) -> dict:
-    return {"styleConditions": [{"condition": condition, "style": {"color": colour}}]}
+# ── Screener columns ────────────────────────────────────────────────────
+#: The growth rate and the years it covers, e.g. ``6.1% (9y)``.
+_CAGR_MAX = ("params.value == null ? '—' : d3.format('.1%')(params.value) + "
+             "(params.data.cagr_max_years ? ' (' + params.data.cagr_max_years + 'y)' : '')")
 
 
 def column_defs() -> list[dict]:
-    negative = _style_if("params.value !== null && params.value < 0", NEGATIVE)
+    negative = style_if("params.value !== null && params.value < 0", NEGATIVE)
     return [
         {"field": "symbol", "headerName": "Ticker", "pinned": "left", "width": 95,
          "filter": True},
         {"field": "name", "headerName": "Name", "width": 200, "filter": True,
          "tooltipField": "name"},
-        _num_col("last_close", "Last", _PRICE, width=90),
-        _num_col("ttm_yield", "TTM yield", _PCT, width=105),
-        _num_col("forward_yield", "Fwd yield", _PCT, width=105, sort="desc",
+        num_col("last_close", "Last", DEC2, width=90),
+        num_col("ttm_yield", "TTM yield", PCT2, width=105),
+        num_col("forward_yield", "Fwd yield", PCT2, width=105, sort="desc",
                  headerTooltip="Latest regular payment × payments per year "
                                "(TTM for variable payers)"),
-        _num_col("cagr_3y", "Growth 3y", _PCT1, width=100, cellStyle=negative),
-        _num_col("cagr_5y", "Growth 5y", _PCT1, width=100, cellStyle=negative),
-        _num_col("cagr_max", "Growth max", _CAGR_MAX, width=125, cellStyle=negative,
+        num_col("cagr_3y", "Growth 3y", PCT1, width=100, cellStyle=negative),
+        num_col("cagr_5y", "Growth 5y", PCT1, width=100, cellStyle=negative),
+        num_col("cagr_max", "Growth max", _CAGR_MAX, width=125, cellStyle=negative,
                  headerTooltip="Annual growth of the dividend run rate over the "
                                "longest history available"),
         {"field": "no_cut_streak", "headerName": "No-cut yrs", "width": 105,
@@ -659,25 +572,26 @@ def column_defs() -> list[dict]:
          "headerTooltip": "Consecutive year ends without a cut (history starts 2017)"},
         {"field": "growth_streak", "headerName": "Growth yrs", "width": 105,
          "type": "numericColumn", "filter": "agNumberColumnFilter"},
-        _num_col("payout_ratio", "GAAP payout", _PCT1, width=115,
-                 cellStyle=_style_if("params.value !== null && params.value > 1", WARN),
+        num_col("payout_ratio", "GAAP payout", PCT1, width=115,
+                 cellStyle=style_if("params.value !== null && params.value > 1", WARN),
                  headerTooltip="TTM regular dividend ÷ TTM GAAP diluted EPS; one-off "
                                "charges can inflate it"),
-        _num_col("fcf_coverage", "FCF cover", _RATIO, width=100,
-                 cellStyle=_style_if("params.value !== null && params.value < 1", WARN),
+        num_col("fcf_coverage", "FCF cover", RATIO, width=100,
+                 cellStyle=style_if("params.value !== null && params.value < 1", WARN),
                  headerTooltip="Latest FY free cash flow ÷ dividends paid that year"),
         {"headerName": "Yield vs 5y range", "colId": "yield_range", "width": 240,
-         "sortable": False, "filter": False, "cellRenderer": _YIELD_RIBBON,
+         **ribbon("yield_min", "yield_max", "ttm_yield", median="yield_median", format="pct",
+                  percentile="yield_percentile", years="yield_range_years"),
          "headerTooltip": "Where today's TTM yield sits in its own 5-year range "
                           "(right = high yield = cheap vs its history)"},
-        _num_col("yield_percentile", "Yield pctl", _PCT1.replace("toFixed(1)", "toFixed(0)"),
+        num_col("yield_percentile", "Yield pctl", PCT0,
                  width=100),
         {"field": "frequency", "headerName": "Freq", "width": 105, "filter": True,
-         "valueFormatter": {"function": _TEXT}},
+         "valueFormatter": {"function": TEXT_OR_DASH}},
         {"field": "next_ex_date_est", "headerName": "Next ex (est.)", "width": 125,
-         "valueFormatter": {"function": _TEXT}},
+         "valueFormatter": {"function": TEXT_OR_DASH}},
         {"field": "flags", "headerName": "Notes", "width": 170, "filter": True,
-         "tooltipField": "flags", "valueFormatter": {"function": _TEXT}},
+         "tooltipField": "flags", "valueFormatter": {"function": TEXT_OR_DASH}},
     ]
 
 
@@ -770,16 +684,7 @@ class DividendReturnsView(View):
                                  type="default", color=ACCENT),
                      className="panel", style={"marginBottom": "1rem"}),
             html.Div([
-                dag.AgGrid(
-                    id=self.cid("tr-grid"),
-                    columnDefs=total_return_column_defs(),
-                    rowData=[],
-                    defaultColDef={"resizable": True, "sortable": True},
-                    dashGridOptions={"rowHeight": 32, "headerHeight": 36, "animateRows": False,
-                                     "tooltipShowDelay": 300, "suppressCellFocus": True},
-                    style={"height": "50vh", "width": "100%"},
-                    className="ag-theme-alpine-dark",
-                ),
+                make_grid(self.cid("tr-grid"), total_return_column_defs(), "50vh", row_height=32),
             ], className="panel"),
         ])
 
@@ -819,18 +724,9 @@ class DividendReturnsView(View):
                      style={"color": TEXT_DIM, "fontSize": "12px", "marginBottom": "0.75rem"}),
             html.Div(id=self.cid("income-headline"), style=_HEADLINE_ROW),
             html.Div([
-                dag.AgGrid(
-                    id=self.cid("income-grid"),
-                    columnDefs=income_column_defs(),
-                    rowData=[],
-                    getRowId="params.data.symbol",
-                    defaultColDef={"resizable": True, "sortable": True},
-                    dashGridOptions={"rowHeight": 32, "headerHeight": 36, "animateRows": False,
-                                     "tooltipShowDelay": 300, "singleClickEdit": True,
-                                     "stopEditingWhenCellsLoseFocus": True},
-                    style={"height": "260px", "width": "100%"},
-                    className="ag-theme-alpine-dark",
-                ),
+                make_grid(self.cid("income-grid"), income_column_defs(), "260px",
+                          row_id="params.data.symbol", row_height=32, singleClickEdit=True,
+                          stopEditingWhenCellsLoseFocus=True, suppressCellFocus=False),
             ], className="panel", style={"marginBottom": "1rem"}),
             graph("income-calendar"),
             graph("income-projection"),
@@ -861,16 +757,7 @@ class DividendReturnsView(View):
                                  type="default", color=ACCENT),
                      className="panel", style={"marginBottom": "1rem"}),
             html.Div([
-                dag.AgGrid(
-                    id=self.cid("ex-grid"),
-                    columnDefs=event_column_defs(),
-                    rowData=[],
-                    defaultColDef={"resizable": True, "sortable": True},
-                    dashGridOptions={"rowHeight": 32, "headerHeight": 36, "animateRows": False,
-                                     "tooltipShowDelay": 300, "suppressCellFocus": True},
-                    style={"height": "50vh", "width": "100%"},
-                    className="ag-theme-alpine-dark",
-                ),
+                make_grid(self.cid("ex-grid"), event_column_defs(), "50vh", row_height=32),
             ], className="panel"),
         ])
 
@@ -928,20 +815,9 @@ class DividendReturnsView(View):
             html.Div(id=self.cid("status"), style={"marginBottom": "0.75rem", "color": TEXT_MUTED}),
 
             html.Div([
-                dcc.Loading(dag.AgGrid(
-                    id=self.cid("grid"),
-                    columnDefs=column_defs(),
-                    rowData=[],
-                    getRowId="params.data.symbol",
-                    defaultColDef={"resizable": True, "sortable": True},
-                    dashGridOptions={
-                        "rowHeight": 34, "headerHeight": 36, "animateRows": False,
-                        "rowSelection": "single", "tooltipShowDelay": 300,
-                        "suppressCellFocus": True,
-                    },
-                    style={"height": "68vh", "width": "100%"},
-                    className="ag-theme-alpine-dark",
-                ), type="default", color=ACCENT),
+                dcc.Loading(make_grid(self.cid("grid"), column_defs(), "68vh",
+                                      row_id="params.data.symbol", rowSelection="single"),
+                            type="default", color=ACCENT),
             ], className="panel"),
         ])
 

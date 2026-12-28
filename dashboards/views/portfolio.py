@@ -21,25 +21,31 @@ from __future__ import annotations
 
 from typing import Optional
 
-import dash_ag_grid as dag
 from dash import Dash, Input, Output, dcc, html
 
 from dashboards.base import View
+from dashboards.grids import (
+    DEC2,
+    DEC4,
+    INT,
+    SIGNED2,
+    SIGNED_PCT1,
+    TEXT_OR_DASH,
+    flag_col,
+    make_grid,
+    num_col,
+    style_if,
+)
 from dashboards.registry import register_view
 from dashboards.theme import ACCENT, NEGATIVE, POSITIVE, TEXT_DIM, TEXT_MUTED, WARN
 from dashboards.views.dividend_returns import (
     _CHECK_LABEL,
     _HEADLINE_ROW,
-    _PCT1,
-    _PRICE,
     _TAB_SELECTED,
     _TAB_STYLE,
-    _TEXT,
     _clean,
     _connect,
-    _num_col,
     _stat,
-    _style_if,
 )
 
 GROSS_NOTE = ('Price P&L is gross; commissions are shown as fees, and net = realised − fees. '
@@ -206,27 +212,6 @@ def avg_cost_for(holdings, symbol: str) -> Optional[float]:
 
 
 # ── Grid columns ────────────────────────────────────────────────────────
-_SIGNED = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    return (params.value > 0 ? '+' : '') + params.value.toFixed(2);
-}
-"""
-_SIGNED_PCT = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    const v = params.value * 100;
-    return (v > 0 ? '+' : '') + v.toFixed(1) + '%';
-}
-"""
-_INT = """
-function(params) {
-    if (params.value === null || params.value === undefined) return '—';
-    return Math.round(params.value).toLocaleString();
-}
-"""
-
-
 def _signed_style():
     return {'styleConditions': [
         {'condition': 'params.value !== null && params.value < 0', 'style': {'color': NEGATIVE}},
@@ -237,38 +222,38 @@ def holdings_column_defs(base: Optional[str] = None) -> list[dict]:
     if base:
         return [
             {'field': 'symbol', 'headerName': 'Ticker', 'pinned': 'left', 'width': 95},
-            _num_col('qty', 'Qty', _INT, width=80),
-            _num_col('cost_basis_base', f'Cost ({base})', _PRICE, width=115),
-            _num_col('market_value_base', f'Mkt value ({base})', _PRICE, width=135),
-            _num_col('unrealized_base', f'Unrealised ({base})', _SIGNED, width=135,
+            num_col('qty', 'Qty', INT, width=80),
+            num_col('cost_basis_base', f'Cost ({base})', DEC2, width=115),
+            num_col('market_value_base', f'Mkt value ({base})', DEC2, width=135),
+            num_col('unrealized_base', f'Unrealised ({base})', SIGNED2, width=135,
                      cellStyle=_signed_style()),
-            _num_col('unrealized_pct_base', 'Unreal. %', _SIGNED_PCT, width=105,
+            num_col('unrealized_pct_base', 'Unreal. %', SIGNED_PCT1, width=105,
                      cellStyle=_signed_style()),
-            _num_col('price_effect', 'Price effect', _SIGNED, width=115, cellStyle=_signed_style(),
+            num_col('price_effect', 'Price effect', SIGNED2, width=115, cellStyle=_signed_style(),
                      headerTooltip='The stock move, valued at today\'s rate'),
-            _num_col('fx_effect', 'FX effect', _SIGNED, width=105, cellStyle=_signed_style(),
+            num_col('fx_effect', 'FX effect', SIGNED2, width=105, cellStyle=_signed_style(),
                      headerTooltip='The cost, valued at the change in rate since each buy'),
-            _num_col('rate_now', 'Rate now', _PRICE.replace('toFixed(2)', 'toFixed(4)'), width=100),
-            _num_col('dividends_base', f'Dividends ({base})', _PRICE, width=130),
+            num_col('rate_now', 'Rate now', DEC4, width=100),
+            num_col('dividends_base', f'Dividends ({base})', DEC2, width=130),
             {'field': 'first_open', 'headerName': 'First buy', 'width': 110,
-             'valueFormatter': {'function': _TEXT}},
+             'valueFormatter': {'function': TEXT_OR_DASH}},
         ]
     return [
         {'field': 'symbol', 'headerName': 'Ticker', 'pinned': 'left', 'width': 95},
-        _num_col('qty', 'Qty', _INT, width=80),
-        _num_col('avg_cost', 'Avg cost', _PRICE, width=100),
-        _num_col('last_close', 'Last close', _PRICE, width=105,
-                 cellStyle=_style_if('params.value === null', WARN)),
+        num_col('qty', 'Qty', INT, width=80),
+        num_col('avg_cost', 'Avg cost', DEC2, width=100),
+        num_col('last_close', 'Last close', DEC2, width=105,
+                 cellStyle=style_if('params.value === null', WARN)),
         {'field': 'last_bar_ts', 'headerName': 'Bar (UTC)', 'width': 140,
-         'valueFormatter': {'function': _TEXT}},
-        _num_col('market_value', 'Mkt value', _PRICE, width=110),
-        _num_col('cost_basis', 'Cost', _PRICE, width=100),
-        _num_col('unrealized', 'Unrealised', _SIGNED, width=115, cellStyle=_signed_style()),
-        _num_col('unrealized_pct', 'Unreal. %', _SIGNED_PCT, width=105, cellStyle=_signed_style()),
-        _num_col('dividends', 'Dividends', _PRICE, width=100),
-        _num_col('lots', 'Lots', _INT, width=75),
+         'valueFormatter': {'function': TEXT_OR_DASH}},
+        num_col('market_value', 'Mkt value', DEC2, width=110),
+        num_col('cost_basis', 'Cost', DEC2, width=100),
+        num_col('unrealized', 'Unrealised', SIGNED2, width=115, cellStyle=_signed_style()),
+        num_col('unrealized_pct', 'Unreal. %', SIGNED_PCT1, width=105, cellStyle=_signed_style()),
+        num_col('dividends', 'Dividends', DEC2, width=100),
+        num_col('lots', 'Lots', INT, width=75),
         {'field': 'first_open', 'headerName': 'First buy', 'width': 110,
-         'valueFormatter': {'function': _TEXT}},
+         'valueFormatter': {'function': TEXT_OR_DASH}},
     ]
 
 
@@ -279,35 +264,35 @@ def closed_column_defs(base: Optional[str] = None) -> list[dict]:
              'filter': True},
             {'field': 'open_dt', 'headerName': 'Bought', 'width': 110},
             {'field': 'close_dt', 'headerName': 'Sold', 'width': 110, 'sort': 'desc'},
-            _num_col('qty', 'Qty', _INT, width=75),
-            _num_col('cost_base', f'Cost ({base})', _PRICE, width=110),
-            _num_col('proceeds_base', f'Proceeds ({base})', _PRICE, width=130),
-            _num_col('realized_base', f'Realised ({base})', _SIGNED, width=130,
+            num_col('qty', 'Qty', INT, width=75),
+            num_col('cost_base', f'Cost ({base})', DEC2, width=110),
+            num_col('proceeds_base', f'Proceeds ({base})', DEC2, width=130),
+            num_col('realized_base', f'Realised ({base})', SIGNED2, width=130,
                      cellStyle=_signed_style()),
-            _num_col('price_effect', 'Price effect', _SIGNED, width=115, cellStyle=_signed_style()),
-            _num_col('fx_effect', 'FX effect', _SIGNED, width=105, cellStyle=_signed_style()),
-            _num_col('fees_base', f'Fees ({base})', _PRICE, width=105),
-            _num_col('realized_net_base', f'Net ({base})', _SIGNED, width=115,
+            num_col('price_effect', 'Price effect', SIGNED2, width=115, cellStyle=_signed_style()),
+            num_col('fx_effect', 'FX effect', SIGNED2, width=105, cellStyle=_signed_style()),
+            num_col('fees_base', f'Fees ({base})', DEC2, width=105),
+            num_col('realized_net_base', f'Net ({base})', SIGNED2, width=115,
                      cellStyle=_signed_style()),
-            _num_col('return_pct', 'Return (USD)', _SIGNED_PCT, width=115,
+            num_col('return_pct', 'Return (USD)', SIGNED_PCT1, width=115,
                      cellStyle=_signed_style()),
-            _num_col('hold_days', 'Days held', _INT, width=100),
+            num_col('hold_days', 'Days held', INT, width=100),
         ]
     return [
         {'field': 'symbol', 'headerName': 'Ticker', 'pinned': 'left', 'width': 95, 'filter': True},
         {'field': 'open_dt', 'headerName': 'Bought', 'width': 110},
         {'field': 'close_dt', 'headerName': 'Sold', 'width': 110, 'sort': 'desc'},
-        _num_col('qty', 'Qty', _INT, width=75),
-        _num_col('open_price', 'Buy', _PRICE, width=90),
-        _num_col('close_price', 'Sell', _PRICE, width=90),
-        _num_col('realized', 'Realised', _SIGNED, width=105, cellStyle=_signed_style()),
-        _num_col('fees', 'Fees', _PRICE, width=80),
-        _num_col('realized_net', 'Net', _SIGNED, width=95, cellStyle=_signed_style()),
-        _num_col('return_pct', 'Return', _SIGNED_PCT, width=95, cellStyle=_signed_style()),
-        _num_col('dividends', 'Dividends', _PRICE, width=100),
-        _num_col('total_return_pct', 'Total return', _SIGNED_PCT, width=115,
+        num_col('qty', 'Qty', INT, width=75),
+        num_col('open_price', 'Buy', DEC2, width=90),
+        num_col('close_price', 'Sell', DEC2, width=90),
+        num_col('realized', 'Realised', SIGNED2, width=105, cellStyle=_signed_style()),
+        num_col('fees', 'Fees', DEC2, width=80),
+        num_col('realized_net', 'Net', SIGNED2, width=95, cellStyle=_signed_style()),
+        num_col('return_pct', 'Return', SIGNED_PCT1, width=95, cellStyle=_signed_style()),
+        num_col('dividends', 'Dividends', DEC2, width=100),
+        num_col('total_return_pct', 'Total return', SIGNED_PCT1, width=115,
                  cellStyle=_signed_style()),
-        _num_col('hold_days', 'Days held', _INT, width=100),
+        num_col('hold_days', 'Days held', INT, width=100),
     ]
 
 
@@ -315,21 +300,15 @@ def dividend_column_defs() -> list[dict]:
     return [
         {'field': 'symbol', 'headerName': 'Ticker', 'width': 95},
         {'field': 'ex_date', 'headerName': 'Ex-date', 'width': 115, 'sort': 'desc'},
-        _num_col('shares', 'Shares', _INT, width=90),
-        _num_col('amount', 'Per share', _PRICE.replace('toFixed(2)', 'toFixed(4)'), width=105),
-        _num_col('income', 'Income', _PRICE, width=100),
-        {'field': 'closed', 'headerName': 'Lot', 'width': 90,
-         'valueFormatter': {'function': "params.value ? 'closed' : 'open'"}},
+        num_col('shares', 'Shares', INT, width=90),
+        num_col('amount', 'Per share', DEC4, width=105),
+        num_col('income', 'Income', DEC2, width=100),
+        flag_col('closed', 'Lot', 'closed', 'open', width=90),
     ]
 
 
-def _grid(cid: str, cols: list, height: str) -> dag.AgGrid:
-    return dag.AgGrid(
-        id=cid, columnDefs=cols, rowData=[],
-        defaultColDef={'resizable': True, 'sortable': True},
-        dashGridOptions={'rowHeight': 32, 'headerHeight': 36, 'animateRows': False,
-                         'tooltipShowDelay': 300, 'suppressCellFocus': True},
-        style={'height': height, 'width': '100%'}, className='ag-theme-alpine-dark')
+def _grid(cid: str, cols: list, height: str):
+    return make_grid(cid, cols, height, row_height=32)
 
 
 def _load_portfolio(as_of, currency=None):

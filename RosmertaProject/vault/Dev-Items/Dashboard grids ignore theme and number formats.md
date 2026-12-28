@@ -1,12 +1,12 @@
 ---
 FileType: 🚥 Dev Item
 Type: Bug
-Status: Backlog
+Status: In Progress
 Priority: 🟡
 Bucket: dashboard
 Cycle:
 DependsOn:
-StartDate:
+StartDate: 2026-12-28
 EndDate:
 tags:
 ---
@@ -18,6 +18,8 @@ Seen in Sector Moves: the tables show on white with raw numbers (`0.0746518…` 
 `dash-ag-grid` 35 takes a formatter as an expression, so our `function(params) {…}` bodies are ignored. It also themes through `dashGridOptions['theme']`, so the `ag-theme-alpine-dark` class does nothing.
 
 # Development Plan
-- [ ] Move `_CORR`-style expressions and `_GRID_THEME` from `dashboards/views/clusters.py` into one shared module.
-- [ ] Convert the shared formatters (`_PCT1`, `_SIGNED1`, `_PP2`, …) and each grid.
-- [ ] Look at every view in a browser afterwards.
+- [x] Move `_CORR`-style expressions and `_GRID_THEME` from `dashboards/views/clusters.py` into one shared module.
+- [x] Convert the shared formatters (`_PCT1`, `_SIGNED1`, `_PP2`, …) and each grid.
+- [x] Look at every view in a browser afterwards.
+- [x] Found on the way: both range ribbons were blank (a renderer passed as code is ignored), true/false columns drew checkboxes, unscored stocks sorted above #1 on the Score tab, and long headers were cut off.
+- [ ] Merge to `main`.

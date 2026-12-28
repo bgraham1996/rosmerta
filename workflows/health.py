@@ -40,7 +40,7 @@ BUNDLE = ('db/init.sql', 'db/create/watchlists.sql', 'db/create/portfolio.sql')
 EXPECTED_WATCHLISTS = {
     'core': 'db/db_scripts/seeds/original_core_seed.sql (+ core_expansion_seed.sql)',
     'benchmarks': 'db/db_scripts/seeds/benchmarks_watchlist.sql',
-    'holdings': 'db/db_scripts/seeds/holdings_watchlist.sql',
+    'holdings': 'db/db_scripts/seeds/holdings_watchlist.sql (add your symbols first)',
     'fx': 'db/db_scripts/seeds/fx_watchlist.sql',
 }
 #: .env variables: required for the core commands, optional for some.
