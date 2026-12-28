@@ -28,36 +28,25 @@ html, body {
     letter-spacing: 0.02em;
 }
 
-/* ── Dropdown overrides (Dash defaults are aggressively light) ─────── */
-.Select-control,
-.Select-menu-outer,
-.VirtualizedSelectFocusedOption {
-    background-color: #1d2129 !important;
-    color: #e4e6eb !important;
-    border-color: #262b36 !important;
-    border-radius: 6px !important;
-}
-
-.Select-value-label,
-.Select-placeholder {
-    color: #e4e6eb !important;
-}
-
-.Select-menu-outer {
-    border-color: #262b36 !important;
-}
-
-.VirtualizedSelectOption {
-    background-color: #1d2129 !important;
-    color: #e4e6eb !important;
-}
-
-.VirtualizedSelectFocusedOption {
-    background-color: #262b36 !important;
-}
-
-.Select-arrow {
-    border-color: #9098a8 transparent transparent !important;
+/* ── Dash component colours ─────────────────────────────────────────── */
+/* Dash 4 draws dropdowns, date pickers and number boxes from these variables.
+   Doubled :root outranks Dash's own defaults, whichever loads last. */
+:root:root {
+    --Dash-Fill-Inverse-Strong: #1d2129;       /* control and menu background */
+    --Dash-Fill-Inverse-strong: #1d2129;       /* Dash uses this spelling in places */
+    --Dash-Stroke-Strong: #3a4150;
+    --Dash-Stroke-Weak: #262b36;
+    --Dash-Text-Strong: #e4e6eb;
+    --Dash-Text-Primary: #e4e6eb;
+    --Dash-Text-Weak: #9098a8;
+    --Dash-Text-Disabled: #7c8496;
+    --Dash-Fill-Interactive-Strong: #7aa2f7;
+    --Dash-Fill-Interactive-Weak: rgba(122, 162, 247, 0.18);
+    --Dash-Fill-Primary-Hover: rgba(122, 162, 247, 0.12);
+    --Dash-Fill-Primary-Active: rgba(122, 162, 247, 0.24);
+    --Dash-Fill-Disabled: #262b36;
+    --Dash-Shading-Strong: rgba(0, 0, 0, 0.6);
+    --Dash-Shading-Weak: rgba(0, 0, 0, 0.4);
 }
 
 /* ── Inputs ─────────────────────────────────────────────────────────── */
@@ -74,6 +63,23 @@ input[type="text"], input[type="number"] {
 input[type="text"]:focus, input[type="number"]:focus {
     outline: none;
     border-color: #7aa2f7;
+}
+
+/* Dash wraps its inputs in a box with its own border and − / + buttons. */
+.dash-input-container input[type="text"], .dash-input-container input[type="number"] {
+    border: none;
+    padding: 0 0.5rem;
+    min-width: 0;
+}
+
+.dash-input-container button {
+    padding: 0;
+}
+
+input.dash-datepicker-input[type="text"] {
+    background: transparent;
+    border: none;
+    padding: 0;
 }
 
 /* ── Buttons ────────────────────────────────────────────────────────── */
@@ -107,6 +113,24 @@ label {
     letter-spacing: 0.05em;
 }
 
+/* Options are labels too: keep their own case and size. */
+label.dash-options-list-option {
+    color: inherit;
+    font-size: 14px;
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: normal;
+}
+
+label.dash-options-list-option.selected {
+    color: #7aa2f7;
+}
+
+/* Radio buttons and checklists sit on the page, not in a menu. */
+.control-group .dash-options-list-option {
+    background: transparent;
+}
+
 /* ── Card / panel utility ───────────────────────────────────────────── */
 .panel {
     background-color: #171a21;
@@ -134,110 +158,6 @@ label {
     height: 36px;            /* matches input height */
     padding: 0 1.2rem;
     align-self: flex-end;
-}
-
-/* ── DatePickerRange overrides ──────────────────────────────────────── */
-/* Dash's date picker is a separate React component with its own class
-   names (DateInput, DateRangePickerInput, etc.) — base input rules
-   don't reach it, so we override here. */
-
-.DateRangePickerInput,
-.DateInput,
-.DateInput_input {
-    background-color: #1d2129 !important;
-    color: #e4e6eb !important;
-    border-color: #262b36 !important;
-}
-
-.DateRangePickerInput {
-    border: 1px solid #262b36 !important;
-    border-radius: 6px !important;
-    overflow: hidden;
-    height: 36px;
-    display: flex;
-    align-items: center;
-}
-
-.DateInput {
-    background: transparent !important;
-    width: 110px;
-}
-
-.DateInput_input {
-    font-family: inherit;
-    font-size: 14px;
-    background: transparent !important;
-    border: none !important;
-    padding: 0.4rem 0.6rem;
-    text-align: center;
-}
-
-.DateInput_input__focused {
-    border-bottom: 2px solid #7aa2f7 !important;
-}
-
-.DateRangePickerInput_arrow_svg {
-    fill: #9098a8 !important;
-}
-
-.DateRangePicker_picker {
-    background-color: #171a21 !important;
-    border: 1px solid #262b36 !important;
-    border-radius: 6px;
-}
-
-/* Calendar dropdown */
-.CalendarMonth, .CalendarMonthGrid, .DayPicker, .DayPicker_transitionContainer {
-    background-color: #171a21 !important;
-}
-
-.CalendarMonth_caption {
-    color: #e4e6eb !important;
-}
-
-.DayPicker_weekHeader,
-.DayPicker_weekHeader_li small {
-    color: #9098a8 !important;
-}
-
-.CalendarDay__default {
-    background-color: #171a21 !important;
-    color: #e4e6eb !important;
-    border-color: #262b36 !important;
-}
-
-.CalendarDay__default:hover {
-    background-color: #262b36 !important;
-    border-color: #7aa2f7 !important;
-}
-
-.CalendarDay__selected,
-.CalendarDay__selected:active,
-.CalendarDay__selected:hover {
-    background-color: #7aa2f7 !important;
-    border-color: #7aa2f7 !important;
-    color: #0f1115 !important;
-}
-
-.CalendarDay__selected_span {
-    background-color: rgba(122, 162, 247, 0.25) !important;
-    border-color: #262b36 !important;
-    color: #e4e6eb !important;
-}
-
-.CalendarDay__hovered_span {
-    background-color: rgba(122, 162, 247, 0.15) !important;
-    border-color: #262b36 !important;
-    color: #e4e6eb !important;
-}
-
-.DayPickerNavigation_button {
-    background-color: #1d2129 !important;
-    border-color: #262b36 !important;
-}
-
-.DayPickerNavigation_svg__horizontal {
-    fill: #9098a8 !important;
 }
 
 /* ── Chart panel title strip ────────────────────────────────────────── */

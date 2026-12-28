@@ -1,12 +1,12 @@
 ---
 FileType: 🚥 Dev Item
 Type: Bug
-Status: Backlog
+Status: In Progress
 Priority: 🟡
 Bucket: dashboard
 Cycle:
 DependsOn:
-StartDate:
+StartDate: 2026-12-28
 EndDate:
 tags:
 ---
@@ -20,7 +20,8 @@ On the dividend Income tab the "Amount each" box is too narrow: 1000 shows as 10
 Also, the browser console fills with "ID not found in layout" errors, because callbacks are registered for views that aren't open. They're harmless; `suppress_callback_exceptions=True` in `dashboards/app.py` should silence them.
 
 # Development Plan
-- [ ] Style the dropdown (closed, open, hover, selected) for the installed Dash version.
-- [ ] Widen the "Amount each" box.
+- [x] Style the dropdown for the installed Dash version. Date pickers and their calendar had the same cause (Dash 4 renamed the classes and uses CSS variables).
+- [x] Widen the "Amount each" box, and drop the doubled padding in every number box.
 - [ ] Set `suppress_callback_exceptions=True`.
-- [ ] Check each view in a browser.
+- [x] Check each view in a browser.
+- [ ] Merge to `main`.
