@@ -10,7 +10,9 @@ StartDate: 2026-12-29
 EndDate:
 tags:
 ---
-> [!info] **2026-12-29: trades now run first** in `refresh run`, before the Gateway check and prices (branch `flex-trades-first`). It takes effect once merged to `main`. Next: watch the nights with the Gateway up.
+> [!info] **2026-12-29: trades now run first** in `refresh run`, before the Gateway check and prices (merged locally, `0e43e5c`). Next: watch the nights with the Gateway up.
+> - **A soft throttle is now a warning** (branch `gateway-read-only`): the run still passes and the next one tries again. Any other Flex error still fails it, and so does 4 days without a successful trades step.
+> - **The "Read-only API" box** (see below) is unrelated to Flex, but the annoyance was real and is fixed on the same branch: see [[Headless IB]].
 > [!info] **2026-12-29 board sync: the timing data is in, and it points at the start time.** From `refresh.jsonl`:
 > - **Started at 22:35: worked 7 of 7** with a valid token (12-16, 12-21 to 12-25, 12-28). The Gateway was down each time, so prices were skipped and trades ran straight away.
 > - **Started at 22:43–22:44, after the price step: failed 2 of 2** (12-15, 12-18), on every retry until about 22:55.
@@ -31,7 +33,7 @@ The scheduled refresh's trades step (one Flex Web Service attempt, `price_retriv
 - [x] Run the trades step before prices.
 - [ ] Watch a few nights with the Gateway up.
 - [ ] If that isn't enough, move the trades step out of the 22:35 run: a separate morning launchd job (e.g. 07:30 UK, which needs no Gateway), or a second attempt at the end of the evening run, keeping one SendRequest per ~15 minutes.
-- [ ] Decide how a soft throttle counts: a warning that the next run retries, with the staleness check (trades ≤ 4 days) as the real alarm, rather than failing the whole night.
+- [x] Decide how a soft throttle counts: a warning that the next run retries, with the staleness check (trades ≤ 4 days) as the real alarm, rather than failing the whole night.
 - [x] Update `ops/launchd/README.md`, CLAUDE.md (refresh section) and tests in `tests/` for the scheduled step.
 
 # Dependencies

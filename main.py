@@ -1831,7 +1831,8 @@ def refresh_run(lists, no_prices, no_trades, no_fundamentals):
 
     Appends a JSON line to ~/Library/Logs/rosmerta/refresh.jsonl and exits 0
     only if every step that ran succeeded and nothing is stale. The Flex
-    trades step is attempted exactly once (no retry loop). Fundamentals
+    trades step is attempted exactly once (no retry loop); if IB is too busy
+    to answer, that's a warning, and the next run tries again. Fundamentals
     (core + holdings, from EDGAR) only run when the last successful fetch is
     a week old; other nights the step reports "not due".
     """

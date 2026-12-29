@@ -10,7 +10,9 @@ Board: `RosmertaProject/vault/Dev-Items/Scheduled data refresh.md`. The Gateway 
 1. **Trades**: exactly **one** Flex attempt. No retry loop: repeated SendRequests
    caused the 2026-11-12 lockout. It runs first because Flex answered every time at 22:35,
    but refused both nights it started after the price step (about 22:43).
-   If Flex refuses, waiting it out delays prices by about 10 minutes.
+   If Flex refuses, waiting it out delays prices by about 10 minutes. That refusal ("could
+   not be generated") is a **warning**, not a failed run; any other Flex error still fails it,
+   and so does going more than 4 days without a successful trades step.
 2. **Gateway pre-flight** (`gateway status`). If the Gateway isn't logged in (e.g. the
    Sunday 2FA tap was missed), prices are **skipped**, not retried.
 3. **Prices**: incremental hourly bars for `core`, `benchmarks` and `holdings` (`update_core.py`; `holdings` = every stock currently held, `db/db_scripts/seeds/holdings_watchlist.sql`).

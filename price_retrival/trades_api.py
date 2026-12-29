@@ -79,6 +79,20 @@ _FLEX_FATAL_ERRORS = (
 )
 
 
+# IB's soft throttle: it may simply work later, so callers can treat it as a
+# warning rather than a failure.
+_FLEX_THROTTLE = ("1001", "could not be generated")
+
+
+class FlexThrottled(RuntimeError):
+    """IB kept answering "could not be generated" until our patience ran out."""
+
+
+def _is_soft_throttle(code, message):
+    return ((code or "").strip() == _FLEX_THROTTLE[0]
+            or _FLEX_THROTTLE[1] in (message or "").lower())
+
+
 def _fatal_flex_error(code, message):
     """The fix for a SendRequest error that retrying won't cure, else None."""
     code, message = (code or "").strip(), (message or "").lower()
@@ -201,6 +215,7 @@ class IBTradesFetcher:
         # Why the last download failed (None after a success), so callers such
         # as the scheduled refresh can report the cause, not just "failed".
         self.last_error = None
+        self.throttled = False    # last failure was only IB's soft throttle
         # The last Flex report downloaded or loaded (see download_trades).
         self.report = None
 
@@ -327,7 +342,7 @@ class IBTradesFetcher:
                 status = root.findtext("Status")
             except (URLError, TimeoutError, et.ParseError) as e:
                 # Transient network/parse blip — treat like the soft throttle and retry.
-                status, error_msg = None, f"network error: {e}"
+                status, error_code, error_msg = None, None, f"network error: {e}"
             else:
                 if status == "Success":
                     reference_code = root.findtext("ReferenceCode")
@@ -342,7 +357,8 @@ class IBTradesFetcher:
                     raise RuntimeError(f"Flex SendRequest refused: {error_msg} Fix: {action}.")
 
             if attempt == attempts - 1:
-                raise RuntimeError(
+                kind = FlexThrottled if _is_soft_throttle(error_code, error_msg) else RuntimeError
+                raise kind(
                     f"Flex SendRequest still failing after {attempts} attempts "
                     f"(~{sum(waits) // 60} min of retries): {error_msg}"
                 )
@@ -381,12 +397,14 @@ class IBTradesFetcher:
         sections (Cash Transactions) can be read without another request.
         """
         self.last_error = None
+        self.throttled = False
         self.report = None
         if report is None:
             try:
                 report = self._download_flex_report()
             except Exception as e:
                 self.last_error = str(e)
+                self.throttled = isinstance(e, FlexThrottled)
                 self.logger.error(f"Flex download failed: {e}")
                 return None
         self.report = report

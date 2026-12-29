@@ -24,7 +24,8 @@ Run by launchd on weekdays after the US close (``ops/launchd/``), or by hand as
 Every run appends one JSON line to ``RUN_LOG`` (default
 ``~/Library/Logs/rosmerta/refresh.jsonl``) and prints a readable summary
 (launchd sends stdout to ``refresh.out.log`` next to it). The exit code is 0
-when every step that ran succeeded and nothing is stale, else 1.
+when every step that ran succeeded (a Flex soft throttle is only a warning) and
+nothing is stale, else 1.
 
 The steps are injectable (``run(..., steps=...)``) so the orchestration is
 unit-tested without IB, Flex or the DB.
@@ -71,7 +72,9 @@ TRADES_REFRESH_MAX_DAYS = 4
 FUNDAMENTALS_LISTS = ('core', 'holdings')
 FUNDAMENTALS_EVERY_DAYS = 7
 
-OK, SKIPPED, ERROR = 'ok', 'skipped', 'error'
+#: ``warning``: worth seeing, but the run still counts as good (IB's soft Flex
+#: throttle; the staleness check fails the run if it goes on for days).
+OK, WARNING, SKIPPED, ERROR = 'ok', 'warning', 'skipped', 'error'
 
 
 @dataclass
@@ -254,6 +257,10 @@ def step_trades() -> StepResult:
     with IBTradesFetcher(token=token, query_id=query, db_config=get_db_config()) as f:
         df, summary = f.get_trades(save_to_db=True)
         reason = getattr(f, 'last_error', None)
+        throttled = getattr(f, 'throttled', False)
+    if df is None and throttled:
+        return StepResult('trades', WARNING, f'{reason}; the next scheduled run will try '
+                          f'again (stale after {TRADES_REFRESH_MAX_DAYS} days)')
     if df is None:
         cause = reason or 'see log above'
         return StepResult('trades', ERROR, f'Flex download failed ({cause}); '
@@ -431,7 +438,7 @@ def run(lists=DEFAULT_LISTS, prices: bool = True, trades: bool = True,
     record['steps'].append(vars(res))
     record['staleness'] = report
     record['finished'] = finished.isoformat()
-    record['ok'] = all(s['status'] in (OK,) for s in record['steps'])
+    record['ok'] = all(s['status'] in (OK, WARNING) for s in record['steps'])
     record['exit_code'] = 0 if record['ok'] else 1
     append_run(record, log_path)
     return record
@@ -442,7 +449,7 @@ def format_run(record: dict) -> str:
     lines = [f"Refresh {record['started'][:19]} → {record['finished'][11:19]} UTC "
              f"({', '.join(record['lists'])}): {'OK' if record['ok'] else 'PROBLEMS'}"]
     for s in record['steps']:
-        mark = {OK: '✓', SKIPPED: '–', ERROR: '✗'}.get(s['status'], '?')
+        mark = {OK: '✓', WARNING: '!', SKIPPED: '–', ERROR: '✗'}.get(s['status'], '?')
         lines.append(f"  {mark} {s['name']:<10} {s['detail']} ({s['seconds']}s)")
     for c in (record.get('staleness') or {}).get('checks', []):
         flag = 'STALE' if c['stale'] else 'fresh'

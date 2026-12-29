@@ -66,6 +66,8 @@ from before the change needs one `uv sync`. Configuration template: `.env.exampl
 
 Interactive Brokers: a TWS/IB **Gateway** must be reachable at `127.0.0.1:4001`. It is a **live**
 login, not paper (checked 2026-12-11 with `gateway status`); nothing in rosmerta places orders.
+IBC sets the Gateway's read-only API at every start, so **always connect with `readonly=True`**;
+without it the Gateway pops up a "write access" dialog (`tests/test_ib_readonly.py`).
 The gateway runs on the Mac (Gateway 10.51 in `~/Applications`), and so does the prod DB (see
 Configuration above). The headless setup (IBC, started by hand with `gateway start`; no launch agent since 2026-12-17; credentials only in `~/ibc/config.ini`,
 never in the repo) is documented in `ops/ibc/README.md` and `project/design/headless-ib.md`.
@@ -136,7 +138,8 @@ Conventions). Command groups:
   the scheduled refresh
   (`workflows/refresh_data/scheduled.py`). The steps run in order:
   1. **Exactly one** Flex trades attempt; never loop it. It goes first (since 2026-12-29) because
-     Flex answers at 22:35 but refused both nights it started after prices (about 22:43).
+     Flex answers at 22:35 but refused both nights it started after prices (about 22:43). IB's soft
+     throttle is a `warning` (the run still exits 0); any other Flex error fails the run.
   2. Gateway pre-flight; prices are skipped, not retried, if it's down.
   3. Incremental prices per list via `update_core.main`, hourly. `fx` gets daily bars as well
      (`LIST_BAR_SIZES`).

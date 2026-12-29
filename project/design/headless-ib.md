@@ -71,6 +71,8 @@ weekly (IBC then only handles restarts).
 (`AcceptIncomingConnectionAction=reject`), no IBC command server, daily restart at
 23:45 local, and launchd relaunch only on a crash, throttled to 10 minutes* (so it
 never spams 2FA prompts).
+*2026-12-29:* the setting stays, but it caused a "write access" pop-up after most logins, because the
+price fetcher and `portfolio` connected without `readonly=True`. They now pass it, like the health check.
 
 ## Questions for bg
 
