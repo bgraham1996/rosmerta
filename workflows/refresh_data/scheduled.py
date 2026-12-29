@@ -3,15 +3,17 @@
 Run by launchd on weekdays after the US close (``ops/launchd/``), or by hand as
 ``rosmerta refresh run``. One run does, in order:
 
-1. **Gateway pre-flight**: ``price_retrival.gateway.gateway_status``. If the
+1. **Trades**: **one** Flex attempt (no Gateway needed). Never loop: repeated
+   SendRequests caused the 2026-11-12 lockout. ``IBTradesFetcher`` already
+   waits out IB's soft throttle for about 10 minutes internally; if it still
+   fails, the next scheduled run tries again. It goes first because of when it
+   starts: at 22:35 UK Flex answered every time, but on both nights it started
+   after the price step (about 22:43) it refused (December 2026).
+2. **Gateway pre-flight**: ``price_retrival.gateway.gateway_status``. If the
    Gateway isn't up and logged in (e.g. the weekly 2FA tap is overdue), the
    price step is **skipped**, not retried.
-2. **Prices**: ``update_core.main`` for each watchlist (``core`` and
-   ``benchmarks`` by default), incremental from each ticker's last bar.
-3. **Trades**: **one** Flex attempt (no Gateway needed). Never loop: repeated
-   SendRequests caused the 2026-11-12 lockout. ``IBTradesFetcher`` already
-   waits out IB's soft throttle a couple of times internally; if it still
-   fails, the next scheduled run tries again.
+3. **Prices**: ``update_core.main`` for each watchlist (``DEFAULT_LISTS``),
+   incremental from each ticker's last bar.
 4. **Fundamentals** (weekly, no Gateway needed): when the newest successful
    EDGAR fetch in ``fetch_log`` is ``FUNDAMENTALS_EVERY_DAYS`` or more days
    old, one ``bulk_fetch_fundamentals`` pass over ``FUNDAMENTALS_LISTS``;
@@ -403,6 +405,9 @@ def run(lists=DEFAULT_LISTS, prices: bool = True, trades: bool = True,
     now = now or (lambda: datetime.now(timezone.utc))
     record = {'started': now().isoformat(), 'lists': list(lists), 'steps': []}
 
+    if trades:                       # first: Flex refuses later in the evening
+        res, _ = _timed(steps['trades'])
+        record['steps'].append(vars(res))
     if prices:
         gw, _ = _timed(steps['gateway'])
         record['steps'].append(vars(gw))
@@ -410,9 +415,6 @@ def run(lists=DEFAULT_LISTS, prices: bool = True, trades: bool = True,
             res, _ = _timed(steps['prices'], lists)
         else:
             res = StepResult('prices', SKIPPED, f'Gateway not ready: {gw.detail}')
-        record['steps'].append(vars(res))
-    if trades:
-        res, _ = _timed(steps['trades'])
         record['steps'].append(vars(res))
     if fundamentals:
         res, _ = _timed(steps['fundamentals'])

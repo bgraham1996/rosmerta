@@ -134,9 +134,9 @@ def test_run_all_ok_logs_one_line(tmp_path):
     calls, log = [], tmp_path / 'refresh.jsonl'
     rec = sr.run(lists=('core',), steps=_steps(calls=calls), log_path=log)
     assert rec['ok'] and rec['exit_code'] == 0
-    assert calls == ['gateway', ('prices', ('core',)), 'trades', 'fundamentals', 'staleness']
+    assert calls == ['trades', 'gateway', ('prices', ('core',)), 'fundamentals', 'staleness']
     assert [s['name'] for s in sr.read_runs(log)[0]['steps']] == \
-        ['gateway', 'prices', 'trades', 'fundamentals', 'staleness']
+        ['trades', 'gateway', 'prices', 'fundamentals', 'staleness']
     assert 'OK' in sr.format_run(rec).splitlines()[0]
 
 
@@ -183,6 +183,16 @@ def test_run_quiets_ib_insync_info_logging(tmp_path, caplog):
         logging.getLogger('price_retrival.ib_api').info('Saved 14 1 hour bars')
     text = caplog.text
     assert 'U123' not in text and 'Error 200' in text and 'Saved 14' in text
+
+
+def test_a_trades_failure_does_not_stop_prices(tmp_path):
+    calls = []
+    steps = _steps(calls=calls)
+    steps['trades'] = lambda: sr.StepResult('trades', sr.ERROR, 'Flex throttled')
+    rec = sr.run(steps=steps, log_path=tmp_path / 'r.jsonl')
+    by = {s['name']: s['status'] for s in rec['steps']}
+    assert by['trades'] == sr.ERROR and by['prices'] == sr.OK
+    assert 'gateway' in calls and rec['exit_code'] == 1
 
 
 def test_flags_skip_steps(tmp_path):

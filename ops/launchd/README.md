@@ -7,11 +7,13 @@ Board: `RosmertaProject/vault/Dev-Items/Scheduled data refresh.md`. The Gateway 
 
 `rosmerta refresh run` (`workflows/refresh_data/scheduled.py`), weekdays at **22:35 UK**:
 
-1. **Gateway pre-flight** (`gateway status`). If the Gateway isn't logged in (e.g. the
+1. **Trades**: exactly **one** Flex attempt. No retry loop: repeated SendRequests
+   caused the 2026-11-12 lockout. It runs first because Flex answered every time at 22:35,
+   but refused both nights it started after the price step (about 22:43).
+   If Flex refuses, waiting it out delays prices by about 10 minutes.
+2. **Gateway pre-flight** (`gateway status`). If the Gateway isn't logged in (e.g. the
    Sunday 2FA tap was missed), prices are **skipped**, not retried.
-2. **Prices**: incremental hourly bars for `core`, `benchmarks` and `holdings` (`update_core.py`; `holdings` = every stock currently held, `db/db_scripts/seeds/holdings_watchlist.sql`).
-3. **Trades**: exactly **one** Flex attempt. No retry loop: repeated SendRequests
-   caused the 2026-11-12 lockout.
+3. **Prices**: incremental hourly bars for `core`, `benchmarks` and `holdings` (`update_core.py`; `holdings` = every stock currently held, `db/db_scripts/seeds/holdings_watchlist.sql`).
 4. **Fundamentals** (weekly): when the newest successful EDGAR fetch is 7 or more days
    old, one pass over `core` + `holdings` (`bulk_fetch_fundamentals`, no Gateway needed;
    a few minutes). Other nights it reports "not due". Foreign filers (ASML, NVO, TSM, …)
@@ -33,7 +35,7 @@ anything is stale).
 |---|---|
 | 21:00 | US close |
 | 22:30 | Mac wakes (`sudo pmset repeat wake MTWRF 22:30:00`, bg) |
-| 22:35 | `refresh run` (under `caffeinate -i`, ~10 min) |
+| 22:35 | `refresh run` (under `caffeinate -i`, ~10 min; ~20 if Flex refuses) |
 | 23:45 | IBC restarts the Gateway (daily, no 2FA) |
 | Sun 13:00 | IBC full login: **approve the IBKR Mobile prompt** |
 
