@@ -50,6 +50,15 @@ class FakeCursor:
         elif "FROM stocks WHERE symbol" in s:
             symbol = params[0]
             self._result = [self._db.stocks.get(symbol)]  # (stock_id, name) or None
+        elif "LEFT JOIN stocks r ON r.stock_id = s.parent_stock_id" in s:
+            # data_models.futures.contract_terms: (root, expiry, multiplier)
+            self._result = [self._db.contract_terms.get(params[0], (None, None, None))]
+        elif "FROM futures_roll r" in s:
+            self._result = list(self._db.rolls.get(params[0], []))
+        elif s.startswith("SELECT MIN(p.timestamp)"):
+            sid = self._db.stocks[params[0]][0]
+            bars = self._db.read_prices(sid, params[1])
+            self._result = [(min((b[1] for b in bars), default=None),)]
         elif "SELECT DISTINCT bar_size FROM price_bars" in s:
             rows = self._db.prices.get(params[0], [])
             self._result = [(z,) for z in {r[2] if len(r) == 8 else "1 hour" for r in rows}]
@@ -121,6 +130,10 @@ class FakeDB:
         self.dividends = {}
         self.fundamentals = {}
         self.watchlists = {}
+        # Futures reads: {stock_id: (root, expiry, multiplier)} and
+        # {series: [(bar_size, from, to, roll_ts, ratio, method, to_expiry), ...]}
+        self.contract_terms = {}
+        self.rolls = {}
         # Full stock rows keyed by stock_id, for the futures write/nav path:
         # {stock_id: {symbol, name, sec_type, parent_stock_id, expiry,
         #             multiplier, ib_con_id, is_active}}
