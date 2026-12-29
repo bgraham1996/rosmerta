@@ -10,6 +10,12 @@ StartDate:
 EndDate:
 tags:
 ---
+> [!info] **2026-12-29 board sync: the timing data is in, and it points at the start time.** From `refresh.jsonl`:
+> - **Started at 22:35: worked 7 of 7** with a valid token (12-16, 12-21 to 12-25, 12-28). The Gateway was down each time, so prices were skipped and trades ran straight away.
+> - **Started at 22:43–22:44, after the price step: failed 2 of 2** (12-15, 12-18), on every retry until about 22:55.
+> - **The Gateway being up isn't enough to cause it:** trades also worked with it up on 12-11 (13:33), 12-14 (11:50) and 12-15 (20:31), the last two after a price step.
+> - The 12-17 failure was the expired token.
+> - **Likely simplest fix:** run trades *before* prices in `refresh run`. Two failures is a small sample, so the first nights with the Gateway up will be the test.
 > [!info] 2026-12-21: filed while planning [[Cycle 8]] (bg agreed). It blocks [[Scheduled data refresh]] from closing.
 
 # Summary
@@ -20,8 +26,9 @@ The scheduled refresh's trades step (one Flex Web Service attempt, `price_retriv
 **Likely cause (to check):** 22:35 UK is 17:35 New York, right after the US close. That's when IB runs its end-of-day statement processing, and Flex often refuses to generate statements then.
 
 # Development Plan
-- [ ] Confirm the timing theory: collect the times of Flex successes and soft failures (refresh.jsonl, `rosmerta.log`, manual runs). Try one manual request in the evening window and one in the morning, at least 15 minutes after any other attempt.
-- [ ] If timing is the cause, move the trades step out of the 22:35 run: a separate morning launchd job (e.g. 07:30 UK, which needs no Gateway), or a second attempt at the end of the evening run, keeping one SendRequest per ~15 minutes.
+- [x] *(2026-12-29, from `refresh.jsonl`; no manual requests needed)* Confirm the timing theory: collect the times of Flex successes and soft failures (refresh.jsonl, `rosmerta.log`, manual runs). Try one manual request in the evening window and one in the morning, at least 15 minutes after any other attempt.
+- [ ] Run the trades step before prices, then watch a few nights with the Gateway up.
+- [ ] If that isn't enough, move the trades step out of the 22:35 run: a separate morning launchd job (e.g. 07:30 UK, which needs no Gateway), or a second attempt at the end of the evening run, keeping one SendRequest per ~15 minutes.
 - [ ] Decide how a soft throttle counts: a warning that the next run retries, with the staleness check (trades ≤ 4 days) as the real alarm, rather than failing the whole night.
 - [ ] Update `ops/launchd/README.md`, CLAUDE.md (refresh section) and tests in `tests/` for the scheduled step.
 

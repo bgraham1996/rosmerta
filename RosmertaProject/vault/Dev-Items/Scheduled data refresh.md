@@ -10,6 +10,7 @@ StartDate:
 EndDate:
 tags:
 ---
+> [!info] **2026-12-29 board sync: still no clean scheduled night.** On 12-21 to 12-25 and 12-28 the Gateway was down at 22:35, so prices were skipped; trades worked every time. A manual price run on 12-27 caught up to 12-24. The lost-connection fix (`2f940f6`) hasn't had a scheduled run with the Gateway up yet; tonight (12-29) could be the first, since bg has started it.
 > [!info] **2026-12-21: carried to [[Cycle 8]]** ([[Cycle 7]] closed). Runs since the last note: 12-15 prices ✓ trades ✗ (Flex "could not be generated"); 12-16 and 12-17 Gateway down, prices skipped (12-17 trades ✗, token expired, since renewed); 12-18 prices ✓ trades ✗ ("could not be generated" on all 7 tries). So a clean night now also needs [[Reliable Flex trades step]].
 > [!info] **2026-12-19: carried to [[Cycle 7]]** ([[Cycle 6]] closed early). Still no code left. It closes after a few clean 22:35 runs with the Gateway up; `rosmerta health -q` is the quick morning check. The last plan box mentions the LAN DB box, which is no longer involved: Postgres moved to the Mac on 2026-12-15.
 > [!info] **2026-12-18: moved to Cycle 6** (bg), skipping [[Cycle 5]]. Still In Progress: it closes after a few clean 22:35 runs with the Gateway left up.
@@ -68,7 +69,8 @@ Every data refresh is a manual command today, and nothing is scheduled: no cron 
 - [x] Log each run to a file (per-job status, rows written, errors). *Same as the `refresh.jsonl` step above.*
 - [x] **Staleness check:** report the age of the newest `price_bars` bar for `core`, the newest `trade`, and the latest fundamentals fetch, with a threshold. Could live in [[Health and Init Command]] or a line in the weekly report.
 - [x] Once the price job has run reliably for a while, add `bulk fundamentals --list core` (weekly) and `update_futures.py` (daily). *Weekly fundamentals added 2026-12-15 (`core` + `holdings`, inside `refresh run`); `update_futures.py` deferred until a future is held or watched.*
-- [ ] Note what has to be awake: the Mac, the LAN DB box, and the headless Gateway.
+- [x] Note what has to be awake: the Mac (the 22:30 `pmset` wake) and the Gateway, which bg starts by hand. *The LAN DB box dropped out on 2026-12-15, when Postgres moved to the Mac.*
+- [ ] A few clean 22:35 runs with the Gateway up (needs bg to leave it running on weeknights).
 
 # Dependencies
 ##### Depends on

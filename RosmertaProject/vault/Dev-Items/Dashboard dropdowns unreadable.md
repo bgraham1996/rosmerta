@@ -10,6 +10,7 @@ StartDate: 2026-12-28
 EndDate:
 tags:
 ---
+> [!info] 2026-12-29: the readable controls are merged and pushed (`7eb6876`). Only the harmless console errors are left.
 > [!info] 2026-12-28: found while checking the tables in a browser.
 
 # Summary
@@ -24,4 +25,4 @@ Also, the browser console fills with "ID not found in layout" errors, because ca
 - [x] Widen the "Amount each" box, and drop the doubled padding in every number box.
 - [ ] Set `suppress_callback_exceptions=True`.
 - [x] Check each view in a browser.
-- [ ] Merge to `main`.
+- [x] Merge to `main` (`7eb6876`).
