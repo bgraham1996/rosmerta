@@ -1,6 +1,6 @@
 # Futures in Asset and Market — design
 
-Status: **code for phases 1–5 built 2026-12-29**. Left: phase 2's prod run (due 2026-12-30), then the new markets' live checks and download. Board item: `Futures in Asset and Market`
+Status: **code for phases 1–5 built 2026-12-29**. Left: phase 2's prod run (due 2026-12-30), then the new markets' download. Board item: `Futures in Asset and Market`
 (Cycle 8). Builds on `futures.md` (storage, rolls, continuous series) and `cross-currency.md` D7/D8 (trading days).
 
 ## Goal
@@ -231,15 +231,19 @@ monthly bars from the hours match those from the minutes exactly (586, 119 and 2
   and a wrong one is an error. Other roots work as before.
 - **IB adds a time to FTSE expiries** (`20270319 10:15:00 GB`) and then refuses that form in a request for bars, so it's trimmed.
 - **A continuous series takes its market's exchange and currency.** It was always stored as CME and USD, which only suited ES.
-- `bars_per_day` takes the exchange: 22 hourly bars for Eurex, 20 for ICE, 23 for CME and CBOT.
+- `bars_per_day` takes the exchange: 21 hourly bars for Eurex, 20 for ICE, 23 for CME and CBOT.
 - `update_futures.main(roots, history=8, lookback=130)` is the first download. `db/db_scripts/seeds/futures_watchlist.sql` adds the
   list once the series exist. The dashboard's stock views leave the list out, like `fx`.
 - Tests: `tests/test_futures_markets.py`.
 
-**Not yet checked against IB** (the Gateway was down that afternoon), so do these before downloading:
-1. `futures fetch FTSE --expiry 20270319 --no-db`, and the same for `FESX`.
-2. How many expired contracts IB still lists for each market, and whether any fall outside the quarterly months.
-3. Eurex hours in summer. The 01:15 open was seen in winter only; a later one would make it 21 hourly bars.
+**Checked against IB (2026-12-29, nothing saved):**
+- `FTSE` and `FESX` bars arrive through the new code, for the current contract and for ones that have expired.
+- Each market has 8 expired quarterly contracts, back to March 2025, and no other months. The March 2025 contract gives bars from
+  8–11 November 2024 in all four.
+- **Eurex opens at 02:15 Frankfurt time in summer** (01:15 in winter), so a day is 21 hourly bars for seven months of the year and 22 for
+  five. `bars_per_day` uses 21. ICE is 20 all year.
+- **Download size:** 36 contracts (9 per market) at 4 requests each, so 144 requests. About 70,000 contract bars, plus
+  about 47,000 for the four series (both estimated from the March 2025 contracts and session counts).
 
 ## Links
 

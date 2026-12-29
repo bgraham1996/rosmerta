@@ -69,7 +69,7 @@ SESSION_RULES = {
 _CME_SESSION = (0, 1380)
 _SESSION_MINUTES = {"STK": (0, 480), "CASH": (0, 1440), "FUT": _CME_SESSION, "CONTFUT": _CME_SESSION}
 _EXCHANGE_SESSIONS = {
-    "EUREX": (75, 1325),     # 01:15-22:05 Frankfurt
+    "EUREX": (135, 1325),    # 02:15-22:05 Frankfurt in summer; opens 01:15 in winter
     "ICEEU": (60, 1260),     # 01:00-21:00 London
 }
 _BAR_MINUTES = {"minute": 1, "1min": 1, "5min": 5, "15min": 15, "30min": 30, "hourly": 60}

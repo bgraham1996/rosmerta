@@ -54,7 +54,7 @@ def test_trim_expiry(raw):
 # ------------------------------------------------------------------- hours
 @pytest.mark.parametrize('exchange,counts', [
     ('CME', [1380, 276, 92, 46, 23]), ('CBOT', [1380, 276, 92, 46, 23]),
-    ('EUREX', [1250, 250, 84, 43, 22]), ('ICEEU', [1200, 240, 80, 40, 20])])
+    ('EUREX', [1190, 238, 80, 41, 21]), ('ICEEU', [1200, 240, 80, 40, 20])])
 def test_bars_per_day_by_exchange(exchange, counts):
     sizes = ('1min', '5min', '15min', '30min', 'hourly')
     assert [bars_per_day(s, 'CONTFUT', exchange) for s in sizes] == counts
@@ -65,6 +65,7 @@ def test_exchange_only_matters_for_futures():
 
 
 @pytest.mark.parametrize('zone,opens,closes', [('Europe/Berlin', '01:15', '22:04'),
+                                               ('Europe/Berlin', '02:15', '22:04'),
                                                ('Europe/London', '01:00', '20:59')])
 def test_european_sessions_stay_on_their_own_day(zone, opens, closes):
     """Every day of a year, so the weeks when only one side has changed its clocks too."""
