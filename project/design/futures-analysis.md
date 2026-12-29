@@ -1,6 +1,6 @@
 # Futures in Asset and Market — design
 
-Status: **code for phases 1–5 built, and ES caught up with hourly bars stored, 2026-12-29**. Left: the new markets' download (approved for 2026-12-30). Board item: `Futures in Asset and Market`
+Status: **built, and all five markets stored, 2026-12-29**. Board item: `Futures in Asset and Market`
 (Cycle 8). Builds on `futures.md` (storage, rolls, continuous series) and `cross-currency.md` D7/D8 (trading days).
 
 ## Goal
@@ -252,6 +252,17 @@ monthly bars from the hours match those from the minutes exactly (586, 119 and 2
 - **Leave `-e` off when fetching one-minute bars for a live contract.** IB returns nothing for a one-minute request that ends in the
   future, which drops the current session. Hourly requests aren't affected.
 - The run was during the session, so 29 December is a part day until the next catch-up.
+
+**New markets on prod (2026-12-29)**, D8, D10, D11, after a second backup.
+- `NQ`, `YM`, `FESX` and `FTSE`: 36 contracts with 66,188 hourly bars and four series with 47,203. Each has 8 volume rolls. The `futures`
+  watchlist holds the five `.c1` series, and `Market(conn, …, 'futures', 'daily')` works on it.
+- Checked: currencies and multipliers are right, median bars per day match `bars_per_day` (23, 23, 21, 20), there are no duplicate or weekend
+  sessions, no move across a roll is over 1.3%, and stock and FX row counts didn't change. `ES` alone has minute bars.
+- **European rolls come the day before expiry**, against about five days for the US markets, because that's when volume moves there.
+- **`FTSE.c1` is thin until about 10 December 2024.** The March 2025 contract wasn't the active one yet, and IB no longer has the one that was.
+  Six weekdays in November 2024 have no bars.
+- **Daily closes aren't simultaneous:** London and Frankfurt stop trading before Chicago, so same-day correlations between them are understated.
+- Later updates: `update_futures.main(('NQ', 'YM', 'FESX', 'FTSE'))`, by hand. They aren't in the nightly refresh (D9 b).
 
 ## Links
 

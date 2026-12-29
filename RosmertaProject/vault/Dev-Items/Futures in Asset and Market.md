@@ -17,6 +17,7 @@ tags:
 > [!todo] 2026-12-29: **phase 3 built** (branch `futures-navigation`): contracts, rolls and the active contract from a root, and contract terms on `Asset`.
 > [!todo] 2026-12-29: **new-markets code built** (branch `futures-new-markets`): `NQ`, `YM`, `FESX` and `FTSE` are defined and tested. Live IB checks passed the same day; the download is left (144 requests).
 > [!info] 2026-12-29: **ES caught up and hourly bars stored** in prod. Every timeframe now works for `ES.c1`.
+> [!info] 2026-12-29: **four new markets and the `futures` watchlist stored** in prod. The plan is complete.
 > [!info] 2026-12-29: **design proposed** in `project/design/futures-analysis.md`.
 > - **Found on prod:** ES has only one-minute bars, so hourly to monthly requests come back empty with no error. From minute bars, daily closes split sessions at midnight UTC (1-month volatility reads 20.1% instead of 27.3%).
 > - **bg (2026-12-29):** it stays in [[Cycle 8]]; if it isn't done when the cycle ends on 2027-01-03, it moves to the backlog.
@@ -29,8 +30,8 @@ Decide and build how `data_models.Asset` / `Market` consume futures once contrac
 - [x] Session/timeframe handling for ~24h futures in `utils/bars.py` (resampling rules differ from equity RTH). *Resampling done 2026-12-19; daily closes and offset growth 2026-12-29.*
 - [x] Root → contract navigation at the analysis layer. *Done 2026-12-29; a term structure is out of scope for now (design D6).*
 - [x] Hourly bars for ES, rolled up from the one-minute ones (phase 2). *Run on prod 2026-12-29: 13,538 hourly bars for `ES.c1`.*
-- [ ] Add `NQ`, `YM`, `FESX` and `FTSE`, and the `futures` watchlist (phase 5). *Code done 2026-12-29; download left.*
-- [ ] Tests against FakeDB (`tests/test_futures_analysis.py` covers phases 1 and 3, `tests/test_rollup.py` phase 2).
+- [x] Add `NQ`, `YM`, `FESX` and `FTSE`, and the `futures` watchlist (phase 5). *Downloaded 2026-12-29: 36 contracts, 8 rolls each.*
+- [x] Tests against FakeDB (`tests/test_futures_analysis.py` covers phases 1 and 3, `tests/test_rollup.py` phase 2).
 
 # Dependencies
 ##### Depends on
