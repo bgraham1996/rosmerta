@@ -178,8 +178,10 @@ class IBStockDataFetcher:
                 self._initialize_ib()
 
             if not self.ib.isConnected():
+                # readonly: otherwise ib_insync asks for the order lists, and a
+                # read-only Gateway pops up a "write access" dialog and stalls.
                 self.ib.connect(self.host, self.port,
-                                clientId=self.client_id, timeout=10)
+                                clientId=self.client_id, timeout=10, readonly=True)
                 self.logger.info(f"Connected to IB on {self.host}:{self.port}")
                 self.ib.sleep(1)
                 return True

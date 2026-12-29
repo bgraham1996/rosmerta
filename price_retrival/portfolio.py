@@ -28,7 +28,7 @@ def fetch_portfolio(host='127.0.0.1', port=4001, client_id=10):
     ib = IB()
 
     try:
-        ib.connect(host, port, clientId=client_id, timeout=10)
+        ib.connect(host, port, clientId=client_id, timeout=10, readonly=True)
         logger.info(f"Connected to IB on {host}:{port}")
         ib.sleep(1)  # Allow position data to populate
     except Exception as e:

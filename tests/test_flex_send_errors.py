@@ -69,6 +69,16 @@ def test_soft_throttle_still_retries(fake_send):
     assert calls["sleeps"] == list(trades_api._FLEX_SEND_BACKOFF)
 
 
+def test_only_the_soft_throttle_is_flagged_as_throttled(fake_send):
+    f = IBTradesFetcher(token="t", query_id="q", db_config=None)
+    fake_send(_fail("1001", "Statement could not be generated at this time."))
+    assert f.download_trades() is None and f.throttled
+    fake_send(_fail("1012", "Token has expired."))
+    assert f.download_trades() is None and not f.throttled
+    fake_send(b"not xml")                                    # a network/parse failure
+    assert f.download_trades() is None and not f.throttled
+
+
 def test_matching_by_code_or_message():
     assert _fatal_flex_error("1012", "") is not None
     assert _fatal_flex_error(None, "Token has expired.") is not None

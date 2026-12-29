@@ -195,6 +195,40 @@ def test_a_trades_failure_does_not_stop_prices(tmp_path):
     assert 'gateway' in calls and rec['exit_code'] == 1
 
 
+@pytest.mark.parametrize('throttled,status', [(True, sr.WARNING), (False, sr.ERROR)])
+def test_step_trades_warns_only_for_the_soft_throttle(monkeypatch, throttled, status):
+    class Fetcher:
+        last_error = 'Flex said no'
+
+        def __init__(self, **kw):
+            self.throttled = throttled
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def get_trades(self, save_to_db):
+            return None, None
+
+    monkeypatch.setenv('IB_FLEX_TOKEN', 't')
+    monkeypatch.setenv('IB_FLEX_TRADES_QUERY_ID', 'q')
+    monkeypatch.setattr('price_retrival.trades_api.IBTradesFetcher', Fetcher)
+    res = sr.step_trades()
+    assert res.status == status and 'Flex said no' in res.detail
+
+
+def test_a_trades_warning_passes_the_run_but_is_not_a_success(tmp_path):
+    log, steps = tmp_path / 'r.jsonl', _steps()
+    steps['trades'] = lambda: sr.StepResult('trades', sr.WARNING, 'throttled')
+    rec = sr.run(steps=steps, log_path=log)
+    assert rec['ok'] and rec['exit_code'] == 0
+    assert '! trades' in sr.format_run(rec)
+    # So the staleness check still counts the days since a real success.
+    assert sr.last_step_success(log, 'trades') is None
+
+
 def test_flags_skip_steps(tmp_path):
     calls = []
     sr.run(prices=False, trades=False, fundamentals=False, steps=_steps(calls=calls),

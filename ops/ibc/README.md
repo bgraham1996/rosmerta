@@ -85,7 +85,11 @@ stopped (including after a reboot, since nothing starts it at login), the 22:35 
 ## Things to keep in mind
 
 - **Read-only API** (`ReadOnlyApi=yes`) is set because the account is live: no job
-  in this repo places orders, and this makes sure none can.
+  in this repo places orders, and this makes sure none can. IBC re-ticks the box at every start,
+  so unticking it by hand never lasts; to change it, edit `~/ibc/config.ini`.
+- **"API client needs write access"** pop-ups mean something connected without `readonly=True`:
+  ib_insync then asks for the order lists. Every rosmerta connection passes it (since 2026-12-29,
+  pinned by `tests/test_ib_readonly.py`). Decline the pop-up; prices and positions don't need it.
 - **The Mac must be awake** at the scheduled times (launchd jobs don't run while
   it sleeps). `pmset` can schedule a wake; deciding that is part of
   the Scheduled data refresh item.

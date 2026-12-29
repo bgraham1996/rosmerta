@@ -10,6 +10,7 @@ StartDate: 2026-12-11
 EndDate: 2026-12-17
 tags: 
 ---
+> [!info] 2026-12-29: **"API client needs write access" pop-up fixed** (branch `gateway-read-only`). It opened after most Gateway logins because the price fetcher and `portfolio` connected without `readonly=True`, so ib_insync asked for the order lists. Now every connection is read-only, pinned by `tests/test_ib_readonly.py`. `ReadOnlyApi=yes` stays (live account), so IBC still ticks the box at each start; there should be no reason left to untick it. To confirm at the next Gateway restart.
 > [!success] **2026-12-17: Done, without the launch agent.** bg prefers starting the Gateway by hand (`rosmerta gateway start`): once it's up, IBC's daily and Sunday restarts keep it going and IBKR Mobile pings when 2FA is needed. The plist was never loaded; it was moved to `~/ibc/disabled/` (template still in `ops/ibc/`). Consequence: after a reboot or power-off, nothing starts it, and the 22:35 refresh skips prices until bg runs `gateway start`.
 
 > [!info] **2026-12-14: no longer blocked.** IBC runs the Gateway and the 13 Dec Sunday cold restart worked. Left: confirm the launch agent takes over at bg's next login, then mark Done.
