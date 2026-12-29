@@ -135,10 +135,11 @@ Conventions). Command groups:
 - `refresh run [--lists core,benchmarks,holdings,fx] [--no-prices] [--no-trades] [--no-fundamentals]` —
   the scheduled refresh
   (`workflows/refresh_data/scheduled.py`). The steps run in order:
-  1. Gateway pre-flight; prices are skipped, not retried, if it's down.
-  2. Incremental prices per list via `update_core.main`, hourly. `fx` gets daily bars as well
+  1. **Exactly one** Flex trades attempt; never loop it. It goes first (since 2026-12-29) because
+     Flex answers at 22:35 but refused both nights it started after prices (about 22:43).
+  2. Gateway pre-flight; prices are skipped, not retried, if it's down.
+  3. Incremental prices per list via `update_core.main`, hourly. `fx` gets daily bars as well
      (`LIST_BAR_SIZES`).
-  3. **Exactly one** Flex trades attempt; never loop it.
   4. **Weekly fundamentals**: when the newest successful EDGAR fetch in `fetch_log` is ≥ 7
      calendar days old, one `bulk_fetch_fundamentals` pass over `core` + `holdings`; otherwise
      "not due". Foreign filers come back `empty` every pass (reported, not an error); the step

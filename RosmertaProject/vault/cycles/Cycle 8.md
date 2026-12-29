@@ -14,8 +14,8 @@ ReviewCount: "0"
 
 > [!summary] **Status 2026-12-29** (day 9 of 14)
 > - **Done:** [[Feature Generation Workflow]], [[Basic clustering analysis]].
-> - **In progress:** [[XGBoost Model]] (added 2026-12-27; evaluator and `model drops` merged, wider universe waiting on bg) and [[Scheduled data refresh]] (needs nights with the Gateway up).
-> - **Not started:** [[Reliable Flex trades step]] (cause narrowed to the start time) and [[Futures in Asset and Market]] (first to cut).
+> - **In progress:** [[Reliable Flex trades step]] (trades now run before prices; watching the nightly runs), [[XGBoost Model]] (added 2026-12-27; evaluator and `model drops` merged, wider universe waiting on bg) and [[Scheduled data refresh]] (needs nights with the Gateway up).
+> - **Not started:** [[Futures in Asset and Market]] (first to cut).
 
 **Planned 2026-12-21** (bg agreed the proposal: the main item, the extras and the cut order, and wants to start on the ML side now). [[Cycle 7]] closed the same day with all but the carry-over done.
 

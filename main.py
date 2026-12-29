@@ -1826,7 +1826,7 @@ def refresh():
 @click.option('--no-trades', is_flag=True, help='Skip the single Flex trades attempt')
 @click.option('--no-fundamentals', is_flag=True, help='Skip the weekly EDGAR fundamentals step')
 def refresh_run(lists, no_prices, no_trades, no_fundamentals):
-    """One refresh: Gateway check → prices → one trades attempt → weekly
+    """One refresh: one trades attempt → Gateway check → prices → weekly
     fundamentals → staleness.
 
     Appends a JSON line to ~/Library/Logs/rosmerta/refresh.jsonl and exits 0
