@@ -51,8 +51,8 @@ class FakeCursor:
             symbol = params[0]
             self._result = [self._db.stocks.get(symbol)]  # (stock_id, name) or None
         elif "LEFT JOIN stocks r ON r.stock_id = s.parent_stock_id" in s:
-            # data_models.futures.contract_terms: (root, expiry, multiplier)
-            self._result = [self._db.contract_terms.get(params[0], (None, None, None))]
+            # data_models.futures.contract_terms: (root, exchange, expiry, multiplier)
+            self._result = [self._db.contract_terms.get(params[0], (None,) * 4)]
         elif "FROM futures_roll r" in s:
             self._result = list(self._db.rolls.get(params[0], []))
         elif s.startswith("SELECT MIN(p.timestamp)"):
@@ -130,7 +130,7 @@ class FakeDB:
         self.dividends = {}
         self.fundamentals = {}
         self.watchlists = {}
-        # Futures reads: {stock_id: (root, expiry, multiplier)} and
+        # Futures reads: {stock_id: (root, exchange, expiry, multiplier)} and
         # {series: [(bar_size, from, to, roll_ts, ratio, method, to_expiry), ...]}
         self.contract_terms = {}
         self.rolls = {}

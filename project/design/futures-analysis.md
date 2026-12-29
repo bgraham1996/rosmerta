@@ -1,6 +1,6 @@
 # Futures in Asset and Market — design
 
-Status: **phases 1–3 built 2026-12-29** (phase 2's prod run is due 2026-12-30); phases 4–5 decided. Board item: `Futures in Asset and Market`
+Status: **code for phases 1–5 built 2026-12-29**. Left: phase 2's prod run (due 2026-12-30), then the new markets' live checks and download. Board item: `Futures in Asset and Market`
 (Cycle 8). Builds on `futures.md` (storage, rolls, continuous series) and `cross-currency.md` D7/D8 (trading days).
 
 ## Goal
@@ -224,6 +224,22 @@ monthly bars from the hours match those from the minutes exactly (586, 119 and 2
 - Tests: `tests/test_futures_analysis.py`.
 
 **Checked on prod (read-only):** the active contract is `ESZ26` on 11 December 2026 and `ESH27` on the 14th, four days before `ESZ26` expired.
+
+**Phase 5 code (2026-12-29)**, D8, D10, D11. Nothing registered or downloaded yet.
+- `price_retrival/futures.py`: `FuturesMarket`, `MARKETS` and `market_for(root)` map our root to IB's symbol, exchange, currency,
+  trading class and real multiplier. The CLI and `update_futures.main` use them, so `--exchange` isn't needed for a known root,
+  and a wrong one is an error. Other roots work as before.
+- **IB adds a time to FTSE expiries** (`20270319 10:15:00 GB`) and then refuses that form in a request for bars, so it's trimmed.
+- **A continuous series takes its market's exchange and currency.** It was always stored as CME and USD, which only suited ES.
+- `bars_per_day` takes the exchange: 22 hourly bars for Eurex, 20 for ICE, 23 for CME and CBOT.
+- `update_futures.main(roots, history=8, lookback=130)` is the first download. `db/db_scripts/seeds/futures_watchlist.sql` adds the
+  list once the series exist. The dashboard's stock views leave the list out, like `fx`.
+- Tests: `tests/test_futures_markets.py`.
+
+**Not yet checked against IB** (the Gateway was down that afternoon), so do these before downloading:
+1. `futures fetch FTSE --expiry 20270319 --no-db`, and the same for `FESX`.
+2. How many expired contracts IB still lists for each market, and whether any fall outside the quarterly months.
+3. Eurex hours in summer. The 01:15 open was seen in winter only; a later one would make it 21 hourly bars.
 
 ## Links
 

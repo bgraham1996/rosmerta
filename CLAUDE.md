@@ -358,8 +358,8 @@ timeframes (`RESAMPLE_RULES`, `resample_ohlcv`, `OHLCV_AGG`).
   - `CASH`: New York + 7 h, so the FX day rolls at 17:00 NY;
   - futures: Chicago + 7 h, rolling at 17:00 CT.
 - `session_day` / `session_date` / `session_day_sql` apply the rule.
-- `bars_per_day(timeframe, sec_type)` counts bars in a session: stocks 8 hourly (the long-standing
-  convention), futures 23, FX 24. `Asset.get_offset_growth` uses it.
+- `bars_per_day(timeframe, sec_type, exchange)` counts bars in a session: stocks 8 hourly (the long-standing
+  convention), futures 23 (Eurex 22, ICE 20), FX 24. `Asset.get_offset_growth` uses it.
 - `Asset.get_daily_closes` groups intraday bars by session too (since 2026-12-29). A futures root
   (`ES`) raises, pointing to `ES.c1`; an empty load logs which bar sizes are stored.
 - `resample_ohlcv(…, sec_type=)` labels bars with their trading day before binning, so weekly
@@ -389,6 +389,10 @@ Conversion happens at analysis time only; stored data stays in its own currency.
 `tests/test_fx.py` and `tests/test_portfolio_base.py`.
 
 ### `data_models/futures.py` — futures contracts (read-only)
+
+**Markets** (`price_retrival/futures.py` `MARKETS`, since 2026-12-29): `ES`, `NQ`, `YM` (CBOT), `FESX` (Euro Stoxx 50,
+IB's `ESTX50`) and `FTSE` (IB's `Z`). Our root is what's stored; `market_for(root)` gives IB's symbol, exchange, currency,
+trading class and real multiplier. Add a market there. Only ES has data so far.
 
 Since 2026-12-29 (design `futures-analysis.md` D6): `contracts(conn, 'ES')` (expiry, multiplier, first and
 last bar), `rolls(conn, 'ES.c1')`, and `active_contract(conn, 'ES', as_of)`, the contract `.c1` was following.
