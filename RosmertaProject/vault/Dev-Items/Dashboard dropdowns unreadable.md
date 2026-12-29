@@ -1,16 +1,17 @@
 ---
 FileType: 🚥 Dev Item
 Type: Bug
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: dashboard
 Cycle:
 DependsOn:
 StartDate: 2026-12-28
-EndDate:
+EndDate: 2026-12-29
 tags:
 ---
-> [!info] 2026-12-29: the readable controls are merged and pushed (`7eb6876`). Only the harmless console errors are left.
+> [!info] 2026-12-29: **Done** (branch `fix-dashboard-console`). The console errors are gone: 132 across the eight views before, none after (headless Chrome). One AG Grid deprecation warning (`rowSelection`) remains. `tests/test_dashboard_callbacks.py` now checks that every callback id exists, because the setting would hide a misspelt one.
+> [!info] 2026-12-29: the readable controls are merged and pushed (`7eb6876`).
 > [!info] 2026-12-28: found while checking the tables in a browser.
 
 # Summary
@@ -23,6 +24,6 @@ Also, the browser console fills with "ID not found in layout" errors, because ca
 # Development Plan
 - [x] Style the dropdown for the installed Dash version. Date pickers and their calendar had the same cause (Dash 4 renamed the classes and uses CSS variables).
 - [x] Widen the "Amount each" box, and drop the doubled padding in every number box.
-- [ ] Set `suppress_callback_exceptions=True`.
+- [x] Set `suppress_callback_exceptions=True`.
 - [x] Check each view in a browser.
 - [x] Merge to `main` (`7eb6876`).

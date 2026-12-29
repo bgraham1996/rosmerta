@@ -765,7 +765,9 @@ total with dividends reinvested; `dividend_analysis.total_return_split`). Its
 helpers are pure and tested in `tests/test_dividend_screener.py`, `test_dividend_drill_down.py`
 `test_ex_dividend_behaviour.py`, `test_dividend_income.py` and
 `test_dividend_total_return.py`. `dashboards/symbols.py`
-holds the shared `resolve_symbol` (case-insensitive ticker lookup). **Never query the
+holds the shared `resolve_symbol` (case-insensitive ticker lookup). The app sets
+`suppress_callback_exceptions` (only the open view is on the page), so a misspelt callback id fails
+silently in the browser; `tests/test_dashboard_callbacks.py` catches it. **Never query the
 DB at import time** in a view module — load in `layout()` or a callback — so the dashboard and
 the test suite still start when Postgres is down.
 
