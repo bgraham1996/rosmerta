@@ -45,7 +45,10 @@ def create_app() -> Dash:
     """Build and return the Dash app, with all views registered."""
     import dashboards.views  # noqa: F401  -- triggers view registration
 
-    app = Dash(__name__, title="Rosmerta")
+    # Only the open view is on the page, so callbacks for the others name ids that
+    # aren't there yet. That's expected; tests/test_dashboard_callbacks.py checks
+    # that every id really exists in some view, since this setting hides typos.
+    app = Dash(__name__, title="Rosmerta", suppress_callback_exceptions=True)
     app.layout = _build_shell()
 
     _register_global_callbacks(app)
