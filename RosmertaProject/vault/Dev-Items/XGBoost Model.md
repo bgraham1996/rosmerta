@@ -10,6 +10,11 @@ StartDate: 2026-12-27
 EndDate: 
 tags: 
 ---
+> [!todo] 2026-12-29: **a plan for widening the universe is waiting on bg** (written 2026-12-28; nothing built or downloaded).
+> - About 400 more stocks: the S&P 500 as of January 2020, so today's winners aren't picked in hindsight. They go in a separate `research` watchlist.
+> - Daily bars only (an estimated 2–3 hours to download), refreshed weekly at most.
+> - A 20-stock pilot first, then a stop for bg's OK.
+> - Pass mark fixed in advance: IC of at least 0.02 with t above 2, **and** better than the valuation score on the same stocks. If it fails, work on the return model stops.
 > [!info] 2026-12-27: evaluator built (`ml/`, `rosmerta model evaluate`). **The first return model has no skill** (IC −0.03 from 2022; the valuation score has +0.05). The drop model works (AUC 0.68), **but volatility alone does as well (0.69)**. Results and options: `project/design/xgboost-model.md`.
 
 > [!info] 2026-12-21: targets are now designed in `project/design/feature-sets.md` (D11–D15): `@target` specs, **one model per target** (v1: 21-day excess return and an 8% drop within 21 days), a `ModelSpec` naming feature set + target + model, purged walk-forward evaluation, and a lens that flags conflicting predictions.

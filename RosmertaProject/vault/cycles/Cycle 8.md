@@ -12,6 +12,11 @@ ReviewCount: "0"
 
 # Cycle Objectives
 
+> [!summary] **Status 2026-12-29** (day 9 of 14)
+> - **Done:** [[Feature Generation Workflow]], [[Basic clustering analysis]].
+> - **In progress:** [[XGBoost Model]] (added 2026-12-27; evaluator and `model drops` merged, wider universe waiting on bg) and [[Scheduled data refresh]] (needs nights with the Gateway up).
+> - **Not started:** [[Reliable Flex trades step]] (cause narrowed to the start time) and [[Futures in Asset and Market]] (first to cut).
+
 **Planned 2026-12-21** (bg agreed the proposal: the main item, the extras and the cut order, and wants to start on the ML side now). [[Cycle 7]] closed the same day with all but the carry-over done.
 
 1. **Feature sets** (main): [[Feature Generation Workflow]]. A registry of features in the indicator style, each spec pinned to one timeframe and parameter set, and named feature sets that recombine freely. Design doc first: `project/design/feature-sets.md` (decided 2026-12-22; phases 1–4 built 2026-12-23).
@@ -39,14 +44,18 @@ ReviewCount: "0"
 > **Cut order if time runs short:** Futures in Asset and Market, then clustering. Labels (design phase 5) can wait for the XGBoost cycle.
 
 > [!warning] Needs bg
+> - **XGBoost Model:** a decision on the plan to add about 400 stocks.
 > - **Feature sets:** nothing; all design calls answered (2026-12-21/22).
 > - **Scheduled data refresh:** keep the Gateway up on weeknights; `rosmerta health -q` in the morning.
 
 ## Feature sets (main):
-- [ ] [[Feature Generation Workflow]] 🟢: registry, `FeatureData`, point-in-time builder, the `v1` set and `rosmerta features`.
+- [x] [[Feature Generation Workflow]] 🟢 (done 2026-12-27): registry, `FeatureData`, point-in-time builder, the `v1` set and `rosmerta features`.
 
 ## First use:
 - [x] [[Basic clustering analysis]] 🟡 (done 2026-12-23, dashboard view included): the `v1` matrix at a date, standardised, k-means / hierarchical; adds `scikit-learn`.
+
+## Added mid-cycle:
+- [ ] [[XGBoost Model]] 🟢 (2026-12-27): evaluator and drop model built; next is the wider-universe plan, waiting on bg.
 
 ## Reliability:
 - [ ] [[Reliable Flex trades step]] 🔴: check the timing theory, move or reschedule the trades attempt, treat a soft throttle as a warning.
