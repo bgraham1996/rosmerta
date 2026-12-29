@@ -18,15 +18,20 @@ Two classes:
 Dates are passed as ``'%Y-%m-%d %H:%M:%S'`` strings and treated as UTC.
 """
 
+import logging
+
 from pandas import DataFrame, cut, merge, to_datetime
 from datetime import datetime as dt
 from datetime import timezone
 import numpy as np
 
 from utils.bars import (
-    RESAMPLE_RULES, TIMEFRAME_BAR_SIZE, VALID_TIMEFRAMES, resample_ohlcv,
+    RESAMPLE_RULES, TIMEFRAME_BAR_SIZE, VALID_TIMEFRAMES, bars_per_day, resample_ohlcv,
 )
-from price_retrival.ohlcv_store import read_bars
+from price_retrival.ohlcv_store import read_bars, stored_bar_sizes
+
+logger = logging.getLogger(__name__)
+
 
 def _conn_and_indicator(a, b):
     """Accept ``(conn, indicator)`` or the legacy ``(indicator, conn)``."""
@@ -55,7 +60,8 @@ class Asset:
             resample up from the hourly base via ``utils.bars``.
 
     Raises:
-        ValueError: if ``ticker`` is not found in ``stocks``, or ``timeframe``
+        ValueError: if ``ticker`` is not found in ``stocks``, if it is a futures
+            root (``ES``), which has no prices of its own, or if ``timeframe``
             is not one of ``utils.bars.VALID_TIMEFRAMES``.
     """
     def __init__(self, conn, ticker, start_date, end_date, timeframe = 'hourly'):
@@ -79,6 +85,12 @@ class Asset:
             self.name = row[1]
             # Trading-day rule for daily/weekly/monthly bars (utils.bars.SESSION_RULES).
             self.sec_type = row[2] if len(row) > 2 and row[2] else 'STK'
+            if self.sec_type == 'FUTROOT':
+                raise ValueError(
+                    f"{ticker} is a futures root, which has no prices of its own. Use "
+                    f"{ticker}.c1 (the continuous series, with adjusted prices) or one contract "
+                    f"(`rosmerta futures list {ticker}` shows them)"
+                )
             self.start_date = start_date
             self.end_date = end_date
             self.asset_id = f"{ticker}-{start_date}-{end_date}-{timeframe}"
@@ -103,8 +115,9 @@ class Asset:
           base and resample up via ``resample_ohlcv``.
 
         A requested size that was never fetched simply yields an empty frame
-        (the layer never silently substitutes another granularity). Returns the
-        cached price DataFrame on later calls.
+        (the layer never substitutes another granularity) and logs a warning
+        naming the sizes that are stored. Returns the cached price DataFrame on
+        later calls.
         """
         if self._prices_cache is None:
             start = dt.strptime(self.start_date, '%Y-%m-%d %H:%M:%S').replace(tzinfo=timezone.utc)
@@ -119,6 +132,8 @@ class Asset:
                 raise ValueError(f"None applicable timeframe aggregation applied to {self.asset_id}")
 
             rows = read_bars(conn, self.stock_id, bar_size=base_size, start=start, end=end)
+            if not rows:
+                self._warn_no_bars(conn, base_size)
             columns=['stock_id', 'timestamp', 'open', 'high', 'low', 'close', 'volume']
             data = DataFrame(rows, columns=columns)
             for col in ['open', 'close', 'high', 'low', 'volume']:
@@ -134,6 +149,16 @@ class Asset:
             return self._prices_cache
         else:
             return self._prices_cache
+
+    def _warn_no_bars(self, conn, base_size):
+        """Say why a load came back empty: no such size, or none in the window."""
+        sizes = stored_bar_sizes(conn, self.stock_id)
+        if base_size in sizes:
+            why = f"none between {self.start_date} and {self.end_date}"
+        else:
+            why = f"stored sizes: {', '.join(sizes) if sizes else 'none'}"
+        logger.warning("%s has no '%s' bars for timeframe %r (%s)",
+                       self.ticker, base_size, self.timeframe, why)
 
     def get_dates(self):
         """Return (and cache) the list of bar timestamps.
@@ -270,14 +295,17 @@ class Asset:
         return True
 
     def get_daily_closes(self):
-        """Last close of each UTC day from the price cache (any intraday or
-        daily timeframe). Requires ``get_prices`` first."""
+        """Last close of each trading session (``utils.bars.session_day``) from the
+        price cache, for any intraday or daily timeframe. Requires
+        ``get_prices`` first."""
         if self._prices_cache is None:
             raise ValueError(f"No price data for {self.asset_id}")
         if self.timeframe in ('weekly', 'monthly'):
             raise ValueError(f"Daily closes need a daily or finer timeframe, not {self.timeframe!r}")
         from price_models.price_stats import daily_closes_from_bars
-        return daily_closes_from_bars(self._prices_cache)
+        # Daily bars already carry their trading day; only intraday ones need the rule.
+        return daily_closes_from_bars(
+            self._prices_cache, None if self.timeframe == 'daily' else self.sec_type)
 
     def get_price_stats(self, as_of=None):
         """Goals-oriented price stats (``price_stats.STAT_COLUMNS``) as a dict:
@@ -370,11 +398,10 @@ class Asset:
         looks 240 bars ahead. The raw material for questions like "how often is
         price within ±0.2% thirty days after investment".
 
-        The per-day bar counts assume an ~8-hour equity trading day (hence
-        hourly=8, 1-min=480, ...), consistent with the long-standing hourly
-        figure. Futures sessions (~23h) differ; session-correct bar counts are
-        deferred to the timezone/session work ([[Cross currency and timezone
-        support]]) — until then offset-growth on a futures asset is approximate.
+        The per-day bar counts come from ``utils.bars.bars_per_day``: an 8-hour
+        day for stocks (hence hourly=8, 1-min=480, ...), the 23-hour CME session
+        for futures and 24 hours for FX. It is a bar count, so early closes
+        and missing bars shift it slightly.
 
         Returns a DataFrame of ``timestamp`` + ``gain_{days}d`` — the
         fractional (``mode='pct'``) or absolute (``mode='abs'``) change in
@@ -385,19 +412,16 @@ class Asset:
         # 'monthly' is intentionally absent: day-based offset-growth is not
         # meaningful on monthly bars (it falls under one bar), so it raises
         # "not supported" as it always has.
-        bars_per_day = {
-            'minute': 480, '1min': 480, '5min': 96, '15min': 32, '30min': 16,
-            'hourly': 8, 'daily': 1, 'weekly': 1 / 5,
-        }.get(self.timeframe)
-        if bars_per_day is None:
+        per_day = bars_per_day(self.timeframe, self.sec_type)
+        if per_day is None:
             raise ValueError(f"Offset growth not supported for timeframe '{self.timeframe}'")
-        if int(days * bars_per_day) < 1:
+        if int(days * per_day) < 1:
             raise ValueError(f"{days} days is under one {self.timeframe} bar — nothing to offset")
 
         from indicators import Indicator
         indicator = self.add_indicator(
             conn,
-            Indicator('days_offset_gain', days_ahead=days, bars_per_day=bars_per_day,
+            Indicator('days_offset_gain', days_ahead=days, bars_per_day=per_day,
                       mode=mode, offset_column=column),
             source=['timestamp', column],
         )

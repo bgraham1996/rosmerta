@@ -358,6 +358,10 @@ timeframes (`RESAMPLE_RULES`, `resample_ohlcv`, `OHLCV_AGG`).
   - `CASH`: New York + 7 h, so the FX day rolls at 17:00 NY;
   - futures: Chicago + 7 h, rolling at 17:00 CT.
 - `session_day` / `session_date` / `session_day_sql` apply the rule.
+- `bars_per_day(timeframe, sec_type)` counts bars in a session: stocks 8 hourly (the long-standing
+  convention), futures 23, FX 24. `Asset.get_offset_growth` uses it.
+- `Asset.get_daily_closes` groups intraday bars by session too (since 2026-12-29). A futures root
+  (`ES`) raises, pointing to `ES.c1`; an empty load logs which bar sizes are stored.
 - `resample_ohlcv(…, sec_type=)` labels bars with their trading day before binning, so weekly
   and monthly bars group whole sessions. `Asset` passes its row's `sec_type`.
 - The daily-close SQL in `dividend_analysis` and the futures roll (`continuous._daily_volume` /

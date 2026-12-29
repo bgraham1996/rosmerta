@@ -50,6 +50,9 @@ class FakeCursor:
         elif "FROM stocks WHERE symbol" in s:
             symbol = params[0]
             self._result = [self._db.stocks.get(symbol)]  # (stock_id, name) or None
+        elif "SELECT DISTINCT bar_size FROM price_bars" in s:
+            rows = self._db.prices.get(params[0], [])
+            self._result = [(z,) for z in {r[2] if len(r) == 8 else "1 hour" for r in rows}]
         elif "FROM price_hourly" in s or "FROM price_bars" in s:
             stock_id = params[0]
             # ohlcv_store.read_bars filters by bar_size (params[1]); the
