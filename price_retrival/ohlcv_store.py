@@ -109,6 +109,13 @@ def read_bars(conn, stock_id, bar_size=_HOURLY, start=None, end=None):
         return cur.fetchall()
 
 
+def stored_bar_sizes(conn, stock_id):
+    """The bar sizes stored for a stock / contract, sorted (empty if none)."""
+    with conn.cursor() as cur:
+        cur.execute("SELECT DISTINCT bar_size FROM price_bars WHERE stock_id = %s", (stock_id,))
+        return sorted(row[0] for row in cur.fetchall())
+
+
 def upsert_hourly_bars(conn, stock_id, candles):
     """Back-compat wrapper: upsert hourly candles (``bar_size='1 hour'``)."""
     return upsert_bars(conn, stock_id, candles, bar_size=_HOURLY)

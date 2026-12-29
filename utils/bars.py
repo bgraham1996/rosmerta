@@ -62,6 +62,22 @@ SESSION_RULES = {
 }
 
 
+# Minutes traded in one session, for counting bars per day. CME index futures
+# trade 17:00-16:00 Chicago; FX trades around the clock.
+_SESSION_MINUTES = {"CASH": 1440, "FUT": 1380, "CONTFUT": 1380}
+_BAR_MINUTES = {"minute": 1, "1min": 1, "5min": 5, "15min": 15, "30min": 30, "hourly": 60}
+# Stocks count an 8-hour day, the long-standing convention for look-aheads.
+_STOCK_MINUTES = 480
+
+
+def bars_per_day(timeframe: str, sec_type: str = "STK"):
+    """Bars of ``timeframe`` in one trading day of ``sec_type``: a whole number
+    for intraday bars, 1 for daily, 1/5 for weekly, ``None`` for monthly."""
+    if timeframe in _BAR_MINUTES:
+        return _SESSION_MINUTES.get(sec_type, _STOCK_MINUTES) // _BAR_MINUTES[timeframe]
+    return {"daily": 1, "weekly": 1 / 5}.get(timeframe)
+
+
 def session_day(timestamps, sec_type: str = "STK") -> Series:
     """Trading day of each instant for ``sec_type`` (``SESSION_RULES``), as
     tz-aware UTC midnights. Naive timestamps are taken as UTC; an unknown

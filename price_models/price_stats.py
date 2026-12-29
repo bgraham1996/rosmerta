@@ -32,6 +32,8 @@ from typing import Optional
 import numpy as np
 import pandas as pd
 
+from utils.bars import session_day
+
 TRADING_DAYS = 252
 #: A 52-week figure needs a first close at least this many days before as_of.
 MIN_52W_DAYS = 350
@@ -58,14 +60,23 @@ RANKED = ['ytd_return', 'pct_from_52w_high', 'range_position_52w', 'vol_3m',
           'avg_weekly_move', 'move_20d_median']
 
 
-def daily_closes_from_bars(bars: pd.DataFrame) -> pd.Series:
-    """Hourly (or any intraday) bars with ``timestamp, close`` → the last
-    close of each UTC day, indexed by naive dates."""
+def daily_closes_from_bars(bars: pd.DataFrame, sec_type: str | None = None) -> pd.Series:
+    """Bars with ``timestamp, close`` → the last close of each day, indexed by
+    naive dates.
+
+    Pass ``sec_type`` for intraday bars: days are then trading sessions
+    (``utils.bars.session_day``), so a futures Sunday evening belongs to Monday.
+    Without it days are UTC dates, which is right for daily bars (already
+    labelled with their trading day)."""
     if bars.empty:
         return pd.Series(dtype=float)
     ts = pd.to_datetime(bars['timestamp'], utc=True)
     s = pd.Series(bars['close'].astype(float).to_numpy(), index=ts).sort_index()
-    daily = s.groupby(s.index.tz_convert('UTC').normalize().tz_localize(None)).last()
+    if sec_type is None:
+        days = s.index.tz_convert('UTC').normalize()
+    else:
+        days = pd.DatetimeIndex(session_day(s.index, sec_type))
+    daily = s.groupby(days.tz_localize(None)).last()
     daily.index.name = None
     return daily
 
