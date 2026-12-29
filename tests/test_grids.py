@@ -43,6 +43,14 @@ def test_every_grid_is_themed():
         assert 'ag-theme' not in (getattr(grid, 'className', None) or ''), (key, grid.id)
 
 
+def test_row_selection_uses_the_current_form():
+    """The old 'single' string is deprecated. Every grid whose selection is read has one."""
+    chosen = {str(grid.id): grid.dashGridOptions['rowSelection'] for _, grid in all_grids()
+              if 'rowSelection' in grid.dashGridOptions}
+    assert len(chosen) >= 7
+    assert all(v == g.SELECT_ROW for v in chosen.values()), chosen
+
+
 def test_true_false_columns_show_words():
     """With type detection on, AG Grid draws a checkbox and skips the formatter."""
     from dashboards.views import market_vs_asset as mva

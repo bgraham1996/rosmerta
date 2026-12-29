@@ -46,6 +46,7 @@ from dashboards.grids import (
     PCT1,
     PCT2,
     RATIO,
+    SELECT_ROW,
     TEXT_OR_DASH,
     make_grid,
     num_col,
@@ -816,7 +817,7 @@ class DividendReturnsView(View):
 
             html.Div([
                 dcc.Loading(make_grid(self.cid("grid"), column_defs(), "68vh",
-                                      row_id="params.data.symbol", rowSelection="single"),
+                                      row_id="params.data.symbol", rowSelection=SELECT_ROW),
                             type="default", color=ACCENT),
             ], className="panel"),
         ])

@@ -40,6 +40,7 @@ from dashboards.grids import (
     PCT1,
     RANK,
     RATIO,
+    SELECT_ROW,
     SIGMA,
     SIGNED_PCT1,
     TEXT_OR_DASH,
@@ -567,7 +568,7 @@ class MarketVsAssetView(View):
 
     def _stats_layout(self) -> html.Div:
         grid = make_grid(self.cid('stats-grid'), stats_column_defs(), '62vh',
-                         row_id='params.data.symbol', rowSelection='single')
+                         row_id='params.data.symbol', rowSelection=SELECT_ROW)
         return html.Div([
             html.Div(id=self.cid('stats-status'),
                      style={'margin': '1rem 0 0.75rem', 'color': TEXT_MUTED}),
@@ -578,7 +579,7 @@ class MarketVsAssetView(View):
     def _score_layout(self) -> html.Div:
         from price_models import valuation_score as vs
         grid = make_grid(self.cid('score-grid'), score_column_defs(), '55vh',
-                         row_id='params.data.symbol', rowSelection='single')
+                         row_id='params.data.symbol', rowSelection=SELECT_ROW)
 
         def weight(pillar):
             return html.Div([
@@ -625,7 +626,7 @@ class MarketVsAssetView(View):
 
     def _grid(self, name: str, height: str):
         return make_grid(self.cid(name), column_defs(), height,
-                         row_id='params.data.symbol', rowSelection='single')
+                         row_id='params.data.symbol', rowSelection=SELECT_ROW)
 
     def _screener_layout(self) -> html.Div:
         return html.Div([

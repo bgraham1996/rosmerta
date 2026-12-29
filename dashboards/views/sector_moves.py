@@ -29,6 +29,7 @@ from dashboards.grids import (
     PCT1,
     PCT2,
     PP2,
+    SELECT_ROW,
     SIGNED_PCT1,
     TEXT_OR_DASH,
     make_grid,
@@ -232,7 +233,7 @@ class SectorMovesView(View):
         def grid(name, cols, height):
             return make_grid(self.cid(name), cols, height,
                              row_id=f"params.data.{'sector' if name == 'grid' else 'symbol'}",
-                             rowSelection='single')
+                             rowSelection=SELECT_ROW)
 
         from dashboards.figures.sector_moves import PERIOD_LABELS
         return html.Div([
