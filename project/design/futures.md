@@ -220,8 +220,9 @@ Notes from running the backfills:
 ## Not done / deferred
 
 - **`Asset`/`Market` consumption** of futures (single contract vs `CONTFUT` vs term structure) —
-  `[[Futures in Asset and Market]]`.
-- **Persist the roll schedule** to a table (currently returned/logged, recomputed each build).
-- **OI-based roll** (needs open-interest storage); **second-month `.c2`** series for curve/spreads.
-- **Session-aware resampling** for ~24h futures in `utils/bars` — `[[Cross currency and timezone support]]`.
+  `[[Futures in Asset and Market]]`; design proposed 2026-12-29 in `futures-analysis.md`.
+- ~~**Persist the roll schedule** to a table~~ — done 2026-12-19 (`futures_roll`).
+- **OI-based roll** (needs open-interest storage; cut 2026-12-21). ~~**Second-month `.c2`**~~ — built 2026-12-19
+  (`--depth 2`), not stored by choice.
+- ~~**Session-aware resampling** for ~24h futures in `utils/bars`~~ — done 2026-12-19 (`cross-currency.md` D7/D8).
 - ~~**`init.sql` reconciliation** so a fresh DB has the futures columns~~ — done (PR #12; bundle verified 2026-12-15, `[[Reconcile DB schema - init migrations and scripts]]`).
