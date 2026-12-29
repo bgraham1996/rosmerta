@@ -833,6 +833,12 @@ the test suite still start when Postgres is down.
   - `--depth 2` builds `.c2`, one contract further out on `.c1`'s roll dates. It's **only stored
     when the deferred contract covers ≥ 80% of every window** (`MIN_DEEP_COVERAGE`); otherwise it
     prints the coverage per window and writes nothing.
+  - **Hourly roll-up** (`price_retrival/rollup.py`, since 2026-12-29): with a finer `--bar-size`, the last
+    step stores `'1 hour'` bars for the series and its contracts, which is what `Asset` reads for hourly to
+    monthly. The series is always redone in full, because a new front contract rescales its history.
+    `--no-hourly` skips it. Tested in `tests/test_rollup.py`.
+  - **Hourly rows aren't only stocks** (FX, soon futures): a query over all of `price_hourly` needs a
+    `sec_type` or watchlist filter.
   - `--min-coverage` lowers the bar. ES's deferred months were backfilled on 2026-12-19/21, and
     all 9 `.c2` joins line up, but the contracts didn't trade in about a third of minutes (54–99%
     coverage). **`ES.c2` is deliberately not stored** (bg, 2026-12-21): nothing reads it yet. Build

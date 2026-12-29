@@ -53,7 +53,7 @@ def load_daily(conn, stock_list=None, start=None, end=None):
                (array_agg(d.close order by d.timestamp desc))[1] as c,
                sum(d.volume) as v
         from d join stocks s on s.stock_id = d.stock_id
-        {"where d.stock_id in (select stock_id from watchlist_members where list_name = %s)" if stock_list else ""}
+        {"where d.stock_id in (select stock_id from watchlist_members where list_name = %s)" if stock_list else "where s.sec_type = 'STK'"}
         group by s.symbol, d.stock_id, d.d
     """
     if stock_list:
