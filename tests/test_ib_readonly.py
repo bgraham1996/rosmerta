@@ -17,6 +17,8 @@ def _ib_connects():
     """``ib.connect(...)`` / ``self.ib.connect(...)`` calls in the app code."""
     for folder in ('price_retrival', 'workflows', 'data_models', 'dashboards'):
         for path in (ROOT / folder).rglob('*.py'):
+            if path.name.startswith('._'):      # macOS metadata, not Python
+                continue
             for node in ast.walk(ast.parse(path.read_text())):
                 if (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
                         and node.func.attr in ('connect', 'connectAsync')):
