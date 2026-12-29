@@ -23,6 +23,11 @@ THEME = {'function': f"themeAlpine.withParams({{backgroundColor: '{SURFACE}', "
                      f"headerFontSize: 12, cellHorizontalPadding: 10, browserColorScheme: 'dark'}})"}
 
 
+#: ``rowSelection`` for "click a row to select it". The object form replaced
+#: ``'single'`` in AG Grid 32; it adds a checkbox column and ignores clicks unless told not to.
+SELECT_ROW = {'mode': 'singleRow', 'checkboxes': False, 'enableClickSelection': True}
+
+
 # ── Formatters (expressions; a missing value shows —) ───────────────────
 def _or_dash(expression: str) -> str:
     return f"params.value == null ? '—' : {expression}"

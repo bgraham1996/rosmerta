@@ -694,6 +694,7 @@ be twelve). Figures: `dashboards/figures/clusters.py`; tested in `tests/test_clu
   `function(params) {…}` body;
 - the theme goes in `dashGridOptions['theme']`; an `ag-theme-…` class does nothing;
 - a `cellRenderer` is the name of a function in `dashboards/assets/dashAgGridComponentFunctions.js`;
+- for clickable rows pass `rowSelection=SELECT_ROW` (the `'single'` string is deprecated);
 - an ascending sort puts blanks first, so leave `sort` off when rows arrive ranked.
 
 `tests/test_grids.py` checks every view.

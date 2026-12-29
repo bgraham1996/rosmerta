@@ -19,6 +19,7 @@ from dash import Dash, Input, Output, dcc, html
 
 from dashboards.base import View
 from dashboards.grids import (
+    SELECT_ROW,
     make_grid,
     num_col,
     number,
@@ -165,7 +166,7 @@ class ClustersView(View):
                             className='panel', style={'marginBottom': '1rem'})
 
         def grid(name, cols, height, row_id):
-            return make_grid(self.cid(name), cols, height, row_id=row_id, rowSelection='single')
+            return make_grid(self.cid(name), cols, height, row_id=row_id, rowSelection=SELECT_ROW)
 
         return html.Div([
             html.Div([

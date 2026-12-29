@@ -10,7 +10,7 @@ StartDate: 2026-12-28
 EndDate: 2026-12-29
 tags:
 ---
-> [!info] 2026-12-29: **Done** (branch `fix-dashboard-console`). The console errors are gone: 132 across the eight views before, none after (headless Chrome). One AG Grid deprecation warning (`rowSelection`) remains. `tests/test_dashboard_callbacks.py` now checks that every callback id exists, because the setting would hide a misspelt one.
+> [!info] 2026-12-29: **Done** (branch `fix-dashboard-console`). The console errors are gone: 132 across the eight views before, none after (headless Chrome). The last AG Grid deprecation warning (`rowSelection`) was fixed the same day with a shared `SELECT_ROW` in `dashboards/grids.py`. `tests/test_dashboard_callbacks.py` now checks that every callback id exists, because the setting would hide a misspelt one.
 > [!info] 2026-12-29: the readable controls are merged and pushed (`7eb6876`).
 > [!info] 2026-12-28: found while checking the tables in a browser.
 
