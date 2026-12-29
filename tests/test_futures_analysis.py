@@ -1,11 +1,11 @@
 """``Asset`` / ``Market`` on futures and FX (design futures-analysis.md D3-D5)."""
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pandas as pd
 import pytest
 
-from data_models import Asset, Market
+from data_models import Asset, Market, futures
 from price_models.price_stats import daily_closes_from_bars
 from utils.bars import bars_per_day
 
@@ -98,3 +98,77 @@ def test_market_puts_stocks_and_futures_on_the_same_days(fut):
     m.populate_assets(fut.conn())
     panel = m.get_panel(fut.conn(), 'close')
     assert panel['ACME'].tolist() == [50.0, 51.0] and panel['ES.c1'].tolist() == [100.0, 102.0]
+
+
+# ------------------------------------------- navigation and labels (D1, D6, D7)
+# Two rolls. The second is at the 17:00 Chicago open on Sunday 13 December, so it
+# belongs to Monday the 14th, four days before ESZ26 expires.
+ROLL_1 = datetime(2026, 9, 13, 22, tzinfo=timezone.utc)
+ROLL_2 = datetime(2026, 12, 13, 23, tzinfo=timezone.utc)
+SCHEDULE = [('ESU26', 'ESZ26', ROLL_1, 1.01, 'volume', date(2026, 12, 18)),
+            ('ESZ26', 'ESH27', ROLL_2, 1.02, 'volume', date(2027, 3, 19))]
+
+
+@pytest.fixture
+def rolled(fut):
+    fut.rolls['ES.c1'] = [('1 min', *r) for r in SCHEDULE]
+    fut.prices[901] = _bars(901, [datetime(2026, 8, 3, 14, tzinfo=timezone.utc)], '1 min')
+    fut.contract_terms.update({901: ('ES', None, 50), 902: ('ES', date(2026, 3, 20), 50)})
+    return fut
+
+
+@pytest.mark.parametrize('as_of,expected', [
+    (ROLL_2 - timedelta(minutes=1), 'ESZ26'),
+    (ROLL_2, 'ESH27'),
+    (ROLL_2.replace(tzinfo=None), 'ESH27'),              # naive means UTC
+    (date(2026, 12, 11), 'ESZ26'),                       # the Friday before
+    (date(2026, 12, 14), 'ESH27'),                       # not the nearest expiry
+    (date(2026, 8, 3), 'ESU26'),                         # first day of the series
+    (date(2027, 3, 19), 'ESH27'),                        # last day it can answer
+])
+def test_active_contract_either_side_of_a_roll(rolled, as_of, expected):
+    assert futures.active_contract(rolled.conn(), 'ES', as_of) == expected
+
+
+@pytest.mark.parametrize('as_of,why', [
+    (date(2026, 7, 31), 'no bars as early'), (date(2027, 3, 20), 'expired on 2027-03-19')])
+def test_active_contract_says_when_it_cannot_know(rolled, caplog, as_of, why):
+    assert futures.active_contract(rolled.conn(), 'ES', as_of) is None
+    assert why in caplog.text
+    rolled.rolls.clear()
+    assert futures.active_contract(rolled.conn(), 'ES', date(2026, 12, 1)) is None
+    assert 'no stored roll schedule' in caplog.text
+
+
+def test_rolls_use_the_schedule_that_reaches_furthest(rolled):
+    conn = rolled.conn()
+    assert futures.rolls(conn, 'ES.c1')['to'].tolist() == ['ESZ26', 'ESH27']
+    rolled.rolls['ES.c1'].append(('1 hour', *SCHEDULE[0]))           # hourly not rebuilt yet
+    assert futures.rolls(conn, 'ES.c1')['to'].tolist() == ['ESZ26', 'ESH27']
+    empty = futures.rolls(conn, 'NQ.c1')
+    assert empty.empty and list(empty.columns) == futures.ROLL_COLUMNS
+
+
+def test_asset_carries_contract_terms(rolled):
+    conn = rolled.conn()
+    rolled.stocks['ACME'] = (904, 'ACME', 'STK')
+    c1, single, stock = (Asset(conn, t, START, END) for t in ('ES.c1', 'ESH26', 'ACME'))
+    assert (c1.root, c1.expiry, c1.multiplier, c1.is_adjusted) == ('ES', None, 50.0, True)
+    assert (single.root, single.expiry, single.is_adjusted) == ('ES', date(2026, 3, 20), False)
+    assert (stock.root, stock.expiry, stock.multiplier, stock.is_adjusted) == (None, None, None, False)
+    assert c1.asset_metadata()['multiplier'] == 50.0
+    assert set(stock.asset_metadata()) == {'ticker', 'stock_id', 'asset_id', 'timeframe'}
+
+
+def test_root_error_names_the_active_contract(rolled, monkeypatch):
+    monkeypatch.setattr(futures, 'active_contract', lambda conn, root: 'ESH27')
+    with pytest.raises(ValueError, match='such as ESH27, the active one'):
+        Asset(rolled.conn(), 'ES', START, END)
+
+
+@pytest.mark.parametrize('ticker,warns', [('ES.c1', True), ('ESH26', False)])
+def test_price_levels_warn_on_adjusted_prices_only(rolled, caplog, ticker, warns):
+    sid = rolled.stocks[ticker][0]
+    rolled.prices[sid] = _bars(sid, [FRI, SUN, MON])
+    _asset(rolled, ticker).get_price_levels(split=5)
+    assert ('adjusted at each roll' in caplog.text) == warns

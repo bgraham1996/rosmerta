@@ -1,6 +1,6 @@
 # Futures in Asset and Market — design
 
-Status: **phases 1 and 2 built 2026-12-29** (phase 2's prod run is due 2026-12-30); phases 3–5 decided. Board item: `Futures in Asset and Market`
+Status: **phases 1–3 built 2026-12-29** (phase 2's prod run is due 2026-12-30); phases 4–5 decided. Board item: `Futures in Asset and Market`
 (Cycle 8). Builds on `futures.md` (storage, rolls, continuous series) and `cross-currency.md` D7/D8 (trading days).
 
 ## Goal
@@ -212,6 +212,18 @@ entries in `core`, `benchmarks` and `holdings` have exactly the same daily close
 
 **Dry run on prod data (writes disabled):** 37,121 rows (13,380 for `ES.c1`, 23,741 for 11 contracts) in about 15 s. Daily, weekly and
 monthly bars from the hours match those from the minutes exactly (586, 119 and 28 bars).
+
+**Phase 3 (2026-12-29)**, D1, D6, D7. Read-only.
+- `data_models/futures.py`: `contracts`, `rolls`, `active_contract`, plus `contract_terms`, which `Asset` uses.
+- `Asset` has `root`, `expiry`, `multiplier` and `is_adjusted`; `asset_metadata()` includes them for futures only. `get_price_levels`
+  warns on an adjusted series. Stocks cost no extra query.
+- **`active_contract` returns nothing, with a warning, when it can't know:** no stored schedule, before the series starts, or after
+  its newest contract expired. A switch since the last build isn't known either, so it depends on ES being kept up to date.
+- **When schedules exist at several bar sizes, the one reaching furthest is used**, so an hourly copy that wasn't rebuilt can't win.
+- Added to the plan: the root's error now names the active contract (as D3 intended), and `rosmerta futures list` marks it.
+- Tests: `tests/test_futures_analysis.py`.
+
+**Checked on prod (read-only):** the active contract is `ESZ26` on 11 December 2026 and `ESH27` on the 14th, four days before `ESZ26` expired.
 
 ## Links
 

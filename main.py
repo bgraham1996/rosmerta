@@ -2181,14 +2181,17 @@ def futures():
 
 
 def _render_futures_contracts(root, title=None):
-    """Print a root's registered contracts, marking the front month. DB-only."""
+    """Print a root's registered contracts, marking the nearest expiry and the
+    contract the continuous series follows. DB-only."""
     import psycopg2
+    from data_models.futures import active_contract
     from price_retrival import futures as fut
 
     conn = psycopg2.connect(**get_db_config())
     try:
         rows = fut.get_child_contracts(conn, root)
         front = fut.get_front_contract(conn, root)
+        active = active_contract(conn, root) if rows else None
     finally:
         conn.close()
 
@@ -2209,7 +2212,8 @@ def _render_futures_contracts(root, title=None):
             str(expiry) if expiry else "—",
             f"{float(mult):g}" if mult is not None else "—",
             str(conid) if conid else "—",
-            "◄ front" if sid == front_sid else "",
+            ", ".join((["◄ front"] if sid == front_sid else [])
+                      + ([f"◄ active ({root}.c1)"] if sym == active else [])),
         )
     console.print(table)
 
@@ -2253,7 +2257,10 @@ def futures_register(root, exchange, currency, include_expired):
 @futures.command('list')
 @click.argument('root')
 def futures_list(root):
-    """List a root's registered contracts (marking the front month). No IB call.
+    """List a root's registered contracts. No IB call.
+
+    "front" is the nearest expiry; "active" is the one the continuous series
+    follows, where most of the trading is. They differ in the days before an expiry.
 
     Example: rosmerta futures list ES
     """

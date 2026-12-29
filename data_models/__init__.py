@@ -28,6 +28,7 @@ import numpy as np
 from utils.bars import (
     RESAMPLE_RULES, TIMEFRAME_BAR_SIZE, VALID_TIMEFRAMES, bars_per_day, resample_ohlcv,
 )
+from data_models import futures
 from price_retrival.ohlcv_store import read_bars, stored_bar_sizes
 
 logger = logging.getLogger(__name__)
@@ -59,6 +60,11 @@ class Asset:
             ``'hourly'``; calendar tokens ``'daily'``/``'weekly'``/``'monthly'``
             resample up from the hourly base via ``utils.bars``.
 
+    Futures also have ``root``, ``multiplier`` (money per point) and, for a single
+    contract, ``expiry``; these are ``None`` for everything else. ``is_adjusted``
+    is true for a continuous series: its older prices are rescaled at each roll,
+    so use it for returns and indicators, and a contract for real price levels.
+
     Raises:
         ValueError: if ``ticker`` is not found in ``stocks``, if it is a futures
             root (``ES``), which has no prices of its own, or if ``timeframe``
@@ -86,11 +92,19 @@ class Asset:
             # Trading-day rule for daily/weekly/monthly bars (utils.bars.SESSION_RULES).
             self.sec_type = row[2] if len(row) > 2 and row[2] else 'STK'
             if self.sec_type == 'FUTROOT':
+                active = futures.active_contract(conn, ticker)
                 raise ValueError(
                     f"{ticker} is a futures root, which has no prices of its own. Use "
-                    f"{ticker}.c1 (the continuous series, with adjusted prices) or one contract "
-                    f"(`rosmerta futures list {ticker}` shows them)"
+                    f"{ticker}.c1 (the continuous series, with adjusted prices) or one contract"
+                    + (f", such as {active}, the active one" if active else "")
+                    + f" (`rosmerta futures list {ticker}` shows them)"
                 )
+            self.is_adjusted = self.sec_type == 'CONTFUT'
+            terms = (futures.contract_terms(conn, self.stock_id)
+                     if self.sec_type in ('FUT', 'CONTFUT') else {})
+            self.root = terms.get('root')
+            self.expiry = terms.get('expiry')
+            self.multiplier = terms.get('multiplier')
             self.start_date = start_date
             self.end_date = end_date
             self.asset_id = f"{ticker}-{start_date}-{end_date}-{timeframe}"
@@ -255,8 +269,13 @@ class Asset:
             return self._prices_cache['avg_price']
 
     def asset_metadata(self):
-        """Return a small dict identifying this asset (ticker/ids/timeframe)."""
-        return {'ticker': self.ticker, 'stock_id': self.stock_id, 'asset_id': self.asset_id, 'timeframe': self.timeframe}
+        """Return a small dict identifying this asset (ticker/ids/timeframe), plus
+        the contract terms for futures."""
+        meta = {'ticker': self.ticker, 'stock_id': self.stock_id, 'asset_id': self.asset_id, 'timeframe': self.timeframe}
+        if self.root is not None:
+            meta.update(root=self.root, expiry=self.expiry, multiplier=self.multiplier,
+                        is_adjusted=self.is_adjusted)
+        return meta
 
     def get_stats(self):
         """Summary statistics over the close price for the window.
@@ -365,11 +384,17 @@ class Asset:
         over the ``avg_price`` range (rather than the close range) keeps every
         bar inside the edges, so no volume is dropped. Returns (and caches) the
         resulting DataFrame indexed by price interval.
+
+        Logs a warning for a continuous futures series, whose adjusted prices
+        aren't where the volume traded.
         """
         if self._levels_cache is None:
             if self._prices_cache is None:
                 raise ValueError(f"No Price Data for {self.asset_id}")
             else:
+                if self.is_adjusted:
+                    logger.warning("%s prices are adjusted at each roll, so these levels are not "
+                                   "prices that traded; use a single contract", self.ticker)
                 if 'avg_price' not in self._prices_cache.columns:
                     self.calc_bar_avg_price()
 

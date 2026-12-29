@@ -388,6 +388,16 @@ Since 2026-12-19 (design `cross-currency.md`):
 Conversion happens at analysis time only; stored data stays in its own currency. Tested in
 `tests/test_fx.py` and `tests/test_portfolio_base.py`.
 
+### `data_models/futures.py` — futures contracts (read-only)
+
+Since 2026-12-29 (design `futures-analysis.md` D6): `contracts(conn, 'ES')` (expiry, multiplier, first and
+last bar), `rolls(conn, 'ES.c1')`, and `active_contract(conn, 'ES', as_of)`, the contract `.c1` was following.
+- That follows volume; `price_retrival.futures.get_front_contract` is the nearest expiry. They differ in the
+  days before an expiry. It returns `None` with a warning when the stored schedule can't say.
+- `Asset` carries `root`, `expiry`, `multiplier` and `is_adjusted` (`None` / `False` for non-futures).
+  `.c1` prices are adjusted: use them for returns, and a single contract for real price levels.
+- Tested in `tests/test_futures_analysis.py`.
+
 ### `dividend_analysis.py` — dividend metrics (read-only)
 
 Backs the dividend dashboard view. `load_watchlist_data(conn, list_name)` runs one query per
