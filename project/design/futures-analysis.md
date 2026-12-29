@@ -1,6 +1,6 @@
 # Futures in Asset and Market — design
 
-Status: **phase 1 built 2026-12-29**; phases 2–5 decided, except D11 (needs bg's call). Board item: `Futures in Asset and Market`
+Status: **phases 1 and 2 built 2026-12-29** (phase 2's prod run is due 2026-12-30); phases 3–5 decided. Board item: `Futures in Asset and Market`
 (Cycle 8). Builds on `futures.md` (storage, rolls, continuous series) and `cross-currency.md` D7/D8 (trading days).
 
 ## Goal
@@ -153,7 +153,7 @@ time included. Only bars per day differ: about 22 hourly bars for Eurex and 20 f
 
 Prices stay in their own currency, so compare markets by returns, never by price level.
 
-### D11: Which bar size for the new markets? (**needs bg's call**; I'd pick hourly)
+### D11: Which bar size for the new markets? → **(a) hourly** (decided 2026-12-29)
 
 - **(a) Hourly from IB**, for the roughly two years it keeps expired contracts. My estimate is about 180 requests. It covers hourly to
   monthly analysis, which is what `Market` compares.
@@ -185,9 +185,7 @@ If time runs short, stop after phase 2: by then every timeframe works and the nu
 
 ## Open questions
 
-- **D11:** hourly bars for the four new markets, or one-minute like ES? (a / b)
-
-Answered by bg on 2026-12-29: D2 (a), D8 (a list, with the D10 markets), D9 (a).
+None. Answered by bg on 2026-12-29: D2 (a), D8 (a list, with the D10 markets), D9 (a), D11 (a).
 
 ## As built
 
@@ -201,6 +199,19 @@ Answered by bg on 2026-12-29: D2 (a), D8 (a list, with the D10 markets), D9 (a).
 
 **Checked on prod (read-only):** `ES.c1` from minute bars gives 586 days and 27.3% 1-month volatility. All 114 stock and ETF
 entries in `core`, `benchmarks` and `holdings` have exactly the same daily closes as before. GBPUSD from hourly bars goes from 720 days to 601.
+
+**Phase 2 (2026-12-29)**, D2. Code only; nothing written to prod yet.
+- `price_retrival/rollup.py`: `roll_up_candles` (pure) and `roll_up_root(conn, root, series_symbol, source)`. `futures continuous`
+  calls it last for any size finer than an hour; `--no-hourly` skips it.
+- **The series is always rolled up in full.** A new front contract rescales the whole adjusted history, so updating only recent
+  hours would leave a false price jump. If the series has hourly bars from before its finer ones start, it stops and writes nothing.
+- **The series' rolls are copied to the hourly size**, so a later hourly build reuses the same dates and ratios.
+- **Two reports read every stored hourly bar**, whatever the type: the weekly price report without `--list`, and `db/scripts/returns_base.sql`
+  (its view isn't installed in prod). Both are now limited to stocks. The weekly report had been including the three FX pairs since 2026-12-19.
+- Tests: `tests/test_rollup.py`.
+
+**Dry run on prod data (writes disabled):** 37,121 rows (13,380 for `ES.c1`, 23,741 for 11 contracts) in about 15 s. Daily, weekly and
+monthly bars from the hours match those from the minutes exactly (586, 119 and 28 bars).
 
 ## Links
 

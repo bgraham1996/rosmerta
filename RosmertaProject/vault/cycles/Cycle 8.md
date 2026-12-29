@@ -15,7 +15,7 @@ ReviewCount: "0"
 > [!summary] **Status 2026-12-29** (day 9 of 14)
 > - **Done:** [[Feature Generation Workflow]], [[Basic clustering analysis]].
 > - **In progress:** [[Reliable Flex trades step]] (trades now run before prices; watching the nightly runs), [[XGBoost Model]] (added 2026-12-27; evaluator and `model drops` merged, wider universe waiting on bg) and [[Scheduled data refresh]] (needs nights with the Gateway up).
-> - **Phase 1 built:** [[Futures in Asset and Market]] (hourly bars, navigation and four new markets left; moves to the backlog if not done by the end of the cycle).
+> - **Phases 1 and 2 built:** [[Futures in Asset and Market]] (the prod run for hourly bars, navigation and four new markets left; moves to the backlog if not done by the end of the cycle).
 
 **Planned 2026-12-21** (bg agreed the proposal: the main item, the extras and the cut order, and wants to start on the ML side now). [[Cycle 7]] closed the same day with all but the carry-over done.
 
@@ -44,7 +44,6 @@ ReviewCount: "0"
 > **Cut order if time runs short:** Futures in Asset and Market, then clustering. Labels (design phase 5) can wait for the XGBoost cycle.
 
 > [!warning] Needs bg
-> - **Futures in Asset and Market:** D11 (bar size for the new markets) in `project/design/futures-analysis.md`.
 > - **XGBoost Model:** a decision on the plan to add about 400 stocks.
 > - **Feature sets:** nothing; all design calls answered (2026-12-21/22).
 > - **Scheduled data refresh:** keep the Gateway up on weeknights; `rosmerta health -q` in the morning.

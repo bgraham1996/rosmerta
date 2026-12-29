@@ -2359,7 +2359,9 @@ def futures_fetch(root, expiry, exchange, currency, start, end, bar_size,
 @click.option('--min-coverage', default=0.8, type=click.FloatRange(0.0, 1.0), show_default=True,
               help='With --depth 2+: store only if the deeper contract has bars for at least '
                    'this share of every window (thinly traded deferred months leave gaps)')
-def futures_continuous(root, symbol, bar_size, depth, recompute_rolls, min_coverage):
+@click.option('--no-hourly', is_flag=True,
+              help='With a finer --bar-size: skip storing hourly bars rolled up from it')
+def futures_continuous(root, symbol, bar_size, depth, recompute_rolls, min_coverage, no_hourly):
     """Build + store a root's continuous series from its registered contracts.
 
     Splices the root's contracts (already fetched into the DB) into one gap-free
@@ -2372,6 +2374,10 @@ def futures_continuous(root, symbol, bar_size, depth, recompute_rolls, min_cover
     The roll schedule is stored in futures_roll and reused on the next build, so
     past rolls stay put as old contracts gain bars; --recompute-rolls rebuilds
     them. `futures rolls ROOT` shows the stored schedule.
+
+    With a finer --bar-size, the last step stores hourly bars rolled up from the
+    series and its contracts, replacing hourly bars already stored for those
+    hours. Hourly to monthly analysis reads them. --no-hourly skips it.
 
     Example: rosmerta futures continuous ES
     Example: rosmerta futures continuous ES --bar-size '1 min'
@@ -2389,6 +2395,14 @@ def futures_continuous(root, symbol, bar_size, depth, recompute_rolls, min_cover
         result = build_and_store_continuous(conn, root, series_symbol=symbol, bar_size=bar_size,
                                             depth=depth, recompute_rolls=recompute_rolls,
                                             min_coverage=min_coverage)
+        hours = None
+        if result and result.get('stored', True) and bar_size != '1 hour' and not no_hourly:
+            from price_retrival.rollup import roll_up_root
+            try:
+                hours = roll_up_root(conn, root, result['symbol'], source=bar_size)
+            except ValueError as e:
+                raise click.ClickException(
+                    f"{result['symbol']} was stored at {bar_size}, but not hourly: {e}")
     finally:
         conn.close()
 
@@ -2418,6 +2432,11 @@ def futures_continuous(root, symbol, bar_size, depth, recompute_rolls, min_cover
                      "reused from storage)", result['rolls'])
     else:
         console.print("[dim]Single active contract — no rolls (series = front month).[/dim]")
+    if hours:
+        console.print(f"[green]✓ Hourly bars[/green] rolled up from {bar_size}: "
+                      f"{hours.get(result['symbol'], 0):,} for {result['symbol']}, "
+                      f"{sum(n for s, n in hours.items() if s != result['symbol']):,} for "
+                      f"{sum(s != result['symbol'] for s in hours)} contract(s)")
 
 
 def _print_rolls(title, rolls):

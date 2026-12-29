@@ -29,7 +29,7 @@ SELECT DISTINCT ON (ph.stock_id, (ph.timestamp AT TIME ZONE 'UTC')::date)
     (ph.timestamp AT TIME ZONE 'UTC')::date AS day,
     ph.close
 FROM price_hourly ph
-JOIN stocks s ON s.stock_id = ph.stock_id
+JOIN stocks s ON s.stock_id = ph.stock_id AND s.sec_type = 'STK'   -- no FX or futures
 ORDER BY
     ph.stock_id,
     (ph.timestamp AT TIME ZONE 'UTC')::date,
