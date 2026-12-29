@@ -27,7 +27,7 @@ Result
 per-contract fetch results, and the continuous-series build result, e.g.::
 
     out = main()                       # refresh ES, rebuild ES.c1
-    out = main(roots=('ES', 'NQ'))     # several roots (same exchange)
+    out = main(roots=('ES', 'NQ'))     # several roots, each on its own exchange
 """
 
 import time
@@ -46,8 +46,8 @@ logger = logging.getLogger(__name__)
 
 # --- Refresh parameters (tune here) ------------------------------------------
 ROOTS = ('ES',)             # futures roots to refresh
-EXCHANGE = 'CME'            # real exchange (never SMART for futures)
-CURRENCY = 'USD'
+EXCHANGE = None             # None: each root's own (price_retrival.futures.MARKETS)
+CURRENCY = None
 HISTORY_CONTRACTS = 4       # prior contracts to fetch behind the front (ES: 4 = ~1yr)
 LOOKBACK_DAYS = 220         # backfill window per contract with no stored bars yet (hourly)
 INCLUDE_EXPIRED = True      # enumerate + fetch recently-expired contracts for history
@@ -102,11 +102,12 @@ def _fetch_window(expiry, last_ts, tomorrow, lookback_days):
     return start.strftime('%Y-%m-%d'), end.strftime('%Y-%m-%d')
 
 
-def _refresh_root(fetcher, conn, root, exchange, currency, tomorrow, bar_size='1 hour'):
+def _refresh_root(fetcher, conn, root, exchange, currency, tomorrow, bar_size='1 hour',
+                  history=HISTORY_CONTRACTS, lookback=None):
     """Register, fetch the front + priors, and rebuild the continuous series for one root."""
     root = root.upper()
     print(f"\n=== {root} [{bar_size}] ===")
-    lookback = _lookback_for(bar_size)
+    lookback = lookback or _lookback_for(bar_size)
     delay = DELAY if bar_size == '1 hour' else SUBHOURLY_DELAY
 
     # 1. Register the term structure (incl. recently-expired for history).
@@ -128,7 +129,7 @@ def _refresh_root(fetcher, conn, root, exchange, currency, tomorrow, bar_size='1
     children = futures.get_child_contracts(conn, root)            # FUT, expiry asc
     selectable = [c for c in children if futures._as_date(c[2]) is not None
                   and futures._as_date(c[2]) <= front_expiry]
-    selected = selectable[-(HISTORY_CONTRACTS + 1):]             # front + N priors
+    selected = selectable[-(history + 1):]             # front + N priors
     last_bars = _last_bars(conn, [c[0] for c in selected], bar_size=bar_size)
 
     # 3. Fetch each selected contract incrementally.
@@ -171,12 +172,18 @@ def _refresh_root(fetcher, conn, root, exchange, currency, tomorrow, bar_size='1
     return {'registered': len(registered), 'fetched': fetched, 'continuous': cont}
 
 
-def main(roots=ROOTS, exchange=EXCHANGE, currency=CURRENCY, bar_size=BAR_SIZE):
+def main(roots=ROOTS, exchange=EXCHANGE, currency=CURRENCY, bar_size=BAR_SIZE,
+         history=HISTORY_CONTRACTS, lookback=None):
     """Refresh futures data and rebuild the continuous series for each root.
 
     ``bar_size`` defaults to ``'1 hour'``. Sub-hourly refreshes fetch the raw
     contract bars at that size (bounded per-contract window) but **skip** the
     continuous-series rebuild — that remains an hourly feature for now.
+
+    ``history`` is how many contracts behind the front to fetch, ``lookback`` the
+    days before expiry to start a contract with no stored bars. IB keeps expired
+    contracts for about two years (8 quarterly ones), so a first download is
+    ``main(('NQ',), history=8, lookback=130)``.
     """
     db_config = get_db_config()
     tomorrow = _tomorrow()
@@ -186,7 +193,8 @@ def main(roots=ROOTS, exchange=EXCHANGE, currency=CURRENCY, bar_size=BAR_SIZE):
         conn = fetcher.db_conn
         for root in roots:
             out[root] = _refresh_root(fetcher, conn, root, exchange, currency,
-                                      tomorrow, bar_size=bar_size)
+                                      tomorrow, bar_size=bar_size,
+                                      history=history, lookback=lookback)
 
     # Summary
     print("\n=== summary ===")

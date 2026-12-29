@@ -20,7 +20,7 @@ CONTRACT_COLUMNS = ['symbol', 'expiry', 'multiplier', 'first_bar', 'last_bar']
 ROLL_COLUMNS = ['from', 'to', 'roll_ts', 'ratio', 'method']
 
 _TERMS_SQL = """
-SELECT r.symbol, s.expiry, COALESCE(s.multiplier, (
+SELECT r.symbol, s.exchange, s.expiry, COALESCE(s.multiplier, (
     SELECT CASE WHEN MIN(c.multiplier) = MAX(c.multiplier) THEN MIN(c.multiplier) END
     FROM stocks c WHERE c.parent_stock_id = s.parent_stock_id AND c.sec_type = 'FUT'))
 FROM stocks s LEFT JOIN stocks r ON r.stock_id = s.parent_stock_id
@@ -60,13 +60,13 @@ def _rows(conn, sql, params):
 
 
 def contract_terms(conn, stock_id) -> dict:
-    """``{root, expiry, multiplier}`` of a contract or continuous series.
+    """``{root, exchange, expiry, multiplier}`` of a contract or continuous series.
 
     A series has no expiry, and takes its multiplier from its contracts
     (``None`` if they disagree).
     """
-    root, expiry, multiplier = _rows(conn, _TERMS_SQL, (stock_id,))[0]
-    return {'root': root, 'expiry': expiry,
+    root, exchange, expiry, multiplier = _rows(conn, _TERMS_SQL, (stock_id,))[0]
+    return {'root': root, 'exchange': exchange, 'expiry': expiry,
             'multiplier': None if multiplier is None else float(multiplier)}
 
 

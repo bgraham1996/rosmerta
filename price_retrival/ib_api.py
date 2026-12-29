@@ -599,20 +599,21 @@ class IBStockDataFetcher:
             return d.replace(tzinfo=timezone.utc)
         return dt.astimezone(timezone.utc)
 
-    def get_futures_hourly_bars(self, root, expiry, exchange,
-                                currency='USD', start_date=None, end_date=None,
+    def get_futures_hourly_bars(self, root, expiry, exchange=None,
+                                currency=None, start_date=None, end_date=None,
                                 save_to_db=True, include_expired=False,
                                 bar_size='1 hour'):
         """Fetch OHLCV bars for a single named futures contract at a given
         ``bar_size`` and store them (UTC) under the contracts-as-stocks model.
 
         Args:
-            root:       futures root symbol, e.g. ``'ES'``.
+            root:       our futures root, e.g. ``'ES'`` or ``'FTSE'``; mapped to
+                        IB's symbol by ``futures.market_for``.
             expiry:     IB ``lastTradeDateOrContractMonth`` — ``'YYYYMMDD'`` or
                         ``'YYYYMM'``. Required: a bare root is ambiguous and
                         fails qualification.
             exchange:   the real exchange, e.g. ``'CME'`` (never ``'SMART'``).
-            currency:   contract currency. Default ``'USD'``.
+            currency:   contract currency. Both default to the market's own.
             start_date: ``'YYYY-MM-DD'`` (UTC) lower bound. Default: 30d before end.
             end_date:   ``'YYYY-MM-DD'`` (UTC) upper bound. Default: now (UTC).
             save_to_db: register the contract + persist candles when a DB is configured.
@@ -648,7 +649,10 @@ class IBStockDataFetcher:
             # Qualify the specific contract (root + expiry → single conId).
             # include_expired lets us backfill already-expired contracts (needed
             # for a continuous series spanning past rolls).
-            contract = Future(root, str(expiry), exchange, currency=currency,
+            market = futures_registry.market_for(root, exchange, currency)
+            exchange, currency = market.exchange, market.currency
+            contract = Future(market.ib_symbol, str(expiry), exchange, currency=currency,
+                              tradingClass=market.trading_class or '',
                               includeExpired=include_expired)
             qualified = self.ib.qualifyContracts(contract)
             if not qualified:
@@ -658,6 +662,8 @@ class IBStockDataFetcher:
                 )
                 return None
             contract = qualified[0]
+            contract.lastTradeDateOrContractMonth = futures_registry.trim_expiry(
+                contract.lastTradeDateOrContractMonth)
 
             # Fetch newest-first in per-bar-size chunks; futures = ~23h session.
             all_bars = []
@@ -721,17 +727,11 @@ class IBStockDataFetcher:
                 if not self.db_conn or self.db_conn.closed:
                     self.connect_db()
 
-                norm_symbol = futures_registry.normalise_future_symbol(
-                    root, contract.lastTradeDateOrContractMonth
-                )
-                expiry_date = datetime.strptime(
-                    contract.lastTradeDateOrContractMonth[:8], '%Y%m%d'
-                ).date() if len(contract.lastTradeDateOrContractMonth) >= 8 else None
-                multiplier = float(contract.multiplier) if contract.multiplier else None
-
+                fields = futures_registry.normalise_ib_future(contract, market)
+                norm_symbol = fields['symbol']
                 stock_id = futures_registry.register_contract(
                     self.db_conn, root_symbol=root, symbol=norm_symbol,
-                    expiry=expiry_date, multiplier=multiplier,
+                    expiry=fields['expiry'], multiplier=fields['multiplier'],
                     exchange=contract.exchange or exchange, currency=currency,
                     ib_con_id=contract.conId,
                 )
@@ -752,7 +752,7 @@ class IBStockDataFetcher:
     # ---------------------------------------------------------
     # Futures — Phase B: term-structure registration
     # ---------------------------------------------------------
-    def register_futures_term_structure(self, root, exchange, currency='USD',
+    def register_futures_term_structure(self, root, exchange=None, currency=None,
                                         include_expired=False, name=None):
         """Enumerate a futures root's live contracts and register the whole term
         structure (root + every contract) in one idempotent pass.
@@ -774,15 +774,19 @@ class IBStockDataFetcher:
                 if not self.connect():
                     return None
 
+            market = futures_registry.market_for(root, exchange, currency)
+            exchange = market.exchange
             details = self.ib.reqContractDetails(
-                Future(root, exchange=exchange, currency=currency,
+                Future(market.ib_symbol, exchange=exchange, currency=market.currency,
+                       tradingClass=market.trading_class or '',
                        includeExpired=include_expired)
             )
             if not details:
                 self.logger.warning(f"No contracts found for futures root {root} on {exchange}")
                 return []
 
-            contracts = [futures_registry.normalise_ib_future(cd.contract) for cd in details]
+            contracts = [futures_registry.normalise_ib_future(cd.contract, market)
+                         for cd in details]
             self.logger.info(
                 f"Enumerated {len(contracts)} {root} contracts on {exchange}: "
                 f"{', '.join(sorted(c['symbol'] for c in contracts))}"
@@ -795,7 +799,7 @@ class IBStockDataFetcher:
                 self.connect_db()
 
             results = futures_registry.register_term_structure(
-                self.db_conn, root, contracts, name=name
+                self.db_conn, root, contracts, name=name or market.name
             )
             self.logger.info(f"Registered {len(results)} {root} contracts under root")
             return results
@@ -807,7 +811,7 @@ class IBStockDataFetcher:
     # ---------------------------------------------------------
     # Futures — Phase C: front-month selection ("fetch the active contract")
     # ---------------------------------------------------------
-    def get_front_month_hourly_bars(self, root, exchange, currency='USD',
+    def get_front_month_hourly_bars(self, root, exchange=None, currency=None,
                                     start_date=None, end_date=None, as_of=None,
                                     register=True, save_to_db=True,
                                     bar_size='1 hour'):

@@ -60,7 +60,7 @@ class Asset:
             ``'hourly'``; calendar tokens ``'daily'``/``'weekly'``/``'monthly'``
             resample up from the hourly base via ``utils.bars``.
 
-    Futures also have ``root``, ``multiplier`` (money per point) and, for a single
+    Futures also have ``root``, ``exchange``, ``multiplier`` (money per point) and, for a single
     contract, ``expiry``; these are ``None`` for everything else. ``is_adjusted``
     is true for a continuous series: its older prices are rescaled at each roll,
     so use it for returns and indicators, and a contract for real price levels.
@@ -103,6 +103,7 @@ class Asset:
             terms = (futures.contract_terms(conn, self.stock_id)
                      if self.sec_type in ('FUT', 'CONTFUT') else {})
             self.root = terms.get('root')
+            self.exchange = terms.get('exchange')
             self.expiry = terms.get('expiry')
             self.multiplier = terms.get('multiplier')
             self.start_date = start_date
@@ -424,8 +425,8 @@ class Asset:
         price within ±0.2% thirty days after investment".
 
         The per-day bar counts come from ``utils.bars.bars_per_day``: an 8-hour
-        day for stocks (hence hourly=8, 1-min=480, ...), the 23-hour CME session
-        for futures and 24 hours for FX. It is a bar count, so early closes
+        day for stocks (hence hourly=8, 1-min=480, ...), the exchange's session
+        for futures (23 hours at CME) and 24 hours for FX. It is a bar count, so early closes
         and missing bars shift it slightly.
 
         Returns a DataFrame of ``timestamp`` + ``gain_{days}d`` — the
@@ -437,7 +438,7 @@ class Asset:
         # 'monthly' is intentionally absent: day-based offset-growth is not
         # meaningful on monthly bars (it falls under one bar), so it raises
         # "not supported" as it always has.
-        per_day = bars_per_day(self.timeframe, self.sec_type)
+        per_day = bars_per_day(self.timeframe, self.sec_type, self.exchange)
         if per_day is None:
             raise ValueError(f"Offset growth not supported for timeframe '{self.timeframe}'")
         if int(days * per_day) < 1:

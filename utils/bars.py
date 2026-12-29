@@ -62,19 +62,30 @@ SESSION_RULES = {
 }
 
 
-# Minutes traded in one session, for counting bars per day. CME index futures
-# trade 17:00-16:00 Chicago; FX trades around the clock.
-_SESSION_MINUTES = {"CASH": 1440, "FUT": 1380, "CONTFUT": 1380}
+# Session open and close, in minutes from an exchange-local midnight, for counting
+# bars per day. FX trades around the clock; CME and CBOT index futures 17:00-16:00
+# Chicago (23 hours). Stocks count an 8-hour day, the long-standing convention
+# for look-aheads. SESSION_RULES also puts these European hours on the right day.
+_CME_SESSION = (0, 1380)
+_SESSION_MINUTES = {"STK": (0, 480), "CASH": (0, 1440), "FUT": _CME_SESSION, "CONTFUT": _CME_SESSION}
+_EXCHANGE_SESSIONS = {
+    "EUREX": (75, 1325),     # 01:15-22:05 Frankfurt
+    "ICEEU": (60, 1260),     # 01:00-21:00 London
+}
 _BAR_MINUTES = {"minute": 1, "1min": 1, "5min": 5, "15min": 15, "30min": 30, "hourly": 60}
-# Stocks count an 8-hour day, the long-standing convention for look-aheads.
-_STOCK_MINUTES = 480
 
 
-def bars_per_day(timeframe: str, sec_type: str = "STK"):
+def bars_per_day(timeframe: str, sec_type: str = "STK", exchange: str = None):
     """Bars of ``timeframe`` in one trading day of ``sec_type``: a whole number
-    for intraday bars, 1 for daily, 1/5 for weekly, ``None`` for monthly."""
+    for intraday bars, 1 for daily, 1/5 for weekly, ``None`` for monthly.
+    ``exchange`` matters only for futures, whose hours differ by venue."""
     if timeframe in _BAR_MINUTES:
-        return _SESSION_MINUTES.get(sec_type, _STOCK_MINUTES) // _BAR_MINUTES[timeframe]
+        opens, closes = _SESSION_MINUTES.get(sec_type, _SESSION_MINUTES["STK"])
+        if sec_type in ("FUT", "CONTFUT"):
+            opens, closes = _EXCHANGE_SESSIONS.get(exchange, (opens, closes))
+        size = _BAR_MINUTES[timeframe]
+        # Bars start on the clock, so a 01:15 open still has a bar for that hour.
+        return -(-closes // size) - opens // size
     return {"daily": 1, "weekly": 1 / 5}.get(timeframe)
 
 

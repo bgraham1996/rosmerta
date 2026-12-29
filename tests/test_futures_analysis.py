@@ -113,7 +113,7 @@ SCHEDULE = [('ESU26', 'ESZ26', ROLL_1, 1.01, 'volume', date(2026, 12, 18)),
 def rolled(fut):
     fut.rolls['ES.c1'] = [('1 min', *r) for r in SCHEDULE]
     fut.prices[901] = _bars(901, [datetime(2026, 8, 3, 14, tzinfo=timezone.utc)], '1 min')
-    fut.contract_terms.update({901: ('ES', None, 50), 902: ('ES', date(2026, 3, 20), 50)})
+    fut.contract_terms.update({901: ('ES', 'CME', None, 50), 902: ('ES', 'CME', date(2026, 3, 20), 50)})
     return fut
 
 

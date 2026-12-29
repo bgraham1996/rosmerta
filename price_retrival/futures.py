@@ -30,7 +30,57 @@ The IB enumeration itself (``reqContractDetails``) lives in ``price_retrival.ib_
 everything here stays vendor-agnostic and unit-testable without a gateway.
 """
 
+from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Optional
+
+
+@dataclass(frozen=True)
+class FuturesMarket:
+    """How a root we store maps to IB (design futures-analysis.md D10).
+
+    ``root`` is our own name; ``ib_symbol`` is what IB calls it. ``trading_class``
+    picks one contract size where IB lists several under one symbol.
+    ``multiplier`` is money per point, for markets where IB's figure isn't.
+    """
+    root: str
+    exchange: str = 'CME'
+    currency: str = 'USD'
+    name: Optional[str] = None
+    ib_symbol: Optional[str] = None
+    trading_class: Optional[str] = None
+    multiplier: Optional[float] = None
+
+    def __post_init__(self):
+        if self.ib_symbol is None:
+            object.__setattr__(self, 'ib_symbol', self.root)
+
+
+MARKETS = {m.root: m for m in (
+    FuturesMarket('ES', name='E-mini S&P 500'),
+    FuturesMarket('NQ', name='E-mini Nasdaq 100'),
+    FuturesMarket('YM', exchange='CBOT', name='E-mini Dow'),
+    # IB's ESTX50 is the full-size FESX (10 per point) and the micro FSXE (1).
+    FuturesMarket('FESX', exchange='EUREX', currency='EUR', name='Euro Stoxx 50',
+                  ib_symbol='ESTX50', trading_class='FESX'),
+    # IB calls it Z (also a stock ticker) and reports a multiplier of 1000 on a
+    # price magnified by 100: 10 per point.
+    FuturesMarket('FTSE', exchange='ICEEU', currency='GBP', name='FTSE 100',
+                  ib_symbol='Z', multiplier=10.0),
+)}
+
+
+def market_for(root, exchange=None, currency=None) -> FuturesMarket:
+    """The market for one of our roots. A root not in ``MARKETS`` is taken to
+    have the same symbol at IB, on ``exchange`` (default CME) in ``currency``
+    (default USD). For a known root, a different exchange or currency is an error."""
+    known = MARKETS.get(root)
+    if known is None:
+        return FuturesMarket(root, exchange or 'CME', currency or 'USD')
+    for given, ours, what in ((exchange, known.exchange, 'on'), (currency, known.currency, 'in')):
+        if given and given != ours:
+            raise ValueError(f"{root} trades {what} {ours}, not {given}")
+    return known
 
 
 def _as_date(value):
@@ -50,6 +100,13 @@ _MONTH_CODES = {1: 'F', 2: 'G', 3: 'H', 4: 'J', 5: 'K', 6: 'M',
                 7: 'N', 8: 'Q', 9: 'U', 10: 'V', 11: 'X', 12: 'Z'}
 
 
+def trim_expiry(last_trade_date):
+    """IB's expiry string without the time some exchanges add
+    (``'20270319 10:15:00 GB'`` → ``'20270319'``). IB sends that form but
+    refuses it in a request for bars (error 10372)."""
+    return (str(last_trade_date).split() or [''])[0]
+
+
 def normalise_future_symbol(root, last_trade_date):
     """Build the canonical contract symbol (e.g. ``'ESZ26'``) for a root + expiry.
 
@@ -66,7 +123,7 @@ def normalise_future_symbol(root, last_trade_date):
     if hasattr(last_trade_date, 'year'):          # date / datetime
         year, month = last_trade_date.year, last_trade_date.month
     else:
-        s = str(last_trade_date).strip()
+        s = trim_expiry(last_trade_date)
         if len(s) not in (6, 8) or not s.isdigit():
             raise ValueError(
                 f"last_trade_date must be YYYYMM / YYYYMMDD or a date, got {last_trade_date!r}"
@@ -91,7 +148,7 @@ def _expiry_to_date(last_trade_date):
     return None
 
 
-def normalise_ib_future(contract):
+def normalise_ib_future(contract, market=None):
     """Map an IB futures contract to the canonical registration fields.
 
     Pure and IB-free: ``contract`` may be an ``ib_insync`` ``Contract`` (any object
@@ -105,13 +162,16 @@ def normalise_ib_future(contract):
     where ``symbol`` is the **constructed** normalised symbol (``ESZ26``) and the
     IB ``conId`` lands in ``ib_con_id`` — never in the symbol (see
     ``normalise_future_symbol`` for why ``localSymbol`` is unsafe as a key).
+
+    With a ``market``, the root is our own name for it and its multiplier, if
+    set, replaces IB's.
     """
     get = contract.get if isinstance(contract, dict) else (lambda k: getattr(contract, k, None))
-    root = get('symbol')
+    root = market.root if market else get('symbol')
     last_trade = get('lastTradeDateOrContractMonth')
     if not root or not last_trade:
         raise ValueError(f"IB future missing symbol/lastTradeDateOrContractMonth: {contract!r}")
-    multiplier = get('multiplier')
+    multiplier = (market and market.multiplier) or get('multiplier')
     return {
         'root': root,
         'symbol': normalise_future_symbol(root, last_trade),
@@ -239,14 +299,17 @@ def get_child_contracts(conn, root_symbol, active_only=True):
 
 
 def register_continuous(conn, root_symbol, symbol, name=None,
-                        exchange='CME', currency='USD'):
+                        exchange=None, currency=None):
     """Idempotently register a **continuous-series** child (``sec_type='CONTFUT'``).
 
     A derived series (e.g. ``ES.c1``) under the root — its candles are produced by
     ``price_retrival.continuous`` (volume roll + ratio adjustment) and stored like
     any other ``price_hourly`` rows. Distinct from the raw ``FUT`` contracts, which
     remain the source of truth. Creates the root on demand. Returns its ``stock_id``.
+    Exchange and currency are the market's (``market_for``).
     """
+    market = market_for(root_symbol, exchange, currency)
+    exchange, currency = market.exchange, market.currency
     root_id = resolve_stock_id(conn, root_symbol)
     if root_id is None:
         root_id = get_or_create_root(conn, root_symbol, exchange=exchange, currency=currency)

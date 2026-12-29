@@ -2218,10 +2218,22 @@ def _render_futures_contracts(root, title=None):
     console.print(table)
 
 
+def _futures_venue(root, exchange, currency):
+    """A root's exchange and currency: the options given, else the known market's."""
+    from price_retrival.futures import market_for
+    try:
+        market = market_for(root, exchange, currency)
+    except ValueError as e:
+        raise click.UsageError(str(e))
+    return market.exchange, market.currency
+
+
 @futures.command('register')
 @click.argument('root')
-@click.option('--exchange', default='CME', help='Real futures exchange (default: CME)')
-@click.option('--currency', default='USD', help='Contract currency (default: USD)')
+@click.option('--exchange', default=None,
+              help='Real futures exchange (default: the known market\'s, else CME)')
+@click.option('--currency', default=None,
+              help='Contract currency (default: the known market\'s, else USD)')
 @click.option('--include-expired', is_flag=True,
               help='Also enumerate expired contracts (default: live only)')
 def futures_register(root, exchange, currency, include_expired):
@@ -2235,6 +2247,7 @@ def futures_register(root, exchange, currency, include_expired):
     from price_retrival.ib_api import IBStockDataFetcher
 
     root = root.upper()
+    exchange, currency = _futures_venue(root, exchange, currency)
     console.print(f"[cyan]Registering {root} term structure[/cyan] on {exchange}…")
 
     with IBStockDataFetcher(host='127.0.0.1', port=4001,
@@ -2271,8 +2284,10 @@ def futures_list(root):
 @click.argument('root')
 @click.option('--expiry', default=None,
               help='Contract expiry YYYYMMDD. Omit to fetch the front month.')
-@click.option('--exchange', default='CME', help='Real futures exchange (default: CME)')
-@click.option('--currency', default='USD', help='Contract currency (default: USD)')
+@click.option('--exchange', default=None,
+              help='Real futures exchange (default: the known market\'s, else CME)')
+@click.option('--currency', default=None,
+              help='Contract currency (default: the known market\'s, else USD)')
 @click.option('--start', '-s', default=None,
               help='Start date (YYYY-MM-DD, UTC). Default: ~30 days back.')
 @click.option('--end', '-e', default=None,
@@ -2301,6 +2316,7 @@ def futures_fetch(root, expiry, exchange, currency, start, end, bar_size,
     from price_retrival.ib_api import IBStockDataFetcher
 
     root = root.upper()
+    exchange, currency = _futures_venue(root, exchange, currency)
     if no_db and not expiry:
         console.print("[red]--no-db requires --expiry (front-month selection needs the DB).[/red]")
         return

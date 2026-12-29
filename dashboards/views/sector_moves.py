@@ -308,7 +308,7 @@ class SectorMovesView(View):
                     conn.close()
             except Exception:
                 return [], None
-            names = [n for n in names if n not in ('benchmarks', 'fx')]
+            names = [n for n in names if n not in ('benchmarks', 'fx', 'futures')]
             value = DEFAULT_WATCHLIST if DEFAULT_WATCHLIST in names else (names[0] if names else None)
             return [{'label': n, 'value': n} for n in names], value
 
