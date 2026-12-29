@@ -392,7 +392,10 @@ Conversion happens at analysis time only; stored data stays in its own currency.
 
 **Markets** (`price_retrival/futures.py` `MARKETS`, since 2026-12-29): `ES`, `NQ`, `YM` (CBOT), `FESX` (Euro Stoxx 50,
 IB's `ESTX50`) and `FTSE` (IB's `Z`). Our root is what's stored; `market_for(root)` gives IB's symbol, exchange, currency,
-trading class and real multiplier. Add a market there. Only ES has data so far.
+trading class and real multiplier. Add a market there. All five are stored since 2026-12-29: ES at one minute and hourly,
+the rest hourly from November 2024 (`FTSE.c1` is thin before 10 December 2024). The `futures` watchlist holds the five
+`.c1` series. Update by hand with `update_futures.main(('NQ', 'YM', 'FESX', 'FTSE'))`; the nightly refresh doesn't.
+Prices are in each market's own currency, so compare returns.
 
 Since 2026-12-29 (design `futures-analysis.md` D6): `contracts(conn, 'ES')` (expiry, multiplier, first and
 last bar), `rolls(conn, 'ES.c1')`, and `active_contract(conn, 'ES', as_of)`, the contract `.c1` was following.

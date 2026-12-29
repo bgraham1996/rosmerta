@@ -13,9 +13,8 @@ ReviewCount: "0"
 # Cycle Objectives
 
 > [!summary] **Status 2026-12-29** (day 9 of 14)
-> - **Done:** [[Feature Generation Workflow]], [[Basic clustering analysis]].
+> - **Done:** [[Feature Generation Workflow]], [[Basic clustering analysis]], [[Futures in Asset and Market]] (five markets stored in prod).
 > - **In progress:** [[Reliable Flex trades step]] (trades now run before prices; watching the nightly runs), [[XGBoost Model]] (added 2026-12-27; evaluator and `model drops` merged, wider universe waiting on bg) and [[Scheduled data refresh]] (needs nights with the Gateway up).
-> - **Phases 1–3 built:** [[Futures in Asset and Market]] (new-markets code built and ES run done; the four downloads left; moves to the backlog if not done by the end of the cycle).
 
 **Planned 2026-12-21** (bg agreed the proposal: the main item, the extras and the cut order, and wants to start on the ML side now). [[Cycle 7]] closed the same day with all but the carry-over done.
 
@@ -62,4 +61,4 @@ ReviewCount: "0"
 - [ ] [[Scheduled data refresh]] 🔴: carry-over; closes on clean nightly runs.
 
 ## Futures:
-- [ ] [[Futures in Asset and Market]] 🟡: how `Asset` / `Market` read contracts and continuous series. First to cut.
+- [x] [[Futures in Asset and Market]] 🟡 (done 2026-12-29): how `Asset` / `Market` read contracts and continuous series, plus Nasdaq, Dow, Euro Stoxx 50 and FTSE 100.
