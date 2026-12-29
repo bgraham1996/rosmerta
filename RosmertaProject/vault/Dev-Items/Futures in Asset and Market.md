@@ -1,15 +1,16 @@
 ---
 FileType: 🚥 Dev Item
 Type: Feature
-Status: In Progress
+Status: Done
 Priority: 🟡
 Bucket: analysis
 Cycle: "8"
 DependsOn: Futures OHLCV storage and retrieval
 StartDate: 2026-12-29
-EndDate: 
+EndDate: 2026-12-29
 tags: 
 ---
+> [!success] 2026-12-29: **Done** (bg agreed). `Asset` and `Market` read futures at every timeframe, and five markets are stored. Left out on purpose: updating futures in the nightly refresh (D9 b), `ES.c2`, and a futures universe for `features/`; see the design doc.
 > [!todo] 2026-12-29: **phase 1 built** (branch `futures-analysis-phase1`): daily closes by session, the right bars per day, and clear messages instead of empty tables. ES 1-month volatility now reads 27.3%; stocks are unchanged.
 > - **bg decided:** store hourly bars rolled up from the one-minute ones (D2), one manual ES catch-up on 2026-12-30 (D9), and add Nasdaq, Dow, one European and one UK market in a `futures` watchlist (D8, D10: `NQ`, `YM`, `FESX`, `FTSE`).
 > - Hourly bars for the new markets (D11).
