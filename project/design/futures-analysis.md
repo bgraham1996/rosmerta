@@ -1,6 +1,6 @@
 # Futures in Asset and Market — design
 
-Status: **code for phases 1–5 built 2026-12-29**. Left: phase 2's prod run (due 2026-12-30), then the new markets' download. Board item: `Futures in Asset and Market`
+Status: **code for phases 1–5 built, and ES caught up with hourly bars stored, 2026-12-29**. Left: the new markets' download (approved for 2026-12-30). Board item: `Futures in Asset and Market`
 (Cycle 8). Builds on `futures.md` (storage, rolls, continuous series) and `cross-currency.md` D7/D8 (trading days).
 
 ## Goal
@@ -117,7 +117,7 @@ volume at an adjusted price was never traded there. For a continuous series, `mu
 mixed list in the test suite and create no list in prod until there's a second root.
 Either way, **futures stay out of `core` and `holdings`**: the valuation score, peers and gap checks all expect companies.
 
-### D9: Keeping ES up to date → **(a) one manual catch-up** (decided 2026-12-29; to run on 2026-12-30)
+### D9: Keeping ES up to date → **(a) one manual catch-up** (decided and run 2026-12-29)
 
 The one-minute bars stop at 2026-12-17 15:30 UTC and nothing refreshes them. `ESZ26` has since expired, and `ESH27` is
 the active contract.
@@ -244,6 +244,14 @@ monthly bars from the hours match those from the minutes exactly (586, 119 and 2
   five. `bars_per_day` uses 21. ICE is 20 all year.
 - **Download size:** 36 contracts (9 per market) at 4 requests each, so 144 requests. About 70,000 contract bars, plus
   about 47,000 for the four series (both estimated from the March 2025 contracts and session counts).
+
+**ES prod run (2026-12-29, 15:12 UK)**, D2 and D9, after a backup to `db_exports/`.
+- Caught up from 17 December: `ES.c1` now has 811,842 one-minute bars, plus 13,538 hourly. 11 contracts have 23,928 hourly bars.
+- The 9 stored rolls were reused unchanged. Daily, weekly and monthly bars from the hours match those from the minutes exactly (593, 121 and
+  28 bars), and stock and FX row counts didn't change.
+- **Leave `-e` off when fetching one-minute bars for a live contract.** IB returns nothing for a one-minute request that ends in the
+  future, which drops the current session. Hourly requests aren't affected.
+- The run was during the session, so 29 December is a part day until the next catch-up.
 
 ## Links
 
